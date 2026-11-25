@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+<<<<<<<< HEAD:backend/.sqlx/query-8fa2f7505a78ca45fb7aadae09360e82f427e5a4b2ef4aae4ea587d7f633a955.json
+  "query": "\n        INSERT INTO orders (\n            measurement_id, material_id, material_amount, invoice_id, price,\n            thobe_type, f_pocket, s_pocket, collar, sleeve, patti, emd, more_details,\n            production_branch_id, material_source, customer_material_description, base_price, is_urgent, urgent_charge, material_stock_branch_id,\n            invoice_package_id\n        )\n        VALUES ($1, $2, $3::float8, $4, $5::float8, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::float8, $18, $19::float8, $20, $21)\n        ",
+========
+  "query": "\n        INSERT INTO orders (\n            measurement_id, material_id, material_amount, invoice_id, price,\n            thobe_type, f_pocket, s_pocket, collar, sleeve, patti, emd, more_details,\n            production_branch_id, material_source, customer_material_description, base_price, is_urgent, urgent_charge, material_stock_branch_id\n        )\n        VALUES ($1, $2, $3::float8, $4, $5::float8, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::float8, $18, $19::float8, $20)\n        RETURNING id\n        ",
+>>>>>>>> 536c42e (Add invoice edit history and allow editing invoices after production starts):backend/.sqlx/query-47f5fc3d1c5ec922c8694a22aa0f4d6b9b07b09a3672fb7c4e377467cad394b3.json
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Float8",
+        "Uuid",
+        "Float8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Uuid",
+        "Text",
+        "Text",
+        "Float8",
+        "Bool",
+        "Float8",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+<<<<<<<< HEAD:backend/.sqlx/query-8fa2f7505a78ca45fb7aadae09360e82f427e5a4b2ef4aae4ea587d7f633a955.json
+  "hash": "8fa2f7505a78ca45fb7aadae09360e82f427e5a4b2ef4aae4ea587d7f633a955"
+========
+  "hash": "47f5fc3d1c5ec922c8694a22aa0f4d6b9b07b09a3672fb7c4e377467cad394b3"
+>>>>>>>> 536c42e (Add invoice edit history and allow editing invoices after production starts):backend/.sqlx/query-47f5fc3d1c5ec922c8694a22aa0f4d6b9b07b09a3672fb7c4e377467cad394b3.json
+}

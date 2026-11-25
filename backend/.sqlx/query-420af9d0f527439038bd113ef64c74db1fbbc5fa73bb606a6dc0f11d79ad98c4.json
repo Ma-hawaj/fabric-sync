@@ -1,6 +1,10 @@
 {
   "db_name": "PostgreSQL",
+<<<<<<<< HEAD:backend/.sqlx/query-420af9d0f527439038bd113ef64c74db1fbbc5fa73bb606a6dc0f11d79ad98c4.json
   "query": "\n        SELECT kind AS \"kind!\", invoice_date, vat_rate::float8 AS \"vat_rate!\", delivery_charge::float8 AS \"delivery_charge!\", collection_method\n        FROM invoices\n        WHERE id = $1\n        FOR UPDATE\n        ",
+========
+  "query": "\n        SELECT invoice_date, vat_rate::float8 AS \"vat_rate!\", delivery_charge::float8 AS \"delivery_charge!\", collection_method,\n               total_price::float8 AS \"total_price!\"\n        FROM invoices\n        WHERE id = $1\n        FOR UPDATE\n        ",
+>>>>>>>> d7e734a (Add invoice edit history and allow editing invoices after production starts):backend/.sqlx/query-effc261491f1c456bd73eb6b6f79a6eec785f874307ab159a0a49a7b87b40b44.json
   "describe": {
     "columns": [
       {
@@ -27,6 +31,11 @@
         "ordinal": 4,
         "name": "collection_method",
         "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "total_price!",
+        "type_info": "Float8"
       }
     ],
     "parameters": {
@@ -39,8 +48,13 @@
       false,
       null,
       null,
-      false
+      false,
+      null
     ]
   },
+<<<<<<<< HEAD:backend/.sqlx/query-420af9d0f527439038bd113ef64c74db1fbbc5fa73bb606a6dc0f11d79ad98c4.json
   "hash": "420af9d0f527439038bd113ef64c74db1fbbc5fa73bb606a6dc0f11d79ad98c4"
+========
+  "hash": "effc261491f1c456bd73eb6b6f79a6eec785f874307ab159a0a49a7b87b40b44"
+>>>>>>>> d7e734a (Add invoice edit history and allow editing invoices after production starts):backend/.sqlx/query-effc261491f1c456bd73eb6b6f79a6eec785f874307ab159a0a49a7b87b40b44.json
 }

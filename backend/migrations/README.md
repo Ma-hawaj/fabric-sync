@@ -58,6 +58,10 @@ SQLx applies the files in version order:
    settings (including an optional link button), durable per-customer cooldowns,
    and a message-ID-deduplicated reply queue independent of approved business
    notifications.
+6. `0006_invoice_edit_history.sql` adds `invoice_edit_events`, a field-level
+   audit trail of invoice creation and edits (actor, timestamp, before/after
+   totals and a JSON diff). Payments, collections, returns and refunds stay in
+   their own ledgers and are merged into the history read, not duplicated here.
 
 The core schema also holds each production stage's staff list
 (`order_stage_workers`: stage id + Zitadel user id). Only those people can be
