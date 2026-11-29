@@ -113,19 +113,20 @@ export interface InvoiceGrossTotals {
 }
 
 function discountOf(
-  grossSubtotal: number,
+  discountBase: number,
   discount: number,
   discountUnit: 'amount' | 'percent',
 ): number {
   const raw =
-    discountUnit === 'percent' ? grossSubtotal * (discount / 100) : discount
-  return Math.max(0, Math.min(Math.round(raw * 100) / 100, grossSubtotal))
+    discountUnit === 'percent' ? discountBase * (discount / 100) : discount
+  return Math.max(0, Math.min(Math.round(raw * 100) / 100, discountBase))
 }
 
 /**
  * Mirror backend gross pricing for the live preview using the supplied VAT rate.
- * Discounts affect merchandise; only verified prepaid value reduces new VAT.
- * All redeemed credit reduces the balance due, including uninvoiced credit.
+ * Discounts affect merchandise and urgent charges; only verified prepaid value
+ * reduces new VAT. All redeemed credit reduces the balance due, including
+ * uninvoiced credit.
  */
 export function computeInvoiceTotals(input: {
   vatRate: number
@@ -142,17 +143,17 @@ export function computeInvoiceTotals(input: {
 }): InvoiceGrossTotals {
   const grossSubtotal =
     Math.round((input.orderTotal + input.productTotal) * 100) / 100
+  const urgentCharge = Math.round((input.urgentCharge ?? 0) * 100) / 100
+  // Urgent fees are discountable; delivery and voucher funding are not.
+  const discountBase = Math.round((grossSubtotal + urgentCharge) * 100) / 100
   const discountAmount = discountOf(
-    grossSubtotal,
+    discountBase,
     input.discount,
     input.discountUnit,
   )
-  const urgentCharge = Math.round((input.urgentCharge ?? 0) * 100) / 100
   const deliveryCharge = Math.round((input.deliveryCharge ?? 0) * 100) / 100
   const gross =
-    Math.round(
-      (grossSubtotal - discountAmount + urgentCharge + deliveryCharge) * 100,
-    ) / 100
+    Math.round((discountBase - discountAmount + deliveryCharge) * 100) / 100
   const giftCardSales = Math.round(input.giftCardSales * 100) / 100
   const total = Math.round((gross + giftCardSales) * 100) / 100
   const redeemed = Math.min(input.redeemed, total)

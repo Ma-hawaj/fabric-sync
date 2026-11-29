@@ -150,6 +150,38 @@ describe('invoiceCreateFormSchema payments', () => {
     },
   )
 
+  it('accepts a fully discounted invoice with no opening payment', () => {
+    expect(
+      invoiceCreateFormSchema.safeParse(
+        invoice({
+          discount: 40,
+          discountUnit: 'amount',
+          payments: [],
+        }),
+      ).success,
+    ).toBe(true)
+  })
+
+  it('lets a discount cover urgency as well as goods without an advance', () => {
+    expect(
+      invoiceCreateFormSchema.safeParse(
+        invoice({
+          customers: [
+            {
+              ...createEmptyCustomer(),
+              existingCustomerId: 'cust-1',
+              measurement: validMeasurement(),
+              orders: [{ ...validOrder(), isUrgent: true, urgentCharge: 10 }],
+            },
+          ],
+          discount: 200,
+          discountUnit: 'amount',
+          payments: [],
+        }),
+      ).success,
+    ).toBe(true)
+  })
+
   it('keeps existing unpaid invoices valid for editing', () => {
     expect(invoiceFormSchema.safeParse(invoice({ payments: [] })).success).toBe(
       true,
@@ -790,10 +822,10 @@ describe('direct material sales', () => {
       materials: [material],
       discount: 10,
       discountUnit: 'percent',
-      payments: [{ key: 'p', amount: 164.75, paymentType: 'cash' }],
+      payments: [{ key: 'p', amount: 164.25, paymentType: 'cash' }],
     })
     expect(invoiceFormSchema.safeParse(input).success).toBe(true)
-    input.payments[0].amount = 164.76
+    input.payments[0].amount = 164.26
     expect(firstErrorFor(input)?.path).toEqual(['payments'])
   })
   it('requires material and stock location selections', () => {
