@@ -24,9 +24,10 @@
                    for that line's made-to-measure garment: each has
                    titleAr/titleEn and the resolved catalog label (a stored
                    value that matches no catalog row prints as-is — see
-                   document.rs line_designs). The block below prints just the
-                   labels as one comma-separated list, in slot order (Thobe /
-                   Collar / Sleeve / Front Pocket / Side Pocket / Patti / EMD)
+                   document.rs line_designs). The block below prints one
+                   comma-separated list of "Slot: design" pairs in slot order
+                   (Thobe / Collar / Sleeve / Front Pocket / Side Pocket /
+                   Patti / EMD)
     line_notes — per line, the free-text more-details note, or empty
 
   Amount keys: subtotal, urgentCharge, discountAmount, discountPercent, taxable,
@@ -450,7 +451,7 @@
               {% if line_designs[loop.index0] %}
                 <tr class="design-row">
                   <td colspan="5">
-                    <div class="design-list">{% for chip in line_designs[loop.index0] %}{% if not loop.first %}, {% endif %}{{ chip.label }}{% endfor %}</div>
+                    <div class="design-list">{% for chip in line_designs[loop.index0] %}{% if not loop.first %}, {% endif %}{{ chip.titleEn }}: {{ chip.label }}{% endfor %}</div>
                   </td>
                 </tr>
               {% endif %}
