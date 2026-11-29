@@ -22,12 +22,11 @@
     qr_svg     — the TLV QR code, as inline SVG markup
     line_designs — per line (same order as invoice.lines), the design options
                    for that line's made-to-measure garment: each has
-                   titleAr/titleEn, the catalog label, and an optional image (a
-                   data: URI); a stored value that matches no catalog asset has
-                   no image — see document.rs line_designs. The block below
-                    renders them in a single row across the full item width,
-                    one cell per slot (Thobe / Collar / Sleeve / Front Pocket /
-                    Side Pocket / Patti / EMD, in that order)
+                   titleAr/titleEn and the resolved catalog label (a stored
+                   value that matches no catalog row prints as-is — see
+                   document.rs line_designs). The block below renders them as
+                   one text list (Thobe / Collar / Sleeve / Front Pocket /
+                   Side Pocket / Patti / EMD, in that order)
     line_notes — per line, the free-text more-details note, or empty
 
   Amount keys: subtotal, urgentCharge, discountAmount, discountPercent, taxable,
@@ -206,36 +205,18 @@
       .design-panel {
         border: 1px solid var(--rule);
         border-radius: 4px;
-        padding: 4px;
+        padding: 4px 6px;
         background: var(--tint);
         break-inside: avoid;
       }
-      .design-grid {
-        display: grid;
-        grid-auto-flow: column;
-        grid-auto-columns: minmax(0, 1fr);
-        gap: 4px;
-      }
-      .design-cell {
-        min-width: 0;
+      .design-list {
         display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 2px;
-        padding: 3px;
-        border-radius: 2px;
-        background: #fff;
-        text-align: center;
+        flex-wrap: wrap;
+        gap: 2px 12px;
       }
-      .design-cell img, .design-cell-empty {
-        width: 100%;
-        max-width: 48px;
-        height: 30px;
-        object-fit: contain;
-      }
-      .design-copy { min-width: 0; display: flex; flex-direction: column; line-height: 1.15; overflow-wrap: anywhere; }
-      .design-title { font-size: 9px; color: var(--muted); }
-      .design-name { font-size: 10px; font-weight: 600; }
+      .design-item { min-width: 0; font-size: 10px; line-height: 1.3; overflow-wrap: anywhere; }
+      .design-title { color: var(--muted); }
+      .design-name { font-weight: 600; }
 
       .exempt {
         display: inline-block;
@@ -481,19 +462,12 @@
                 <tr class="design-row">
                   <td colspan="5">
                     <div class="design-panel">
-                      <div class="design-grid">
+                      <div class="design-list">
                         {% for chip in line_designs[loop.index0] %}
-                          <div class="design-cell">
-                            {% if chip.image %}
-                              <img src="{{ chip.image }}" alt="{{ chip.label }}" />
-                            {% else %}
-                              <span class="design-cell-empty"></span>
-                            {% endif %}
-                            <span class="design-copy">
-                              <span class="design-title">{{ chip.titleEn }}</span>
-                              <span class="design-name">{{ chip.label }}</span>
-                            </span>
-                          </div>
+                          <span class="design-item">
+                            <span class="design-title">{{ chip.titleEn }}:</span>
+                            <span class="design-name">{{ chip.label }}</span>
+                          </span>
                         {% endfor %}
                       </div>
                     </div>

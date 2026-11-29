@@ -37,7 +37,7 @@ const TEMPLATE_NAME: &str = "invoice.html";
 /// The order design slots, in the order they render on the document. The value
 /// in each column is looked up against the catalog; a stored value that
 /// matches nothing (older orders predate the catalog, and EMD has no catalog
-/// section at all) prints as a text-only chip rather than disappearing.
+/// section at all) prints its stored text rather than disappearing.
 const SLOT_TITLES: [(&str, &str); 7] = [
     ("النوع", "Thobe"),
     ("الياقة", "Collar"),
@@ -48,53 +48,40 @@ const SLOT_TITLES: [(&str, &str); 7] = [
     ("EMD", "EMD"),
 ];
 
-/// One chip: a title, the resolved label and, when a catalog asset exists, a
-/// self-contained `data:` URI for its image. Serialized camelCase — the
-/// template reads `chip.titleAr`/`chip.titleEn`, and a snake_case key would
-/// render as an empty title next to the image.
+/// One chip: a slot title and its resolved label, serialized camelCase so the
+/// template reads `chip.titleEn` rather than an empty snake_case key.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct DesignChip<'a> {
     title_ar: &'a str,
     title_en: &'a str,
     label: String,
-    image: Option<String>,
 }
 
 /// The catalog assets live in a generated module whose paths are rows; the
-/// lookup is small enough to keep here next to the renderer. This is the
-/// fallback behind the database catalog: seeded rows carry no illustration
-/// yet, so until staff upload one the compiled-in picture keeps printing.
+/// lookup is small enough to keep here next to the renderer. Only the label is
+/// used — the invoice prints a text list, not illustrations.
 fn static_asset(section: &str, slug: &str) -> Option<&'static designs::DesignAsset> {
     designs::DESIGNS
         .iter()
         .find(|asset| asset.section == section && asset.slug == slug)
 }
 
-/// A stored design value resolved to its display label plus illustration. The
-/// database row wins (staff-renamed labels, newly uploaded pictures); a row
-/// without an upload yet keeps its label but falls back to the compiled-in
-/// picture; anything else stays text — a legacy free-text value like "Saudi"
-/// or an EMD value with no catalog entry still prints.
+/// A stored design value resolved to its display label. The database row wins
+/// (staff-renamed labels); otherwise the compiled-in label is used, and a
+/// legacy free-text value like "Saudi" (or an EMD value with no catalog entry)
+/// prints as-is.
 fn resolve_design(
     category: &str,
     raw: &str,
     catalog: &HashMap<(String, String), CatalogAsset>,
-) -> (String, Option<String>) {
+) -> String {
     if let Some(asset) = catalog.get(&(category.to_string(), raw.to_string())) {
-        let image = asset
-            .image
-            .as_deref()
-            .map(|bytes| data_uri(&asset.image_mime, bytes))
-            .or_else(|| static_asset(category, raw).map(|old| data_uri("image/webp", old.bytes)));
-        return (asset.label.clone(), image);
+        return asset.label.clone();
     }
     match static_asset(category, raw) {
-        Some(asset) => (
-            asset.label.to_string(),
-            Some(data_uri("image/webp", asset.bytes)),
-        ),
-        None => (raw.to_string(), None),
+        Some(asset) => asset.label.to_string(),
+        None => raw.to_string(),
     }
 }
 
@@ -153,20 +140,19 @@ fn line_designs(
         .enumerate()
         .filter_map(|(slot, (title_ar, title_en))| {
             let raw = design_value(values, slot)?;
-            let (label, image) = resolve_design(SLOT_SECTIONS[slot], raw, catalog);
+            let label = resolve_design(SLOT_SECTIONS[slot], raw, catalog);
             Some(DesignChip {
                 title_ar,
                 title_en,
                 label,
-                image,
             })
         })
         .collect()
 }
 
 /// Which catalog category a slot's values are drawn from. A slot whose value
-/// matches no row (or a row with no upload yet, as EMD starts out) renders a
-/// text-only chip rather than disappearing.
+/// matches no row (or a row with no label yet, as EMD starts out) prints its
+/// stored text rather than disappearing.
 const SLOT_SECTIONS: [&str; 7] = [
     "thob_type",
     "neck",
@@ -176,13 +162,6 @@ const SLOT_SECTIONS: [&str; 7] = [
     "patti",
     "emd",
 ];
-
-fn data_uri(mime: &str, bytes: &[u8]) -> String {
-    format!(
-        "data:{mime};base64,{}",
-        base64::engine::general_purpose::STANDARD.encode(bytes)
-    )
-}
 
 fn environment(branding: &InvoiceBranding) -> Result<Environment<'static>, AppError> {
     crate::document::template_environment(branding, TEMPLATE_NAME, DEFAULT_TEMPLATE)
@@ -493,19 +472,13 @@ mod tests {
         HashMap::from([((asset.category.clone(), asset.slug.clone()), asset)])
     }
 
-    fn catalog_asset(
-        category: &str,
-        slug: &str,
-        label: &str,
-        image: Option<Vec<u8>>,
-        image_mime: &str,
-    ) -> CatalogAsset {
+    fn catalog_asset(category: &str, slug: &str, label: &str) -> CatalogAsset {
         CatalogAsset {
             category: category.to_string(),
             slug: slug.to_string(),
             label: label.to_string(),
-            image,
-            image_mime: image_mime.to_string(),
+            image: None,
+            image_mime: String::new(),
         }
     }
 
@@ -560,7 +533,7 @@ mod tests {
         assert!(env.get_template(TEMPLATE_NAME).is_ok());
     }
 
-    fn render_test_document(detail: &InvoiceDetail) -> String {
+    fn render_test_document(detail: &InvoiceDetail, line_designs: Vec<Vec<DesignChip>>) -> String {
         let env = environment(&branding()).unwrap();
         env.get_template(TEMPLATE_NAME)
             .unwrap()
@@ -574,10 +547,25 @@ mod tests {
                 amounts => minijinja::Value::from_serialize(formatted_amounts(detail)),
                 qr_svg => qr_svg(&qr_payload(detail, &branding())).unwrap(),
                 vat_percent => "10",
-                line_designs => Vec::<Vec<DesignChip>>::new(),
+                line_designs => minijinja::Value::from_serialize(&line_designs),
                 line_notes => vec![None::<String>; detail.lines.len()],
             })
             .unwrap()
+    }
+
+    #[test]
+    fn the_document_lists_designs_without_illustrations() {
+        let mut detail = tests_support::detail();
+        detail.lines.push(customer_line("Ahmed", "33112233"));
+        let chips = line_designs(
+            Some(&values(Some("thobx"), None, None, None, None, None, None)),
+            &empty_catalog(),
+        );
+        let html = render_test_document(&detail, vec![chips]);
+        assert!(html.contains("design-list"));
+        assert!(html.contains("Thobe:"));
+        assert!(html.contains("Thobx"));
+        assert!(!html.contains("<img"));
     }
 
     /// Cover mixed funding, discounts, urgency, and payments without recalculating saved VAT.
@@ -600,7 +588,7 @@ mod tests {
             detail.totals.urgent_charge = urgent_charge;
             detail.totals.amount_paid = paid;
             detail.totals.balance_due = total - paid;
-            let html = render_test_document(&detail);
+            let html = render_test_document(&detail, Vec::new());
             let prices = html
                 .split("aria-label=\"Invoice price totals\"")
                 .nth(1)
@@ -634,7 +622,7 @@ mod tests {
         detail.totals.cash_refunded = 10.0;
         detail.totals.gift_card_refunded = 20.0;
         detail.totals.refund_due = 5.0;
-        let html = render_test_document(&detail);
+        let html = render_test_document(&detail, Vec::new());
         assert!(html.contains("BHD 90.910"));
         assert!(html.contains("BHD 100.000"));
         for label in [
@@ -660,14 +648,14 @@ mod tests {
             mobile_no: "12345".to_string(),
             address: Some("Building 1 <Road 2>".to_string()),
         });
-        let html = render_test_document(&detail);
+        let html = render_test_document(&detail, Vec::new());
         assert!(html.contains("Delivery"));
         assert!(html.contains("Urgent charges (incl. VAT)"));
         assert!(html.contains("10.000"));
         assert!(html.contains("Building 1 &lt;Road 2&gt;"));
         detail.totals.urgent_charge = 0.0;
         detail.collection_method = "pickup".to_string();
-        let html = render_test_document(&detail);
+        let html = render_test_document(&detail, Vec::new());
         assert!(html.contains("Pickup"));
         assert!(!html.contains("Urgent"));
     }
@@ -763,7 +751,7 @@ mod tests {
     }
 
     #[test]
-    fn emd_without_an_uploaded_illustration_prints_text_only() {
+    fn an_emd_value_prints_its_stored_text() {
         let chips = line_designs(
             Some(&values(None, None, None, None, None, None, Some("6"))),
             &empty_catalog(),
@@ -771,24 +759,20 @@ mod tests {
         assert_eq!(chips.len(), 1);
         assert_eq!(chips[0].title_en, "EMD");
         assert_eq!(chips[0].label, "6");
-        assert!(chips[0].image.is_none());
     }
 
     #[test]
-    fn a_catalog_design_carries_a_webp_data_uri() {
+    fn a_compiled_in_design_prints_its_label() {
         let chips = line_designs(
             Some(&values(Some("thobx"), None, None, None, None, None, None)),
             &empty_catalog(),
         );
         assert_eq!(chips.len(), 1);
         assert_eq!(chips[0].label, "Thobx");
-        let image = chips[0].image.as_deref().unwrap();
-        assert!(image.starts_with("data:image/webp;base64,"));
-        assert!(!image.split_once(',').unwrap().1.is_empty());
     }
 
     #[test]
-    fn an_uncatalogued_value_prints_as_a_text_only_chip() {
+    fn an_uncatalogued_value_prints_as_stored() {
         // The dev seed predates the catalog and stores human values like
         // "Saudi"; those still have to survive onto the document.
         let chips = line_designs(
@@ -804,9 +788,7 @@ mod tests {
             &empty_catalog(),
         );
         assert_eq!(chips.len(), 3);
-        for chip in &chips {
-            assert!(chip.image.is_none());
-        }
+        assert_eq!(chips[0].label, "Saudi");
         assert_eq!(chips[2].label, "Cuff");
     }
 
@@ -825,14 +807,13 @@ mod tests {
             &empty_catalog(),
         );
         assert_eq!(chips.len(), 1);
-        assert!(chips[0].image.is_some());
+        assert_eq!(chips[0].label, "Thobx");
     }
 
     #[test]
     fn chips_serialize_camelcase_for_the_template() {
-        // The template reads `chip.titleAr`/`chip.titleEn` — a snake_case key
-        // would look the chip up as missing and render an empty title next to
-        // the image, leaving no clue which slot the image belongs to.
+        // The template reads `chip.titleEn` — a snake_case key would render an
+        // empty title, leaving no clue which slot the label belongs to.
         let chips = line_designs(
             Some(&values(Some("thobx"), None, None, None, None, None, None)),
             &empty_catalog(),
@@ -841,7 +822,7 @@ mod tests {
         assert_eq!(value[0]["titleAr"], "النوع");
         assert_eq!(value[0]["titleEn"], "Thobe");
         assert_eq!(value[0]["label"], "Thobx");
-        assert!(value[0]["image"].as_str().is_some());
+        assert!(value[0]["image"].is_null());
     }
 
     #[test]
@@ -852,45 +833,15 @@ mod tests {
     }
 
     #[test]
-    fn a_database_row_overrides_the_compiled_in_label_and_image() {
-        // Staff renamed the option and uploaded a PNG: the printout follows
-        // the row, including the mime in the data URI.
-        let catalog = catalog_with(catalog_asset(
-            "thob_type",
-            "thobx",
-            "Renamed",
-            Some(b"\x89PNG\r\n\x1a\nbytes".to_vec()),
-            "image/png",
-        ));
+    fn a_database_row_overrides_the_compiled_in_label() {
+        // Staff renamed the option: the printed list follows the row's label.
+        let catalog = catalog_with(catalog_asset("thob_type", "thobx", "Renamed"));
         let chips = line_designs(
             Some(&values(Some("thobx"), None, None, None, None, None, None)),
             &catalog,
         );
         assert_eq!(chips.len(), 1);
         assert_eq!(chips[0].label, "Renamed");
-        let image = chips[0].image.as_deref().unwrap();
-        assert!(image.starts_with("data:image/png;base64,"));
-    }
-
-    #[test]
-    fn a_database_row_without_an_upload_keeps_the_compiled_in_picture() {
-        // Seeded rows carry no bytes yet: the staff label prints, and the
-        // illustration falls back to the compiled-in picture for the slug.
-        let catalog = catalog_with(catalog_asset(
-            "thob_type",
-            "thobx",
-            "Renamed",
-            None,
-            "image/webp",
-        ));
-        let chips = line_designs(
-            Some(&values(Some("thobx"), None, None, None, None, None, None)),
-            &catalog,
-        );
-        assert_eq!(chips.len(), 1);
-        assert_eq!(chips[0].label, "Renamed");
-        let image = chips[0].image.as_deref().unwrap();
-        assert!(image.starts_with("data:image/webp;base64,"));
     }
 
     #[test]
