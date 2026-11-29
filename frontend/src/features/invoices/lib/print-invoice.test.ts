@@ -69,7 +69,7 @@ afterEach(() => {
 })
 
 describe('printInvoiceDocument', () => {
-  it('prints the document the backend rendered, in a hidden frame', async () => {
+  it('prints the document the backend rendered, in an offscreen page-sized frame', async () => {
     const getMock = mockGet({})
     const { print, restore } = stubIframeBehaviour()
 
@@ -84,7 +84,8 @@ describe('printInvoiceDocument', () => {
     // The fetched HTML is written into the frame rather than the frame being
     // pointed at the URL, so the request can carry auth headers.
     expect(frame?.getAttribute('srcdoc')).toBe(DOCUMENT_HTML)
-    expect(frame?.style.visibility).toBe('hidden')
+    expect(frame?.style.width).toBe('210mm')
+    expect(frame?.style.left).toBe('-10000px')
     expect(print).toHaveBeenCalled()
 
     restore()
