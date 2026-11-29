@@ -49,27 +49,6 @@ it('waits for fonts, images and page fitting before opening print', async () => 
   expect(print).toHaveBeenCalledOnce()
 })
 
-it('lays out the document in a page-sized frame instead of a zero-width one', async () => {
-  const print = vi.fn()
-  vi.spyOn(HTMLIFrameElement.prototype, 'contentWindow', 'get').mockReturnValue(
-    {
-      document: { fonts: { ready: Promise.resolve() }, images: [] },
-      addEventListener: vi.fn(),
-      focus: vi.fn(),
-      print,
-    } as unknown as Window,
-  )
-
-  const printing = printHtmlDocument('<html>Invoice</html>', 'invoice')
-  const frame = document.querySelector('iframe')!
-  expect(frame.style.width).toBe('210mm')
-  expect(frame.style.height).toBe('297mm')
-  expect(frame.style.left).toBe('-10000px')
-  expect(frame.style.visibility).not.toBe('hidden')
-  frame.dispatchEvent(new Event('load'))
-  await printing
-})
-
 it('removes the frame if page preparation fails', async () => {
   const print = vi.fn()
   vi.spyOn(HTMLIFrameElement.prototype, 'contentWindow', 'get').mockReturnValue(

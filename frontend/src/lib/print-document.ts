@@ -6,7 +6,7 @@ const TEARDOWN_FALLBACK_MS = 60_000
 
 /**
  * Prints a self-contained HTML document by the fastest path available: written
- * into an offscreen, page-sized iframe and printed from there.
+ * into a hidden iframe and printed from there.
  *
  * The HTML is fetched by whatever called this and written into the frame via
  * `srcdoc` rather than navigated to, for two reasons: the app's own page —
@@ -23,16 +23,13 @@ export async function printHtmlDocument(
 ): Promise<void> {
   const frame = document.createElement('iframe')
   frame.setAttribute('aria-hidden', 'true')
-  // A zero-sized frame gives its document a zero-width layout viewport: the
-  // whole sheet then lays out narrow and prints clipped on the right. Keep the
-  // frame offscreen at A4 size instead, so the document gets a real viewport
-  // to lay out against while nothing is visible on the app page.
   frame.style.position = 'fixed'
-  frame.style.left = '-10000px'
-  frame.style.top = '0'
-  frame.style.width = '210mm'
-  frame.style.height = '297mm'
+  frame.style.right = '0'
+  frame.style.bottom = '0'
+  frame.style.width = '0'
+  frame.style.height = '0'
   frame.style.border = '0'
+  frame.style.visibility = 'hidden'
 
   const loaded = new Promise<void>((resolve) => {
     frame.addEventListener('load', () => resolve(), { once: true })
