@@ -24,9 +24,9 @@
                    for that line's made-to-measure garment: each has
                    titleAr/titleEn and the resolved catalog label (a stored
                    value that matches no catalog row prints as-is — see
-                   document.rs line_designs). The block below renders them as
-                   one text list (Thobe / Collar / Sleeve / Front Pocket /
-                   Side Pocket / Patti / EMD, in that order)
+                   document.rs line_designs). The block below prints just the
+                   labels as one comma-separated list, in slot order (Thobe /
+                   Collar / Sleeve / Front Pocket / Side Pocket / Patti / EMD)
     line_notes — per line, the free-text more-details note, or empty
 
   Amount keys: subtotal, urgentCharge, discountAmount, discountPercent, taxable,
@@ -202,14 +202,7 @@
       }
 
       .design-row td { padding: 0 8px 6px; border-bottom: none; }
-      .design-list {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 2px 12px;
-      }
-      .design-item { min-width: 0; font-size: 10px; line-height: 1.3; overflow-wrap: anywhere; }
-      .design-title { color: var(--muted); }
-      .design-name { font-weight: 600; }
+      .design-list { font-size: 10px; line-height: 1.3; overflow-wrap: anywhere; }
 
       .exempt {
         display: inline-block;
@@ -454,14 +447,7 @@
               {% if line_designs[loop.index0] %}
                 <tr class="design-row">
                   <td colspan="5">
-                    <div class="design-list">
-                      {% for chip in line_designs[loop.index0] %}
-                        <span class="design-item">
-                          <span class="design-title">{{ chip.titleEn }}</span>
-                          <span class="design-name">{{ chip.label }}</span>
-                        </span>
-                      {% endfor %}
-                    </div>
+                    <div class="design-list">{% for chip in line_designs[loop.index0] %}{% if not loop.first %}, {% endif %}{{ chip.label }}{% endfor %}</div>
                   </td>
                 </tr>
               {% endif %}
