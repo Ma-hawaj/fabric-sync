@@ -201,14 +201,7 @@
         line-height: 1.3;
       }
 
-      .design-row td { padding: 0 8px 6px; }
-      .design-panel {
-        border: 1px solid var(--rule);
-        border-radius: 4px;
-        padding: 4px 6px;
-        background: var(--tint);
-        break-inside: avoid;
-      }
+      .design-row td { padding: 0 8px 6px; border-bottom: none; }
       .design-list {
         display: flex;
         flex-wrap: wrap;
@@ -461,15 +454,13 @@
               {% if line_designs[loop.index0] %}
                 <tr class="design-row">
                   <td colspan="5">
-                    <div class="design-panel">
-                      <div class="design-list">
-                        {% for chip in line_designs[loop.index0] %}
-                          <span class="design-item">
-                            <span class="design-title">{{ chip.titleEn }}:</span>
-                            <span class="design-name">{{ chip.label }}</span>
-                          </span>
-                        {% endfor %}
-                      </div>
+                    <div class="design-list">
+                      {% for chip in line_designs[loop.index0] %}
+                        <span class="design-item">
+                          <span class="design-title">{{ chip.titleEn }}</span>
+                          <span class="design-name">{{ chip.label }}</span>
+                        </span>
+                      {% endfor %}
                     </div>
                   </td>
                 </tr>

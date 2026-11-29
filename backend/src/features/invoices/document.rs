@@ -563,8 +563,9 @@ mod tests {
         );
         let html = render_test_document(&detail, vec![chips]);
         assert!(html.contains("design-list"));
-        assert!(html.contains("Thobe:"));
+        assert!(html.contains("Thobe"));
         assert!(html.contains("Thobx"));
+        assert!(!html.contains("design-panel"));
         assert!(!html.contains("<img"));
     }
 
