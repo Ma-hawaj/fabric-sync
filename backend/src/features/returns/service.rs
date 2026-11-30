@@ -38,18 +38,18 @@ fn validate_reason(reason: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Allocate the discounted merchandise gross in a stable line-id order, using
-/// cumulative integer cents so the final line gets any rounding remainder.
-/// Add each garment's original urgency fee after that allocation, without
-/// discounting the fee or attributing it to another line.
-/// Gift card sales are deliberately absent: spent stored value cannot be
-/// returned as merchandise. The original taxable lines never change after a
-/// return, which keeps this allocation stable across partial returns.
+/// Allocate the discounted sale in a stable line-id order, using cumulative
+/// integer cents so the final line gets any rounding remainder. Urgency is part
+/// of the discounted base and stays with its own garment. Gift card sales are
+/// deliberately absent: spent stored value cannot be returned as merchandise.
+/// The original lines never change after a return, which keeps this allocation
+/// stable across partial returns.
 fn allocate_credits(lines: &mut [ReturnableLine], taxable_gross: f64) {
-    let subtotal: i64 = lines.iter().map(|line| cents(line.line_total)).sum();
+    let line_base = |line: &ReturnableLine| cents(line.line_total + line.urgent_charge);
+    let subtotal: i64 = lines.iter().map(line_base).sum();
     if subtotal <= 0 {
         for line in lines {
-            line.credit_limit = line.urgent_charge;
+            line.credit_limit = 0.0;
         }
         return;
     }
@@ -57,10 +57,9 @@ fn allocate_credits(lines: &mut [ReturnableLine], taxable_gross: f64) {
     let mut cumulative = 0i128;
     let mut allocated = 0i128;
     for line in lines {
-        cumulative += i128::from(cents(line.line_total));
+        cumulative += i128::from(line_base(line));
         let target = (cumulative * gross + i128::from(subtotal / 2)) / i128::from(subtotal);
-        line.credit_limit =
-            ((target - allocated) as i64 + cents(line.urgent_charge)) as f64 / 100.0;
+        line.credit_limit = (target - allocated) as f64 / 100.0;
         allocated = target;
     }
 }
@@ -591,16 +590,17 @@ mod tests {
     }
 
     #[test]
-    fn urgency_fees_stay_with_their_order_and_are_not_discounted() {
+    fn urgency_fees_are_discounted_with_their_own_order() {
         let mut lines = vec![line(100.0, 1.0), line(100.0, 1.0)];
         lines[0].urgent_charge = 5.0;
-        allocate_credits(&mut lines, 180.0);
-        assert_eq!(lines[0].credit_limit, 95.0);
+        // 10% off the 205 base leaves 184.50 to allocate across the two garments.
+        allocate_credits(&mut lines, 184.5);
+        assert_eq!(lines[0].credit_limit, 94.5);
         assert_eq!(lines[1].credit_limit, 90.0);
         let mut zero_base = vec![line(0.0, 1.0)];
         zero_base[0].urgent_charge = 5.0;
         allocate_credits(&mut zero_base, 0.0);
-        assert_eq!(zero_base[0].credit_limit, 5.0);
+        assert_eq!(zero_base[0].credit_limit, 0.0);
     }
 
     #[test]
