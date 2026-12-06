@@ -32,6 +32,19 @@ const entries: InvoiceHistoryEntry[] = [
     paymentType: 'cash',
     orderId: null,
   },
+  {
+    kind: 'correction',
+    id: 'fix-1',
+    at: '2026-11-04T12:00:00Z',
+    actor: 'staff-1',
+    paymentId: 'pay-1',
+    action: 'edited',
+    reason: 'Entered 40 instead of 30',
+    amountBefore: 40,
+    amountAfter: 30,
+    paymentTypeBefore: 'cash',
+    paymentTypeAfter: 'card',
+  },
 ]
 
 const users: User[] = [
@@ -71,6 +84,13 @@ describe('InvoiceHistory', () => {
     fireEvent.click(toggle)
     expect(screen.getByText('Target date')).toBeTruthy()
     expect(screen.getByText('2026-11-10')).toBeTruthy()
+  })
+
+  it('shows a payment correction with its reason and both values', () => {
+    setup()
+    expect(screen.getByText('Payment corrected')).toBeTruthy()
+    expect(screen.getByText(/Entered 40 instead of 30/)).toBeTruthy()
+    expect(screen.getByText(/30\.000 card/)).toBeTruthy()
   })
 
   it('shows an empty state when there is no history', () => {

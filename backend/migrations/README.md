@@ -62,6 +62,10 @@ SQLx applies the files in version order:
    audit trail of invoice creation and edits (actor, timestamp, before/after
    totals and a JSON diff). Payments, collections, returns and refunds stay in
    their own ledgers and are merged into the history read, not duplicated here.
+7. `0007_payment_corrections.sql` adds `invoice_payment_corrections`, the audit
+   trail of manager edits and removals of recorded payments (before/after
+   amount and method, reason, actor). The payment row itself is corrected in
+   place so every balance that sums `invoice_payments` needs no change.
 
 The core schema also holds each production stage's staff list
 (`order_stage_workers`: stage id + Zitadel user id). Only those people can be

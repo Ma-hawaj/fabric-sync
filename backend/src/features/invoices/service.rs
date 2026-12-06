@@ -23,11 +23,11 @@ use uuid::Uuid;
 use super::{
     packages, repository,
     types::{
-        CollectedInvoice, CreateGiftCardLineInput, CreateInvoiceInput, CreateMaterialLineInput,
-        CreateOrderInput, CreateProductLineInput, CreatedInvoice, DiscountUnit,
-        GiftCardRedemptionInput, InvoiceCustomerInput, InvoiceDetail, InvoiceEdit, InvoiceListItem,
-        InvoiceTotalsBreakdown, IssuedGiftCard, MaterialSource, PaymentSummary, PaymentType,
-        RecordPaymentInput, RecordedPayment,
+        CollectedInvoice, CorrectPaymentInput, CorrectedPayment, CreateGiftCardLineInput,
+        CreateInvoiceInput, CreateMaterialLineInput, CreateOrderInput, CreateProductLineInput,
+        CreatedInvoice, DiscountUnit, GiftCardRedemptionInput, InvoiceCustomerInput, InvoiceDetail,
+        InvoiceEdit, InvoiceListItem, InvoiceTotalsBreakdown, IssuedGiftCard, MaterialSource,
+        PaymentSummary, PaymentType, RecordPaymentInput, RecordedPayment, RemovePaymentInput,
     },
 };
 use crate::features::customers::types::{normalize_customer_identity, CreateMeasurementInput};
@@ -232,6 +232,11 @@ pub async fn record_payment(
         verify_request_hash(&stored, &hash)?;
         payment
     } else {
+        if repository::payment_request_was_removed(&mut tx, invoice_id, input.request_id).await? {
+            return Err(AppError::Conflict(
+                "this payment was removed by a manager and cannot be recorded again".into(),
+            ));
+        }
         if let Some(order_id) = input.order_id {
             if !repository::order_belongs_to_invoice(&mut tx, order_id, invoice_id).await? {
                 return Err(AppError::NotFound(format!(
@@ -268,6 +273,155 @@ pub async fn record_payment(
         );
     }
     Ok(RecordedPayment { payment, summary })
+}
+
+/// The reason a manager gives for changing a payment. Kept in the audit
+/// trail, so it has to say something.
+fn correction_reason(reason: &str) -> Result<&str, AppError> {
+    let reason = reason.trim();
+    if reason.is_empty() || reason.chars().count() > 1000 {
+        return Err(AppError::BadRequest(
+            "give a reason for changing this payment (up to 1000 characters)".into(),
+        ));
+    }
+    Ok(reason)
+}
+
+/// Locks the invoice and the payment a correction targets, refusing invoices
+/// with returns or refunds: those were settled against the payments as they
+/// stood, and rewriting the payments under them would unbalance the refund.
+async fn lock_payment_for_correction(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    payment_id: Uuid,
+) -> Result<(super::types::InvoicePayment, Option<Uuid>), AppError> {
+    repository::lock_invoice(tx, invoice_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("invoice {invoice_id} not found")))?;
+    if returns_repository::has_adjustments(tx, invoice_id).await? {
+        return Err(AppError::BadRequest(
+            "payments on an invoice with returns or refunds cannot be changed".into(),
+        ));
+    }
+    repository::lock_payment(tx, invoice_id, payment_id)
+        .await?
+        .ok_or_else(|| {
+            AppError::NotFound(format!(
+                "payment {payment_id} not found on invoice {invoice_id}"
+            ))
+        })
+}
+
+/// The balance after a correction. A correction may leave money owing — the
+/// customer really did pay less than was entered, and the remainder is taken
+/// as an ordinary till payment — but it may never leave the invoice paid
+/// beyond what it charges.
+async fn balance_after_correction(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<PaymentSummary, AppError> {
+    let balance = returns_repository::settlement(tx, invoice_id).await?;
+    if balance.refund_due > 0.0 {
+        return Err(AppError::BadRequest(
+            "the corrected payments would be more than the invoice's total".into(),
+        ));
+    }
+    Ok(PaymentSummary {
+        payment_status: balance.payment_status,
+        amount_paid: balance.amount_paid,
+        balance_due: balance.balance_due,
+    })
+}
+
+/// A manager's correction of a recorded payment's amount and/or method. The
+/// row is updated in place and its previous values go to the audit trail.
+pub async fn correct_payment(
+    state: &AppState,
+    invoice_id: Uuid,
+    payment_id: Uuid,
+    input: CorrectPaymentInput,
+    actor: &str,
+) -> Result<CorrectedPayment, AppError> {
+    let reason = correction_reason(&input.reason)?;
+    if let Some(amount) = input.amount {
+        if !amount.is_finite() || round2(amount) <= 0.0 {
+            return Err(AppError::BadRequest(
+                "a payment has to be greater than zero".to_string(),
+            ));
+        }
+    }
+
+    let mut tx = state.db().begin().await?;
+    let (before, _) = lock_payment_for_correction(&mut tx, invoice_id, payment_id).await?;
+    let amount = input.amount.map(round2).unwrap_or(before.amount);
+    let payment_type = input
+        .payment_type
+        .map(|kind| kind.as_str().to_string())
+        .or_else(|| before.payment_type.clone());
+    if (amount - before.amount).abs() < 1e-9 && payment_type == before.payment_type {
+        return Err(AppError::BadRequest(
+            "the correction does not change the payment".into(),
+        ));
+    }
+
+    let after =
+        repository::update_payment(&mut tx, payment_id, amount, payment_type.as_deref()).await?;
+    let summary = balance_after_correction(&mut tx, invoice_id).await?;
+    repository::insert_payment_correction(
+        &mut tx,
+        invoice_id,
+        &before,
+        Some(&after),
+        None,
+        reason,
+        actor,
+    )
+    .await?;
+    tx.commit().await?;
+
+    tracing::info!(
+        invoice_id = %invoice_id,
+        payment_id = %payment_id,
+        amount_before = before.amount,
+        amount_after = after.amount,
+        "payment corrected"
+    );
+    Ok(CorrectedPayment {
+        payment: Some(after),
+        summary,
+    })
+}
+
+/// A manager's removal of a payment recorded by mistake. The row is deleted
+/// and kept, with its idempotency key, in the audit trail.
+pub async fn remove_payment(
+    state: &AppState,
+    invoice_id: Uuid,
+    payment_id: Uuid,
+    input: RemovePaymentInput,
+    actor: &str,
+) -> Result<CorrectedPayment, AppError> {
+    let reason = correction_reason(&input.reason)?;
+    let mut tx = state.db().begin().await?;
+    let (before, request_id) = lock_payment_for_correction(&mut tx, invoice_id, payment_id).await?;
+    repository::delete_payment(&mut tx, payment_id).await?;
+    let summary = balance_after_correction(&mut tx, invoice_id).await?;
+    repository::insert_payment_correction(
+        &mut tx, invoice_id, &before, None, request_id, reason, actor,
+    )
+    .await?;
+    tx.commit().await?;
+
+    tracing::info!(
+        invoice_id = %invoice_id,
+        payment_id = %payment_id,
+        amount = before.amount,
+        "payment removed"
+    );
+    Ok(CorrectedPayment {
+        payment: None,
+        summary,
+    })
 }
 
 /// Marks every order on the invoice collected and settles the remaining
@@ -1576,7 +1730,7 @@ mod tests {
         // A higher material tier changes the garment price, keeping both fees intact.
         input.customers[0].orders[0].material_amount = 4.01;
         input.customers[0].measurement.chest = Some(100.0);
-        let updated = update_invoice(&state, created.id, input.clone(), "staff")
+        let updated = update_invoice(&state, created.id, input.clone(), "staff", true)
             .await
             .unwrap();
         assert_eq!(updated.total_price, 50.9);
@@ -1586,7 +1740,7 @@ mod tests {
         .execute(&db)
         .await
         .unwrap();
-        let updated = update_invoice(&state, created.id, input.clone(), "staff")
+        let updated = update_invoice(&state, created.id, input.clone(), "staff", true)
             .await
             .unwrap();
         assert_eq!(updated.total_price, 52.7);
@@ -1635,14 +1789,14 @@ mod tests {
 
         input.customers[0].orders[1].is_urgent = true;
         assert_eq!(
-            update_invoice(&state, created.id, input.clone(), "staff")
+            update_invoice(&state, created.id, input.clone(), "staff", true)
                 .await
                 .unwrap()
                 .total_price,
             57.7
         );
         input.customers[0].orders[0].is_urgent = false;
-        let mixed = update_invoice(&state, created.id, input.clone(), "staff")
+        let mixed = update_invoice(&state, created.id, input.clone(), "staff", true)
             .await
             .unwrap();
         assert_eq!(mixed.total_price, 52.7);
@@ -1658,7 +1812,7 @@ mod tests {
             order.urgent_charge = 0.0;
         }
         assert_eq!(
-            update_invoice(&state, created.id, input, "staff")
+            update_invoice(&state, created.id, input, "staff", true)
                 .await
                 .unwrap()
                 .total_price,
@@ -2865,6 +3019,9 @@ pub async fn invoice_history(
     for payment in repository::list_payments(state, invoice_id).await? {
         entries.push(super::history::payment_entry(payment));
     }
+    for record in repository::list_payment_corrections(&mut tx, invoice_id).await? {
+        entries.push(super::history::correction_entry(record));
+    }
     for order in repository::collected_orders(&mut tx, invoice_id).await? {
         entries.push(InvoiceHistoryEntry::Collection {
             order_id: order.order_id,
@@ -2918,6 +3075,7 @@ pub async fn update_invoice(
     invoice_id: Uuid,
     mut input: CreateInvoiceInput,
     actor: &str,
+    may_edit_started_work: bool,
 ) -> Result<CreatedInvoice, AppError> {
     // Anything the form sends back for the ledger is ignored: payments are
     // taken through the collect and payments endpoints, never smuggled in
@@ -2989,6 +3147,14 @@ pub async fn update_invoice(
     // anything is torn down, so they can be carried onto the rebuilt rows and
     // diffed for the history entry.
     let lifecycle = repository::order_lifecycle(&mut tx, invoice_id).await?;
+    // Once the workshop has started on a garment, changing the sale under it
+    // is a manager's call: the edit is carried onto the work already done, so
+    // a mistake here means work redone or a garment made to the wrong spec.
+    if !may_edit_started_work && lifecycle.iter().any(|row| row.has_production) {
+        return Err(AppError::Forbidden(
+            "production has started on this invoice; only a manager can edit it".into(),
+        ));
+    }
     let stage_rows = repository::stage_progress_rows(&mut tx, invoice_id).await?;
     let assignment_rows = repository::assignment_rows(&mut tx, invoice_id).await?;
     let repair_rows = repository::repair_rows(&mut tx, invoice_id).await?;

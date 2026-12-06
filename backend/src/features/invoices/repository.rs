@@ -15,7 +15,7 @@ use super::types::{
     InvoiceEditGiftCardLine, InvoiceEditMaterialLine, InvoiceEditOrder, InvoiceEditPackage,
     InvoiceEditPackageProduct, InvoiceEditProductLine, InvoiceEditRedemption, InvoiceLineKind,
     InvoiceListItem, InvoiceParty, InvoicePayment, InvoiceRecord, InvoiceRedemptionLine,
-    OrderDesignValues, RecordPaymentInput,
+    OrderDesignValues, PaymentCorrectionRecord, RecordPaymentInput,
 };
 use crate::features::customers::types::CreateMeasurementInput;
 
@@ -884,6 +884,152 @@ pub async fn insert_requested_payment(
         actor,
     )
     .fetch_one(&mut **tx)
+    .await
+}
+
+/// One payment of this invoice, locked for a correction. Also returns the
+/// payment's idempotency key, which a removal keeps in the audit trail.
+pub async fn lock_payment(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    payment_id: Uuid,
+) -> Result<Option<(InvoicePayment, Option<Uuid>)>, sqlx::Error> {
+    let row = sqlx::query!(
+        r#"
+        SELECT id, amount::float8 AS "amount!", payment_type, paid_at, order_id, recorded_by,
+               request_id
+        FROM invoice_payments
+        WHERE id = $1 AND invoice_id = $2
+        FOR UPDATE
+        "#,
+        payment_id,
+        invoice_id,
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(row.map(|row| {
+        (
+            InvoicePayment {
+                id: row.id,
+                amount: row.amount,
+                payment_type: row.payment_type,
+                paid_at: row.paid_at,
+                order_id: row.order_id,
+                recorded_by: row.recorded_by,
+            },
+            row.request_id,
+        )
+    }))
+}
+
+/// Rewrites a payment's amount and method in place. `paid_at`, the pickup it
+/// was attributed to and who took it are kept: a correction fixes what was
+/// entered, not when or by whom the money was taken.
+pub async fn update_payment(
+    tx: &mut sqlx::PgTransaction<'_>,
+    payment_id: Uuid,
+    amount: f64,
+    payment_type: Option<&str>,
+) -> Result<InvoicePayment, sqlx::Error> {
+    sqlx::query_as!(
+        InvoicePayment,
+        r#"
+        UPDATE invoice_payments
+        SET amount = $2::float8, payment_type = $3
+        WHERE id = $1
+        RETURNING id, amount::float8 AS "amount!", payment_type, paid_at, order_id, recorded_by
+        "#,
+        payment_id,
+        amount,
+        payment_type,
+    )
+    .fetch_one(&mut **tx)
+    .await
+}
+
+pub async fn delete_payment(
+    tx: &mut sqlx::PgTransaction<'_>,
+    payment_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!("DELETE FROM invoice_payments WHERE id = $1", payment_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_payment_correction(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    before: &InvoicePayment,
+    after: Option<&InvoicePayment>,
+    request_id: Option<Uuid>,
+    reason: &str,
+    actor: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        INSERT INTO invoice_payment_corrections (
+            invoice_id, payment_id, action, amount_before, amount_after,
+            payment_type_before, payment_type_after, request_id, reason, actor
+        )
+        VALUES ($1, $2, $3, $4::float8, $5::float8, $6, $7, $8, $9, $10)
+        "#,
+        invoice_id,
+        before.id,
+        if after.is_some() { "edited" } else { "removed" },
+        before.amount,
+        after.map(|payment| payment.amount),
+        before.payment_type.as_deref(),
+        after.and_then(|payment| payment.payment_type.as_deref()),
+        request_id,
+        reason,
+        actor,
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// True when the payment a request recorded was later removed by a manager:
+/// a late retry of that request must not record it again.
+pub async fn payment_request_was_removed(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    request_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT EXISTS(
+            SELECT 1 FROM invoice_payment_corrections
+            WHERE invoice_id = $1 AND request_id = $2 AND action = 'removed'
+        ) AS "exists!"
+        "#,
+        invoice_id,
+        request_id,
+    )
+    .fetch_one(&mut **tx)
+    .await
+}
+
+pub async fn list_payment_corrections(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<Vec<PaymentCorrectionRecord>, sqlx::Error> {
+    sqlx::query_as!(
+        PaymentCorrectionRecord,
+        r#"
+        SELECT id, payment_id, action,
+               amount_before::float8 AS "amount_before!",
+               amount_after::float8 AS "amount_after?",
+               payment_type_before, payment_type_after, reason, actor, occurred_at
+        FROM invoice_payment_corrections
+        WHERE invoice_id = $1
+        ORDER BY occurred_at, id
+        "#,
+        invoice_id,
+    )
+    .fetch_all(&mut **tx)
     .await
 }
 

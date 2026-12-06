@@ -6,6 +6,7 @@ import {
   History,
   PackageCheck,
   Pencil,
+  ShieldCheck,
   Undo2,
 } from 'lucide-react'
 import { CURRENCY } from '@/lib/currency'
@@ -94,6 +95,46 @@ function EditedEntry({
   )
 }
 
+function paymentLabel(amount: number, paymentType: string | null) {
+  return paymentType
+    ? `${formatAmount(amount)} ${paymentType}`
+    : formatAmount(amount)
+}
+
+function CorrectionEntry({
+  entry,
+}: {
+  entry: Extract<InvoiceHistoryEntry, { kind: 'correction' }>
+}) {
+  return (
+    <div className="text-sm">
+      {entry.action === 'removed' ? (
+        <>
+          <span className="font-medium">Payment removed</span>{' '}
+          <span className="tabular-nums text-muted-foreground line-through">
+            {paymentLabel(entry.amountBefore, entry.paymentTypeBefore)}
+          </span>
+        </>
+      ) : (
+        <>
+          <span className="font-medium">Payment corrected</span>{' '}
+          <span className="tabular-nums text-muted-foreground line-through">
+            {paymentLabel(entry.amountBefore, entry.paymentTypeBefore)}
+          </span>{' '}
+          <span aria-hidden="true">→</span>{' '}
+          <span className="tabular-nums">
+            {paymentLabel(
+              entry.amountAfter ?? entry.amountBefore,
+              entry.paymentTypeAfter,
+            )}
+          </span>
+        </>
+      )}
+      <p className="text-xs text-muted-foreground">Reason: {entry.reason}</p>
+    </div>
+  )
+}
+
 function EntryBody({ entry }: { entry: InvoiceHistoryEntry }) {
   switch (entry.kind) {
     case 'created':
@@ -130,6 +171,8 @@ function EntryBody({ entry }: { entry: InvoiceHistoryEntry }) {
           <span className="text-muted-foreground"> · {entry.reason}</span>
         </span>
       )
+    case 'correction':
+      return <CorrectionEntry entry={entry} />
     case 'refund':
       return (
         <span className="text-sm">
@@ -161,6 +204,8 @@ function entryIcon(entry: InvoiceHistoryEntry) {
       return <Undo2 className="h-3.5 w-3.5" />
     case 'refund':
       return <HandCoins className="h-3.5 w-3.5" />
+    case 'correction':
+      return <ShieldCheck className="h-3.5 w-3.5" />
   }
 }
 
@@ -172,6 +217,7 @@ function entryActor(entry: InvoiceHistoryEntry): string | null {
       return entry.actor
     case 'return':
     case 'refund':
+    case 'correction':
       return entry.actor
     case 'collection':
       return null

@@ -65,6 +65,7 @@ async fn creation_and_edit_record_history_events_with_actor_and_diff(db: PgPool)
         invoice,
         serde_json::from_value(payload).unwrap(),
         "editor",
+        true,
     )
     .await
     .unwrap();
@@ -145,6 +146,7 @@ async fn production_records_and_readiness_are_carried_onto_rebuilt_orders(db: Pg
         invoice,
         serde_json::from_value(payload).unwrap(),
         "staff",
+        true,
     )
     .await
     .unwrap();
@@ -234,6 +236,7 @@ async fn removing_a_produced_garment_is_refused(db: PgPool) {
         invoice,
         serde_json::from_value(payload).unwrap(),
         "staff",
+        true,
     )
     .await;
     assert!(
@@ -272,4 +275,58 @@ async fn history_merges_payment_events(db: PgPool) {
             if *amount == 40.0 && a == "till"
     )));
     let _ = orders;
+}
+
+#[sqlx::test]
+async fn only_a_manager_can_edit_once_production_has_started(db: PgPool) {
+    let (invoice, orders, _, pickup) = test_support::invoice(&db, 1, false).await;
+    let state = test_support::state(db.clone(), None, None).await;
+    let edit = service::get_invoice_for_edit(&state, invoice)
+        .await
+        .unwrap();
+
+    // Before the workshop touches it, sales staff may edit freely.
+    let payload = edit_payload(&edit, orders[0], "Before production");
+    service::update_invoice(
+        &state,
+        invoice,
+        serde_json::from_value(payload).unwrap(),
+        "sales",
+        false,
+    )
+    .await
+    .unwrap();
+
+    let current: Uuid = sqlx::query_scalar("SELECT id FROM orders WHERE invoice_id=$1")
+        .bind(invoice)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    record_production(&db, current, pickup).await;
+    let edit = service::get_invoice_for_edit(&state, invoice)
+        .await
+        .unwrap();
+    let payload = edit_payload(&edit, current, "After production");
+
+    let refused = service::update_invoice(
+        &state,
+        invoice,
+        serde_json::from_value(payload.clone()).unwrap(),
+        "sales",
+        false,
+    )
+    .await;
+    assert!(
+        matches!(refused, Err(AppError::Forbidden(message)) if message.contains("only a manager"))
+    );
+
+    service::update_invoice(
+        &state,
+        invoice,
+        serde_json::from_value(payload).unwrap(),
+        "manager",
+        true,
+    )
+    .await
+    .unwrap();
 }

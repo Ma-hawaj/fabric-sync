@@ -74,6 +74,21 @@ pub enum InvoiceHistoryEntry {
         payment_type: String,
         gift_card_code: Option<String>,
     },
+    /// A manager's edit (`action: "edited"`) or removal (`"removed"`) of a
+    /// recorded payment. `amountAfter`/`paymentTypeAfter` are absent after a
+    /// removal.
+    Correction {
+        id: Uuid,
+        at: DateTime<Utc>,
+        actor: String,
+        payment_id: Uuid,
+        action: String,
+        reason: String,
+        amount_before: f64,
+        amount_after: Option<f64>,
+        payment_type_before: Option<String>,
+        payment_type_after: Option<String>,
+    },
 }
 
 impl InvoiceHistoryEntry {
@@ -84,7 +99,8 @@ impl InvoiceHistoryEntry {
             | Self::Payment { at, .. }
             | Self::Collection { at, .. }
             | Self::Return { at, .. }
-            | Self::Refund { at, .. } => *at,
+            | Self::Refund { at, .. }
+            | Self::Correction { at, .. } => *at,
         }
     }
 }
@@ -907,6 +923,21 @@ fn opt_date_str(value: &Option<NaiveDate>) -> Option<String> {
 
 /// Payments already carry their own actor and timestamp; this helper lets the
 /// history service build entries straight from the ledger row.
+pub fn correction_entry(record: super::types::PaymentCorrectionRecord) -> InvoiceHistoryEntry {
+    InvoiceHistoryEntry::Correction {
+        id: record.id,
+        at: record.occurred_at,
+        actor: record.actor,
+        payment_id: record.payment_id,
+        action: record.action,
+        reason: record.reason,
+        amount_before: record.amount_before,
+        amount_after: record.amount_after,
+        payment_type_before: record.payment_type_before,
+        payment_type_after: record.payment_type_after,
+    }
+}
+
 pub fn payment_entry(payment: InvoicePayment) -> InvoiceHistoryEntry {
     InvoiceHistoryEntry::Payment {
         id: payment.id,

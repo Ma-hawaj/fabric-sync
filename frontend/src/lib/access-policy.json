@@ -235,6 +235,16 @@
     "roles": ["sales"]
   },
   {
+    "method": "PATCH",
+    "path": "/invoices/:id/payments/:paymentId",
+    "roles": ["manager"]
+  },
+  {
+    "method": "DELETE",
+    "path": "/invoices/:id/payments/:paymentId",
+    "roles": ["manager"]
+  },
+  {
     "method": "PUT",
     "path": "/invoices/:id",
     "roles": ["sales"]
