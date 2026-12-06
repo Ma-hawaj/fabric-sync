@@ -285,39 +285,13 @@ CREATE TABLE order_stages (
     is_active BOOLEAN NOT NULL DEFAULT TRUE
 );
 
--- A finished order brought back for modification or repair. Each return is its
--- own record with its own status, so an order repaired twice keeps both
--- histories. Every repair is billed on a repair invoice (kind 'repair', one
--- 'repair' line per garment), free ones included, so the customer always gets
--- a document. The invoice is the only place the price lives: the quote, VAT, payments and
--- balance are all read from it, and handover money goes through the normal
--- invoice payment ledger. `fixed_measurement_id` points at the new measurement
--- row a repair's measurement fix created (if any), so the fix stays on record
--- for future orders; the order's own `measurement_id` snapshot never moves.
-CREATE TABLE order_repairs (
-    id UUID PRIMARY KEY DEFAULT uuidv7(),
-    order_id UUID NOT NULL REFERENCES orders(id),
-    reason TEXT NOT NULL,
-    reported_on DATE NOT NULL DEFAULT CURRENT_DATE,
-    -- Several repairs can share one invoice: a customer usually brings back more
-    -- than one garment at a time. Each repair still has its own line on it
-    -- (`invoice_item_id`, added once invoice_items exists below).
-    invoice_id UUID NOT NULL REFERENCES invoices(id),
-    status TEXT NOT NULL DEFAULT 'open'
-        CHECK (status IN ('open', 'in_progress', 'completed', 'cancelled', 'received')),
-    completed_at TIMESTAMPTZ,
-    received_at TIMESTAMPTZ,
-    fixed_measurement_id UUID REFERENCES measurements(id) ON DELETE SET NULL,
-    notes TEXT
-);
-
 -- Records only the stages actually acted on. The checklist itself is derived by
 -- overlaying these rows onto the live `order_stages` list, so adding or
 -- retiring a stage takes effect on in-flight orders with no backfill, and
 -- nothing has to be seeded when an invoice creates an order.
 --
 -- One checklist per order, covering the original build only — a repair is
--- tracked by its own record and status (see order_repairs above), not by a
+-- tracked by its own record and status (see order_repairs below), not by a
 -- second pass through these stages.
 CREATE TABLE order_stage_progress (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
@@ -459,10 +433,32 @@ CREATE TABLE invoice_items (
     )
 );
 
--- The repair behind each 'repair' line. Added here because invoice_items is
--- defined after order_repairs.
-ALTER TABLE order_repairs
-    ADD COLUMN invoice_item_id UUID NOT NULL UNIQUE REFERENCES invoice_items(id);
+
+-- A finished order brought back for modification or repair. Each return is its
+-- own record with its own status, so an order repaired twice keeps both
+-- histories. Every repair is billed on a repair invoice (kind 'repair', one
+-- 'repair' line per garment), free ones included, so the customer always gets
+-- a document. The invoice is the only place the price lives: the quote, VAT, payments and
+-- balance are all read from it, and handover money goes through the normal
+-- invoice payment ledger. `fixed_measurement_id` points at the new measurement
+-- row a repair's measurement fix created (if any), so the fix stays on record
+-- for future orders; the order's own `measurement_id` snapshot never moves.
+CREATE TABLE order_repairs (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    order_id UUID NOT NULL REFERENCES orders(id),
+    reason TEXT NOT NULL,
+    reported_on DATE NOT NULL DEFAULT CURRENT_DATE,
+    -- Several repairs can share one invoice (a customer usually brings back
+    -- more than one garment), but each has its own line on it.
+    invoice_id UUID NOT NULL REFERENCES invoices(id),
+    invoice_item_id UUID NOT NULL UNIQUE REFERENCES invoice_items(id),
+    status TEXT NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'in_progress', 'completed', 'cancelled', 'received')),
+    completed_at TIMESTAMPTZ,
+    received_at TIMESTAMPTZ,
+    fixed_measurement_id UUID REFERENCES measurements(id) ON DELETE SET NULL,
+    notes TEXT
+);
 
 
 -- Staff-editable thob design catalog: the choices inside each fixed
