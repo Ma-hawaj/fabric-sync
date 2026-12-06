@@ -1,5 +1,6 @@
 import { formatDistanceToNow } from 'date-fns'
 import { Link } from '@tanstack/react-router'
+import { XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
@@ -56,9 +57,11 @@ function NotificationReference({ item }: { item: NotificationAttentionRow }) {
 export function getAttentionColumns({
   onReview,
   onPreview,
+  onDismiss,
 }: {
   onReview: (row: NotificationAttentionRow) => void
   onPreview: (row: NotificationAttentionRow) => void
+  onDismiss: (row: NotificationAttentionRow, dismissed: boolean) => void
 }) {
   return defineColumns<NotificationAttentionRow>()([
     {
@@ -122,9 +125,14 @@ export function getAttentionColumns({
         const item = row.original
         return (
           <div className="space-y-1.5">
-            <StatusBadge tone={attentionTones[item.status]}>
-              {attentionLabel(item)}
-            </StatusBadge>
+            <div className="flex flex-wrap gap-1.5">
+              <StatusBadge tone={attentionTones[item.status]}>
+                {attentionLabel(item)}
+              </StatusBadge>
+              {item.dismissedAt && (
+                <StatusBadge tone="neutral">Dismissed</StatusBadge>
+              )}
+            </div>
             {item.previousVersion && (
               <button
                 className="block max-w-full whitespace-normal text-start text-xs text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground"
@@ -191,29 +199,50 @@ export function getAttentionColumns({
     },
     {
       id: 'actions',
-      size: 135,
+      size: 175,
       header: () => <span className="sr-only">Actions</span>,
-      cell: ({ row }) => (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            row.original.status === 'not_sent' &&
-            row.original.eligible &&
-            !needsDeliveryCheck(row.original)
-              ? onPreview(row.original)
-              : onReview(row.original)
-          }
-        >
-          {row.original.status === 'not_sent' &&
-          row.original.eligible &&
-          !needsDeliveryCheck(row.original)
-            ? row.original.previousVersion
-              ? 'Preview update'
-              : 'Preview & send'
-            : 'Review'}
-        </Button>
-      ),
+      cell: ({ row }) => {
+        const item = row.original
+        const preview =
+          item.status === 'not_sent' &&
+          item.eligible &&
+          !needsDeliveryCheck(item)
+        return (
+          <div className="flex items-center gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => (preview ? onPreview(item) : onReview(item))}
+            >
+              {preview
+                ? item.previousVersion
+                  ? 'Preview update'
+                  : 'Preview & send'
+                : 'Review'}
+            </Button>
+            {item.needsAttention && (
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                aria-label={`Dismiss ${item.reference}`}
+                title="Dismiss — don't send this notification"
+                onClick={() => onDismiss(item, true)}
+              >
+                <XIcon />
+              </Button>
+            )}
+            {item.dismissedAt && (
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={() => onDismiss(item, false)}
+              >
+                Restore
+              </Button>
+            )}
+          </div>
+        )
+      },
       enableSorting: false,
       enableHiding: false,
       meta: { label: 'Actions' },

@@ -133,6 +133,7 @@ pub struct History {
 #[derive(Debug, Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct AttentionRow {
+    pub request_id: Uuid,
     pub entity_id: Uuid,
     pub reference: String,
     pub invoice_id: Option<Uuid>,
@@ -164,6 +165,7 @@ pub struct AttentionRow {
     pub error_message: Option<String>,
     #[sqlx(json)]
     pub previous_version: Value,
+    pub dismissed_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Serialize, FromRow)]

@@ -11,6 +11,10 @@ pub fn router() -> Router<AppState> {
         .route("/notifications/summary", get(handlers::attention_summary))
         .route("/notifications/capabilities", get(handlers::capabilities))
         .route(
+            "/notifications/requests/:id/dismissal",
+            post(handlers::dismiss).delete(handlers::restore),
+        )
+        .route(
             "/invoices/:id/notifications",
             get(handlers::history).post(handlers::prepare),
         )

@@ -66,6 +66,7 @@ export type AttentionStatus =
   | 'delivered'
 
 export interface NotificationAttentionRow {
+  requestId: string
   entityId: string
   reference: string
   invoiceId: string | null
@@ -98,6 +99,8 @@ export interface NotificationAttentionRow {
     recipients: Recipient[]
     errorMessage: string | null
   } | null
+  /** Set when staff chose not to send this request. */
+  dismissedAt: string | null
 }
 
 export interface NotificationAttentionSummary {

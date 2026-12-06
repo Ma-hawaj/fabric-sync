@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
 import { parseAsInteger, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { RefreshCwIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -10,6 +11,7 @@ import { getAttentionColumns } from './attention-columns'
 import { AttentionDetails } from './attention-details'
 import { NotificationDialog } from './notification-dialog'
 import { SendGiftCardDialog } from '@/features/gift-cards/components/send-gift-card-dialog'
+import { useNotificationDismissal } from './hooks/use-notification-dismissal'
 import {
   useNotificationAttention,
   useNotificationAttentionSummary,
@@ -32,9 +34,36 @@ export function NotificationsPage() {
   })
   const [review, setReview] = useState<NotificationAttentionRow | null>(null)
   const [preview, setPreview] = useState<NotificationAttentionRow | null>(null)
+  const dismissal = useNotificationDismissal()
+  const { mutateAsync: setDismissed } = dismissal
+  const onDismiss = useCallback(
+    (row: NotificationAttentionRow, dismissed: boolean) => {
+      const change = (value: boolean) =>
+        setDismissed({ requestId: row.requestId, dismissed: value })
+      toast.promise(change(dismissed), {
+        loading: dismissed ? 'Dismissing…' : 'Restoring…',
+        success: dismissed
+          ? {
+              message: `${row.reference} dismissed. It won't be sent.`,
+              action: {
+                label: 'Undo',
+                onClick: () => void change(false),
+              },
+            }
+          : `${row.reference} needs attention again.`,
+        error: 'The notification could not be updated. Try again.',
+      })
+    },
+    [setDismissed],
+  )
   const columns = useMemo(
-    () => getAttentionColumns({ onReview: setReview, onPreview: setPreview }),
-    [],
+    () =>
+      getAttentionColumns({
+        onReview: setReview,
+        onPreview: setPreview,
+        onDismiss,
+      }),
+    [onDismiss],
   )
   const { searchParams } = useListParams({ columns })
   const request = useMemo(() => {
@@ -160,7 +189,9 @@ export function NotificationsPage() {
           <p className="text-xs text-muted-foreground">
             Oldest outstanding items appear first. Reminders follow new invoice
             and pickup actions; historical imports do not create a backlog.
-            Queued or accepted messages appear in History.
+            Queued or accepted messages appear in History. Dismiss a
+            notification you don’t intend to send; it moves to History, where
+            you can restore it.
           </p>
         )}
         {view === 'history' && (
@@ -216,6 +247,10 @@ export function NotificationsPage() {
           key={`${reviewRow.entityId}:${reviewRow.kind}`}
           row={reviewRow}
           onClose={() => setReview(null)}
+          onDismiss={(row, dismissed) => {
+            setReview(null)
+            onDismiss(row, dismissed)
+          }}
           onPreview={(row) => {
             setReview(null)
             setPreview(row)

@@ -24,6 +24,23 @@ pub async fn attention_summary(
     Ok(Json(attention::summary(state.db()).await?))
 }
 
+pub async fn dismiss(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path(request_id): Path<Uuid>,
+) -> Result<StatusCode, AppError> {
+    repository::dismiss_request(state.db(), request_id, user.subject().unwrap_or("staff")).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn restore(
+    State(state): State<AppState>,
+    Path(request_id): Path<Uuid>,
+) -> Result<StatusCode, AppError> {
+    repository::restore_request(state.db(), request_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn prepare(
     State(state): State<AppState>,
     Extension(user): Extension<AuthenticatedUser>,

@@ -1180,3 +1180,30 @@ pub async fn sends(db: &PgPool, id: Uuid) -> Result<Vec<History>, AppError> {
         "#,
     ).bind(id).fetch_all(db).await?)
 }
+
+/// Hide an outstanding request from the attention queue without sending it.
+pub async fn dismiss_request(db: &PgPool, request: Uuid, by: &str) -> Result<(), AppError> {
+    let result = sqlx::query(
+        "INSERT INTO notification_dismissals(request_id, dismissed_by) \
+         SELECT id, $2 FROM notification_requests WHERE id = $1 \
+         ON CONFLICT (request_id) DO UPDATE \
+         SET dismissed_by = EXCLUDED.dismissed_by, dismissed_at = clock_timestamp()",
+    )
+    .bind(request)
+    .bind(by)
+    .execute(db)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::NotFound("Notification request not found.".into()));
+    }
+    Ok(())
+}
+
+/// Undo a dismissal so the request needs attention again.
+pub async fn restore_request(db: &PgPool, request: Uuid) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM notification_dismissals WHERE request_id = $1")
+        .bind(request)
+        .execute(db)
+        .await?;
+    Ok(())
+}

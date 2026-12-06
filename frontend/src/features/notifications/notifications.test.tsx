@@ -15,7 +15,9 @@ import type { ListResponse } from '@/hooks/use-list-query'
 import { NotificationsPage } from './notifications'
 import type { NotificationAttentionRow, NotificationKind } from './types'
 
-vi.mock('@/lib/api', () => ({ apiClient: { get: vi.fn(), post: vi.fn() } }))
+vi.mock('@/lib/api', () => ({
+  apiClient: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
+}))
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
     to,
@@ -62,6 +64,7 @@ function row(
   values: Partial<NotificationAttentionRow> = {},
 ): NotificationAttentionRow {
   return {
+    requestId: `request-${invoiceId}`,
     entityId: invoiceId,
     reference: 'INV-42',
     invoiceId,
@@ -90,6 +93,7 @@ function row(
     recipients: [],
     errorMessage: null,
     previousVersion: null,
+    dismissedAt: null,
     ...values,
   }
 }
@@ -196,6 +200,39 @@ afterEach(() => {
 })
 
 describe('notification attention queue', () => {
+  it('dismisses an outstanding notification without sending it', async () => {
+    vi.mocked(apiClient.post).mockResolvedValue({ data: undefined })
+    mount([row('invoice-42')])
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss INV-42' }))
+    await waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith(
+        '/notifications/requests/request-invoice-42/dismissal',
+      ),
+    )
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('restores a dismissed notification from history', async () => {
+    vi.mocked(apiClient.delete).mockResolvedValue({ data: undefined })
+    mount(
+      [
+        row('invoice-42', {
+          needsAttention: false,
+          dismissedAt: '2026-10-21T10:00:00Z',
+        }),
+      ],
+      { view: 'history' },
+    )
+    expect(screen.getByText('Dismissed')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Dismiss INV-42' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    await waitFor(() =>
+      expect(apiClient.delete).toHaveBeenCalledWith(
+        '/notifications/requests/request-invoice-42/dismissal',
+      ),
+    )
+  })
+
   it('shows global counts and opens the existing preview for a forgotten invoice without sending', () => {
     mount([row('invoice-42')], { total: 31 })
     expect(

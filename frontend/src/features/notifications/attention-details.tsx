@@ -24,10 +24,12 @@ export function AttentionDetails({
   row,
   onClose,
   onPreview,
+  onDismiss,
 }: {
   row: NotificationAttentionRow
   onClose: () => void
   onPreview: (row: NotificationAttentionRow) => void
+  onDismiss: (row: NotificationAttentionRow, dismissed: boolean) => void
 }) {
   const [checkedDelivery, setCheckedDelivery] = useState(false)
   const canPreview =
@@ -50,6 +52,12 @@ export function AttentionDetails({
           <StatusBadge tone={attentionTones[row.status]}>
             {attentionLabel(row)}
           </StatusBadge>
+          {row.dismissedAt && (
+            <p className="text-muted-foreground">
+              Dismissed {new Date(row.dismissedAt).toLocaleString()}. It won’t
+              appear in the attention queue unless restored or sent.
+            </p>
+          )}
           {row.previousVersion && (
             <div className="space-y-2">
               <p>
@@ -163,6 +171,16 @@ export function AttentionDetails({
                 : row.notificationId
                   ? 'Preview resend'
                   : 'Preview & send'}
+            </Button>
+          )}
+          {row.needsAttention && (
+            <Button variant="outline" onClick={() => onDismiss(row, true)}>
+              Dismiss
+            </Button>
+          )}
+          {row.dismissedAt && (
+            <Button variant="outline" onClick={() => onDismiss(row, false)}>
+              Restore to queue
             </Button>
           )}
           {row.kind === 'repair_ready' && row.orderId ? (
