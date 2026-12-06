@@ -508,6 +508,8 @@ pub enum InvoiceLineKind {
     Product,
     Material,
     GiftCard,
+    /// A repair charge recorded as a separate invoice (kind='repair').
+    Repair,
 }
 
 /// One printed line. `quantity` is metres of material for an order and a unit
@@ -613,6 +615,7 @@ pub struct InvoiceTotalsBreakdown {
 /// the table no longer stores them.
 #[derive(Clone, Debug)]
 pub struct InvoiceRecord {
+    pub kind: String,
     pub delivery_charge: f64,
     pub issuing_branch_name: Option<String>,
     pub vat_rate: f64,
@@ -664,6 +667,7 @@ pub struct InvoiceRecord {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InvoiceDetail {
+    pub kind: String,
     pub document_kind: String,
     pub issuing_branch_name: Option<String>,
     pub created_by: Option<String>,

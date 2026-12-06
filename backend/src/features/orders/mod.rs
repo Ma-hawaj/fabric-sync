@@ -1,8 +1,7 @@
 mod document;
 mod handlers;
-pub(crate) mod readiness;
+pub mod readiness;
 mod readiness_repository;
-mod repair_document;
 pub(crate) mod repository;
 mod routes;
 mod service;

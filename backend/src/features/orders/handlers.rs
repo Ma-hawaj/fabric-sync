@@ -13,7 +13,7 @@ use crate::{
 };
 
 use super::{
-    document, repair_document, service,
+    document, service,
     types::{
         AssignStageInput, CollectOrderInput, CreateRepairInput, OrderDetail, OrderListItem,
         ReceiveRepairInput, RepairListItem, RepairMeasurementFixInput, SetStageInput,
@@ -100,11 +100,12 @@ pub async fn set_assignee(
 
 pub async fn create_repair(
     State(state): State<AppState>,
-    Extension(_user): Extension<AuthenticatedUser>,
+    Extension(user): Extension<AuthenticatedUser>,
     Path(order_id): Path<Uuid>,
     Json(input): Json<CreateRepairInput>,
 ) -> Result<Json<OrderListItem>, AppError> {
-    Ok(Json(service::create_repair(&state, order_id, input).await?))
+    let actor = user.subject().unwrap_or("staff");
+    Ok(Json(service::create_repair(&state, order_id, input, actor).await?))
 }
 
 pub async fn update_repair(
@@ -164,10 +165,11 @@ pub async fn list_all_repairs(
 
 pub async fn receive_repair(
     State(state): State<AppState>,
-    Extension(_user): Extension<AuthenticatedUser>,
+    Extension(user): Extension<AuthenticatedUser>,
     Path((order_id, repair_id)): Path<(Uuid, Uuid)>,
     Json(input): Json<ReceiveRepairInput>,
 ) -> Result<Json<OrderListItem>, AppError> {
+    let actor = user.subject().unwrap_or("staff");
     Ok(Json(
         service::receive_repair(
             &state,
@@ -175,6 +177,7 @@ pub async fn receive_repair(
             repair_id,
             input.amount,
             input.payment_type,
+            actor,
         )
         .await?,
     ))
@@ -191,15 +194,4 @@ pub async fn set_repair_measurement(
     ))
 }
 
-/// The printable repair slip, as HTML. Same pattern as the order document:
-/// fetched through `apiClient` and printed from an iframe, so it can carry an
-/// Authorization header.
-pub async fn repair_document(
-    State(state): State<AppState>,
-    Extension(_user): Extension<AuthenticatedUser>,
-    Path((order_id, repair_id)): Path<(Uuid, Uuid)>,
-) -> Result<Html<String>, AppError> {
-    Ok(Html(
-        repair_document::render_repair_document(&state, order_id, repair_id).await?,
-    ))
-}
+

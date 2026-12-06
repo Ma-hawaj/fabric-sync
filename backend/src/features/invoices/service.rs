@@ -81,6 +81,7 @@ pub async fn get_invoice(state: &AppState, invoice_id: Uuid) -> Result<InvoiceDe
     let payments = repository::list_payments(state, invoice_id).await?;
 
     Ok(InvoiceDetail {
+        kind: invoice.kind,
         document_kind: accounting.document_kind,
         readiness: crate::features::orders::readiness::summary(state.db(), invoice_id).await?,
         collection_method: invoice.collection_method,
@@ -2462,6 +2463,54 @@ pub async fn create_invoice(
         gift_card_redeemed: totals.redeemed,
         gift_cards,
     })
+}
+
+/// Creates a separate repair invoice and returns (invoice_id, invoice_number).
+pub async fn create_repair_invoice(
+    tx: &mut sqlx::PgTransaction<'_>,
+    state: &AppState,
+    customer_id: Uuid,
+    branch_id: Option<Uuid>,
+    issuing_branch_id: Option<Uuid>,
+    collection_method: &str,
+    charge: f64,
+    description: &str,
+    actor: &str,
+) -> Result<(Uuid, i64), AppError> {
+    let charge = round2(charge);
+    if charge < 0.0 || !charge.is_finite() {
+        return Err(AppError::BadRequest("repair charge is invalid".into()));
+    }
+    let vat_rate = state.vat_rate()?;
+    let totals = breakdown(charge, 0.0, 0.0, DiscountUnit::Amount, 0.0, vat_rate, 0.0);
+    let (invoice_id, _date) = repository::insert_invoice_with_kind(
+        tx,
+        "repair",
+        None,
+        branch_id,
+        0.0,
+        "amount",
+        totals.total,
+        Some(customer_id),
+        0.0,
+        0.0,
+        collection_method,
+        actor,
+        vat_rate,
+        totals.taxable,
+        totals.vat,
+        issuing_branch_id,
+        0.0,
+    )
+    .await
+    .map_err(AppError::from)?;
+    repository::insert_repair_item(tx, invoice_id, description, charge).await?;
+    let inv = sqlx::query_scalar::<_, i64>("SELECT invoice_number FROM invoices WHERE id=$1")
+        .bind(invoice_id)
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(AppError::from)?;
+    Ok((invoice_id, inv))
 }
 
 /// Reads one invoice as the values it was entered with, for the edit form.

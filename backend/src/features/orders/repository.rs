@@ -421,21 +421,22 @@ pub async fn list_repairs(
         RepairRow,
         r#"
         SELECT
-            id,
-            order_id,
-            reason,
-            reported_on,
-            charge::float8 AS "charge!",
-            status,
-            completed_at,
-            received_at,
-            received_amount::float8 AS "received_amount!",
-            received_payment_type,
-            fixed_measurement_id,
-            notes
-        FROM order_repairs
-        WHERE order_id = ANY($1)
-        ORDER BY id
+            r.id,
+            r.order_id,
+            r.invoice_id,
+            ri.invoice_number AS repair_invoice_number,
+            r.reason,
+            r.reported_on,
+            r.charge::float8 AS "charge!",
+            r.status,
+            r.completed_at,
+            r.received_at,
+            r.fixed_measurement_id,
+            r.notes
+        FROM order_repairs r
+        LEFT JOIN invoices ri ON ri.id = r.invoice_id
+        WHERE r.order_id = ANY($1)
+        ORDER BY r.id
         "#,
         order_ids,
     )
@@ -452,6 +453,8 @@ const REPAIR_SPEC: ListSpec = ListSpec {
             o.order_number,
             o.invoice_id,
             i.invoice_number,
+            r.invoice_id AS repair_invoice_id,
+            ri.invoice_number AS repair_invoice_number,
             c.name AS customer_name,
             c.mobile_no AS customer_mobile,
             COALESCE(mat.name, o.customer_material_description, 'Unknown material') AS material,
@@ -461,13 +464,12 @@ const REPAIR_SPEC: ListSpec = ListSpec {
             r.status,
             r.completed_at,
             r.received_at,
-            r.received_amount::float8 AS received_amount,
-            r.received_payment_type,
             r.fixed_measurement_id,
             r.notes
         FROM order_repairs r
         JOIN orders o ON o.id = r.order_id
         JOIN invoices i ON i.id = o.invoice_id
+        LEFT JOIN invoices ri ON ri.id = r.invoice_id
         JOIN measurements m ON m.id = o.measurement_id
         JOIN customers c ON c.id = m.customer_id
         LEFT JOIN materials mat ON mat.id = o.material_id
@@ -480,6 +482,10 @@ const REPAIR_SPEC: ListSpec = ListSpec {
         (
             "customerName",
             ColumnDef::new("customer_name", ColumnKind::Text),
+        ),
+        (
+            "customerMobile",
+            ColumnDef::new("customer_mobile", ColumnKind::Text),
         ),
         ("reason", ColumnDef::new("reason", ColumnKind::Text)),
         (
@@ -538,29 +544,21 @@ pub async fn lock_repair(
     Ok(row.map(|row| LockedRepair { status: row.status }))
 }
 
-/// Marks the repair received and records the money taken at handover. The
-/// caller holds the row locked (see `lock_repair`) and has refused anything
-/// that is not `completed`.
+/// Marks the repair received at handover. Payment is recorded on the repair
+/// invoice via the invoice ledger (see callers).
 pub async fn mark_repair_received(
     tx: &mut sqlx::PgTransaction<'_>,
     repair_id: Uuid,
     received_at: DateTime<Utc>,
-    amount: f64,
-    payment_type: Option<&str>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
         r#"
         UPDATE order_repairs
-        SET status = 'received',
-            received_at = $2,
-            received_amount = $3::float8,
-            received_payment_type = $4
+        SET status = 'received', received_at = $2
         WHERE id = $1
         "#,
         repair_id,
         received_at,
-        amount,
-        payment_type,
     )
     .execute(&mut **tx)
     .await?;
@@ -787,17 +785,19 @@ pub async fn repair_belongs_to_order(
 pub async fn create_repair(
     tx: &mut sqlx::PgTransaction<'_>,
     order_id: Uuid,
+    invoice_id: Uuid,
     reason: &str,
     charge: f64,
     notes: Option<&str>,
 ) -> Result<Uuid, sqlx::Error> {
     sqlx::query_scalar!(
         r#"
-        INSERT INTO order_repairs (order_id, reason, charge, notes)
-        VALUES ($1, $2, $3::float8, $4)
+        INSERT INTO order_repairs (order_id, invoice_id, reason, charge, notes)
+        VALUES ($1, $2, $3, $4::float8, $5)
         RETURNING id
         "#,
         order_id,
+        invoice_id,
         reason,
         charge,
         notes,

@@ -34,7 +34,7 @@ import { useSetAssignee } from '../hooks/use-set-assignee'
 import { useSetOrderStage } from '../hooks/use-set-order-stage'
 import { useUpdateOrder } from '../hooks/use-update-order'
 import { useUpdateRepair } from '../hooks/use-update-repair'
-import { printRepairDocument } from '../lib/print-repair'
+import { printInvoice } from '@/features/invoices/lib/print-invoice'
 import { ReceiveRepairDialog } from './receive-repair-dialog'
 import { NotificationDialog } from '@/features/notifications/notification-dialog'
 import { useAuth } from '@/lib/auth'
@@ -535,6 +535,8 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
     orderNumber: order.orderNumber,
     invoiceId: order.invoiceId,
     invoiceNumber: order.invoiceNumber,
+    repairInvoiceId: item.invoiceId ?? null,
+    repairInvoiceNumber: item.invoiceNumber ?? null,
     customerName: order.customerName,
     customerMobile: order.customerMobile,
     material: order.material,
@@ -544,8 +546,6 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
     status: item.status,
     completedAt: item.completedAt,
     receivedAt: item.receivedAt,
-    receivedAmount: item.receivedAmount,
-    receivedPaymentType: item.receivedPaymentType,
     fixedMeasurementId: item.fixedMeasurementId,
     notes: item.notes,
   })
@@ -570,14 +570,18 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
   }
 
   const handlePrint = () => {
+    if (!repair.invoiceId) {
+      toast.error('No repair invoice is linked to this repair yet.')
+      return
+    }
     setIsPrinting(true)
-    const pending = printRepairDocument(order.id, repair.id).finally(() =>
+    const pending = printInvoice(repair.invoiceId).finally(() =>
       setIsPrinting(false),
     )
     toast.promise(pending, {
-      loading: 'Preparing the repair receipt...',
-      success: 'Receipt ready — choose "Save as PDF" to download it.',
-      error: 'Could not prepare this receipt. Please try again.',
+      loading: 'Preparing the repair invoice...',
+      success: 'Invoice ready — choose "Save as PDF" to download it.',
+      error: 'Could not prepare this invoice. Please try again.',
     })
   }
 
@@ -597,8 +601,6 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
               {repair.receivedAt
                 ? ` ${new Date(repair.receivedAt).toLocaleDateString()}`
                 : ''}
-              {repair.receivedAmount > 0 &&
-                ` — ${currencyFormatter.format(repair.receivedAmount)}${repair.receivedPaymentType ? ` (${repair.receivedPaymentType})` : ''}`}
             </p>
           )}
           {repair.fixedMeasurementId && (
@@ -679,10 +681,10 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
           size="sm"
           variant="ghost"
           className="h-8 w-auto px-2"
-          disabled={isPrinting}
+          disabled={isPrinting || !repair.invoiceId}
           onClick={handlePrint}
         >
-          Receipt
+          Print invoice
         </Button>
       </div>
 

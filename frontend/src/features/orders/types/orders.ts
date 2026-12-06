@@ -51,14 +51,14 @@ export interface OrderStageEntry {
 // order's own snapshot never moves.
 export interface OrderRepair {
   id: string
+  invoiceId: string | null
+  invoiceNumber: number | null
   reason: string
   reportedOn: string
   charge: number
   status: RepairStatus
   completedAt: string | null
   receivedAt: string | null
-  receivedAmount: number
-  receivedPaymentType: PaymentType | null
   fixedMeasurementId: string | null
   notes: string | null
 }
@@ -71,6 +71,8 @@ export interface RepairListItem {
   orderNumber: number
   invoiceId: string
   invoiceNumber: number
+  repairInvoiceId: string | null
+  repairInvoiceNumber: number | null
   customerName: string
   customerMobile: string
   material: string
@@ -80,8 +82,6 @@ export interface RepairListItem {
   status: RepairStatus
   completedAt: string | null
   receivedAt: string | null
-  receivedAmount: number
-  receivedPaymentType: PaymentType | null
   fixedMeasurementId: string | null
   notes: string | null
 }

@@ -368,14 +368,14 @@ fn assemble_order(
         .filter(|repair| repair.order_id == row.id)
         .map(|repair| OrderRepair {
             id: repair.id,
+            invoice_id: repair.invoice_id,
+            invoice_number: repair.repair_invoice_number,
             reason: repair.reason.clone(),
             reported_on: repair.reported_on,
             charge: repair.charge,
             status: repair.status.clone(),
             completed_at: repair.completed_at,
             received_at: repair.received_at,
-            received_amount: repair.received_amount,
-            received_payment_type: repair.received_payment_type.clone(),
             fixed_measurement_id: repair.fixed_measurement_id,
             notes: repair.notes.clone(),
         })
@@ -851,6 +851,7 @@ pub async fn create_repair(
     state: &AppState,
     order_id: Uuid,
     input: CreateRepairInput,
+    actor: &str,
 ) -> Result<OrderListItem, AppError> {
     let context = repository::repair_order_context(state, order_id)
         .await?
@@ -863,9 +864,39 @@ pub async fn create_repair(
     validate_charge(input.charge)?;
 
     let mut tx = active_order_transaction(state, order_id).await?;
+    // Get original invoice context for repair invoice
+    let order_row = repository::get_order(state, order_id).await?
+        .ok_or_else(|| AppError::NotFound(format!("order {order_id} not found")))?;
+    // Fetch original invoice details
+    let orig_invoice: Option<(Option<Uuid>, Option<Uuid>, String)> = sqlx::query_as(
+        "SELECT branch_id, issuing_branch_id, collection_method FROM invoices WHERE id = $1"
+    )
+    .bind(order_row.invoice_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(AppError::from)?;
+    let (orig_branch_id, orig_issuing_branch_id, orig_collection_method) = orig_invoice
+        .ok_or_else(|| AppError::NotFound(format!("invoice {} not found", order_row.invoice_id)))?;
+
+    // Create repair invoice
+    let desc = format!("Repair for ORD-{} — {}", order_row.order_number, reason);
+    let (repair_invoice_id, _repair_invoice_number) = crate::features::invoices::service::create_repair_invoice(
+        &mut tx,
+        state,
+        context.customer_id,
+        orig_branch_id,
+        orig_issuing_branch_id,
+        &orig_collection_method,
+        input.charge,
+        &desc,
+        actor,
+    )
+    .await?;
+
     let repair_id = repository::create_repair(
         &mut tx,
         order_id,
+        repair_invoice_id,
         &reason,
         input.charge,
         input.notes.as_deref(),
@@ -874,6 +905,15 @@ pub async fn create_repair(
     if let Some(measurement) = &input.measurement {
         save_repair_measurement(&mut tx, context.customer_id, repair_id, measurement).await?;
     }
+    // Trigger invoice notification for repair invoice (best effort like other flows)
+    let _ = crate::features::notifications::repository::request_notification(
+        &mut tx,
+        repair_invoice_id,
+        "invoice",
+        None,
+    )
+    .await;
+
     tx.commit().await?;
 
     tracing::info!(
@@ -971,15 +1011,15 @@ pub async fn update_repair(
 
 /// Hands a completed repair back to the customer. Only `completed` repairs can
 /// be received; anything else is a 400, and an already-`received` repair is
-/// refused so a retry cannot record the handover payment twice. The money is
-/// stored on the repair row itself — the invoice ledger is untouched, matching
-/// how `charge` was always bookkeeping-only.
+/// refused so a retry cannot record the handover payment twice. Payment is
+/// recorded on the repair invoice via the normal invoice ledger.
 pub async fn receive_repair(
     state: &AppState,
     order_id: Uuid,
     repair_id: Uuid,
     amount: f64,
     payment_type: Option<PaymentType>,
+    actor: &str,
 ) -> Result<OrderListItem, AppError> {
     validate_receive_amount(amount, payment_type)?;
 
@@ -1005,16 +1045,40 @@ pub async fn receive_repair(
         ));
     }
 
+    // Record payment on repair invoice if amount > 0
+    if amount > 0.0 {
+        let repair_invoice_id: Option<Uuid> = sqlx::query_scalar(
+            "SELECT invoice_id FROM order_repairs WHERE id = $1"
+        )
+        .bind(repair_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(AppError::from)?
+        .flatten();
+        let invoice_id = repair_invoice_id.ok_or_else(|| AppError::BadRequest("repair has no invoice".into()))?;
+        crate::features::invoices::repository::lock_invoice(&mut tx, invoice_id).await?.ok_or_else(|| AppError::NotFound("repair invoice not found".into()))?;
+        let balance = crate::features::returns::repository::settlement(&mut tx, invoice_id).await?;
+        crate::features::invoices::service::validate_payment_amount(
+            amount,
+            balance.net_total,
+            balance.net_gift_card_redeemed,
+            balance.net_amount_paid,
+        )?;
+        let pt = payment_type.expect("validated").as_str().to_string();
+        crate::features::invoices::repository::insert_payment(
+            &mut tx,
+            invoice_id,
+            None,
+            amount,
+            Some(&pt),
+            actor,
+        )
+        .await?;
+    }
+
     let received_at = repair_received_time(RepairStatus::Received, Utc::now())
         .expect("received status always stamps a time");
-    repository::mark_repair_received(
-        &mut tx,
-        repair_id,
-        received_at,
-        amount,
-        payment_type.map(|payment| payment.as_str()),
-    )
-    .await?;
+    repository::mark_repair_received(&mut tx, repair_id, received_at).await?;
     tx.commit().await?;
 
     tracing::info!(

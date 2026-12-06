@@ -89,14 +89,14 @@ pub struct AssignmentRow {
 pub struct RepairRow {
     pub id: Uuid,
     pub order_id: Uuid,
+    pub invoice_id: Option<Uuid>,
+    pub repair_invoice_number: Option<i64>,
     pub reason: String,
     pub reported_on: NaiveDate,
     pub charge: f64,
     pub status: String,
     pub completed_at: Option<DateTime<Utc>>,
     pub received_at: Option<DateTime<Utc>>,
-    pub received_amount: f64,
-    pub received_payment_type: Option<String>,
     pub fixed_measurement_id: Option<Uuid>,
     pub notes: Option<String>,
 }
@@ -206,14 +206,14 @@ pub struct OrderStageEntry {
 #[serde(rename_all = "camelCase")]
 pub struct OrderRepair {
     pub id: Uuid,
+    pub invoice_id: Option<Uuid>,
+    pub invoice_number: Option<i64>,
     pub reason: String,
     pub reported_on: NaiveDate,
     pub charge: f64,
     pub status: String,
     pub completed_at: Option<DateTime<Utc>>,
     pub received_at: Option<DateTime<Utc>>,
-    pub received_amount: f64,
-    pub received_payment_type: Option<String>,
     pub fixed_measurement_id: Option<Uuid>,
     pub notes: Option<String>,
 }
@@ -413,6 +413,8 @@ pub struct RepairListItem {
     pub order_number: i64,
     pub invoice_id: Uuid,
     pub invoice_number: i64,
+    pub repair_invoice_id: Option<Uuid>,
+    pub repair_invoice_number: Option<i64>,
     pub customer_name: String,
     pub customer_mobile: String,
     pub material: String,
@@ -422,8 +424,6 @@ pub struct RepairListItem {
     pub status: String,
     pub completed_at: Option<DateTime<Utc>>,
     pub received_at: Option<DateTime<Utc>>,
-    pub received_amount: f64,
-    pub received_payment_type: Option<String>,
     pub fixed_measurement_id: Option<Uuid>,
     pub notes: Option<String>,
 }

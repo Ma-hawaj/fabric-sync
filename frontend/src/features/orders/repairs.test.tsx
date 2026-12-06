@@ -2,13 +2,15 @@ import { render, cleanup, fireEvent, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
 import { RepairsPage } from './repairs'
-import { printRepairDocument } from './lib/print-repair'
+import { printInvoice } from '@/features/invoices/lib/print-invoice'
 import { useAuth } from '@/lib/auth'
 import type { RepairListItem } from './types/orders'
 
 const callbacks = vi.hoisted(() => ({ print: (_repair: RepairListItem) => {} }))
 vi.mock('sonner', () => ({ toast: { promise: vi.fn() } }))
-vi.mock('./lib/print-repair', () => ({ printRepairDocument: vi.fn() }))
+vi.mock('@/features/invoices/lib/print-invoice', () => ({
+  printInvoice: vi.fn(),
+}))
 vi.mock('@/hooks/use-list-params', () => ({
   useListParams: () => ({ searchParams: new URLSearchParams() }),
 }))
@@ -46,15 +48,17 @@ afterEach(cleanup)
 
 describe('repair receipt errors', () => {
   it('passes the rejected print promise to the error toast', async () => {
-    vi.mocked(printRepairDocument).mockRejectedValueOnce(
-      new Error('Printing failed'),
-    )
+    vi.mocked(printInvoice).mockRejectedValueOnce(new Error('Printing failed'))
     render(<RepairsPage />)
-    callbacks.print({ orderId: 'order-1', id: 'repair-1' } as RepairListItem)
+    callbacks.print({
+      orderId: 'order-1',
+      id: 'repair-1',
+      repairInvoiceId: 'inv-1',
+    } as RepairListItem)
     const [pending, messages] = vi.mocked(toast.promise).mock.calls[0]
     await expect(pending).rejects.toThrow('Printing failed')
     expect(messages?.error).toBe(
-      'Could not prepare this receipt. Please try again.',
+      'Could not prepare this invoice. Please try again.',
     )
   })
 })

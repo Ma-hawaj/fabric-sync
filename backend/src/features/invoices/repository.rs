@@ -103,7 +103,7 @@ fn order_specification(
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
-/// Assemble invoice party, saved pricing, merchandise/card lines, and redemption records.
+/// Assemble invoice party, saved pricing, merchandise/card/repair lines, and redemption records.
 pub async fn fetch_invoice_detail(
     state: &AppState,
     invoice_id: Uuid,
@@ -111,6 +111,7 @@ pub async fn fetch_invoice_detail(
     let Some(invoice) = sqlx::query!(
         r#"
         SELECT
+            i.kind AS "kind!",
             i.id,
             i.invoice_number,
             i.invoice_date,
@@ -307,15 +308,15 @@ pub async fn fetch_invoice_detail(
         .collect();
 
     lines.extend(items.into_iter().map(|row| {
-        let is_gift_card = row.kind == "gift_card";
+        let kind = match row.kind.as_str() {
+            "gift_card" => InvoiceLineKind::GiftCard,
+            "material" => InvoiceLineKind::Material,
+            "repair" => InvoiceLineKind::Repair,
+            _ => InvoiceLineKind::Product,
+        };
+        let _is_gift_card = row.kind == "gift_card";
         InvoiceDetailLine {
-            kind: if is_gift_card {
-                InvoiceLineKind::GiftCard
-            } else if row.kind == "material" {
-                InvoiceLineKind::Material
-            } else {
-                InvoiceLineKind::Product
-            },
+            kind,
             order_id: None,
             is_urgent: false,
             urgent_charge: 0.0,
@@ -333,6 +334,7 @@ pub async fn fetch_invoice_detail(
 
     Ok(Some(InvoiceDetailRows {
         invoice: InvoiceRecord {
+            kind: invoice.kind,
             id: invoice.id,
             invoice_number: invoice.invoice_number,
             date: invoice.invoice_date,
@@ -400,6 +402,7 @@ pub async fn fetch_invoice_detail(
 const SPEC: ListSpec = ListSpec {
     base_sql: r#"
         SELECT
+            i.kind,
             voucher.document_kind,
             voucher.sales_amount::float8 AS sales_amount,
             i.id,
@@ -484,8 +487,7 @@ const SPEC: ListSpec = ListSpec {
             LEFT JOIN branch prod ON prod.id = o.production_branch_id
             WHERE o.invoice_id = i.id
         ) agg ON true
-        -- Material, product and gift card lines live in their own table, so they need a
-        -- second aggregate to be counted alongside the tailoring orders.
+        -- Material, product, gift card and repair lines live in their own table.
         LEFT JOIN LATERAL (
             SELECT count(*) AS item_count,
                 array_agg(DISTINCT ii.description) FILTER (WHERE ii.kind = 'material') AS material_names
@@ -601,24 +603,9 @@ pub async fn insert_invoice(
     taxable_amount: f64,
     vat_amount: f64,
 ) -> Result<(Uuid, chrono::DateTime<chrono::Utc>), sqlx::Error> {
-    // invoice_date is server-set (DEFAULT now()) and never taken from
-    // input — staff promise a target_date instead. Returned so gift card
-    // expiry is checked against the actual creation date.
-    sqlx::query!(
-        r#"
-        INSERT INTO invoices (
-            target_date, branch_id, discount, discount_unit,
-            total_price, customer_id, gift_card_redeemed,
-            urgent_charge, collection_method, created_by, vat_rate, taxable_amount, vat_amount,
-            issuing_branch_id, issuing_branch_name, delivery_charge
-        )
-        VALUES (
-            $1, $2, $3::float8, $4, $5::float8, $6, $7::float8,
-            $8::float8, $9, $10, $11::float8, $12::float8, $13::float8,
-            $14, (SELECT name FROM branch WHERE id = $14), $15::float8
-        )
-        RETURNING id, invoice_date
-        "#,
+    insert_invoice_with_kind(
+        tx,
+        "sale",
         input.target_date,
         input.branch_id,
         input.discount,
@@ -634,6 +621,63 @@ pub async fn insert_invoice(
         vat_amount,
         input.issuing_branch_id,
         input.delivery_charge,
+    )
+    .await
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_invoice_with_kind(
+    tx: &mut sqlx::PgTransaction<'_>,
+    kind: &str,
+    target_date: Option<chrono::NaiveDate>,
+    branch_id: Option<Uuid>,
+    discount: f64,
+    discount_unit: &str,
+    total_price: f64,
+    customer_id: Option<Uuid>,
+    gift_card_redeemed: f64,
+    urgent_charge: f64,
+    collection_method: &str,
+    actor: &str,
+    vat_rate: f64,
+    taxable_amount: f64,
+    vat_amount: f64,
+    issuing_branch_id: Option<Uuid>,
+    delivery_charge: f64,
+) -> Result<(Uuid, chrono::DateTime<chrono::Utc>), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        INSERT INTO invoices (
+            kind,
+            target_date, branch_id, discount, discount_unit,
+            total_price, customer_id, gift_card_redeemed,
+            urgent_charge, collection_method, created_by, vat_rate, taxable_amount, vat_amount,
+            issuing_branch_id, issuing_branch_name, delivery_charge
+        )
+        VALUES (
+            $1,
+            $2, $3, $4::float8, $5, $6::float8, $7, $8::float8,
+            $9::float8, $10, $11, $12::float8, $13::float8, $14::float8,
+            $15, (SELECT name FROM branch WHERE id = $15), $16::float8
+        )
+        RETURNING id, invoice_date
+        "#,
+        kind,
+        target_date,
+        branch_id,
+        discount,
+        discount_unit,
+        total_price,
+        customer_id,
+        gift_card_redeemed,
+        urgent_charge,
+        collection_method,
+        actor,
+        vat_rate,
+        taxable_amount,
+        vat_amount,
+        issuing_branch_id,
+        delivery_charge,
     )
     .fetch_one(&mut **tx)
     .await
@@ -970,6 +1014,29 @@ pub async fn insert_gift_card_item(
         "#,
         invoice_id,
         gift_card_id,
+        description,
+        amount,
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(())
+}
+
+pub async fn insert_repair_item(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    description: &str,
+    amount: f64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        INSERT INTO invoice_items (
+            invoice_id, kind, description, quantity, unit_price, line_total
+        )
+        VALUES ($1, 'repair', $2, 1, $3::float8, $3::float8)
+        "#,
+        invoice_id,
         description,
         amount,
     )

@@ -99,14 +99,14 @@ function order(overrides: Partial<Order>): Order {
 function repair(overrides: Partial<OrderRepair>): OrderRepair {
   return {
     id: 'repair-1',
+    invoiceId: null,
+    invoiceNumber: null,
     reason: 'Sleeve too long',
     reportedOn: '2026-07-20',
     charge: 0,
     status: 'open',
     completedAt: null,
     receivedAt: null,
-    receivedAmount: 0,
-    receivedPaymentType: null,
     fixedMeasurementId: null,
     notes: null,
     ...overrides,

@@ -83,6 +83,24 @@ export function getRepairColumns(
       },
     },
     {
+      accessorKey: 'customerMobile',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} label="Customer number" />
+      ),
+      cell: ({ row }) => <div>{row.getValue('customerMobile')}</div>,
+      enableSorting: true,
+      enableColumnFilter: true,
+      filterFn: (row, columnId, filterValue) => {
+        const val = row.getValue<string>(columnId)
+        return val.toLowerCase().includes(String(filterValue).toLowerCase())
+      },
+      meta: {
+        label: 'Customer number',
+        placeholder: 'Filter mobile...',
+        variant: 'text',
+      },
+    },
+    {
       accessorKey: 'reason',
       header: ({ column }) => (
         <DataTableColumnHeader column={column} label="Reason" />
@@ -157,7 +175,7 @@ export function getRepairColumns(
       id: 'handover',
       accessorFn: (repair) =>
         repair.status === 'received'
-          ? `Collected ${currencyFormatter.format(repair.receivedAmount)}`
+          ? `Collected (invoice)`
           : repair.fixedMeasurementId
             ? 'Fix recorded'
             : '—',
@@ -204,8 +222,9 @@ export function getRepairColumns(
                 separatorBefore: true,
               },
               {
-                label: 'Print receipt',
+                label: 'Print invoice',
                 icon: FileDownIcon,
+                disabled: !repair.repairInvoiceId,
                 onClick: () => onPrint(repair),
               },
             ]}
