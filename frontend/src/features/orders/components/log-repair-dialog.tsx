@@ -209,137 +209,142 @@ export function LogRepairDialog({
             </DialogDescription>
           </DialogHeader>
 
-          <fieldset
-            disabled={createRepair.isPending}
-            className="min-h-0 min-w-0 space-y-4 overflow-y-auto px-1"
-          >
-            {!order && orderPicker}
-            {order && (
-              <>
-                <p className="text-sm text-muted-foreground">
-                  Each garment is tracked by its own record and status. They
-                  share one invoice for the customer.
-                </p>
-
-                <RepairGarmentCard
-                  order={order}
-                  title={`ORD-${order.orderNumber} · ${order.material}`}
-                  draft={draftOf(order.id)}
-                  onChange={(patch) => patchDraft(order.id, patch)}
-                  onRemove={onClearOrder}
-                  disabled={createRepair.isPending}
-                />
-                {others.map((other) => (
-                  <ExtraGarmentCard
-                    key={other.id}
-                    orderId={other.id}
-                    title={`ORD-${other.orderNumber} · ${other.material}`}
-                    draft={draftOf(other.id)}
-                    onChange={(patch) => patchDraft(other.id, patch)}
-                    onRemove={() =>
-                      setOthers((rows) => rows.filter((r) => r.id !== other.id))
-                    }
-                  />
-                ))}
-
-                {order.customerMobile && (
-                  <div className="space-y-2">
-                    <Label htmlFor="repair-extra-order">Add a garment</Label>
-                    <AsyncCombobox<Order>
-                      id="repair-extra-order"
-                      endpoint="/orders"
-                      queryKey="repair-extra-order-picker"
-                      searchField={[
-                        { id: 'orderNumber', type: 'number', prefix: 'ORD-' },
-                      ]}
-                      filters={[
-                        {
-                          id: 'customerMobile',
-                          value: order.customerMobile,
-                          variant: 'text',
-                          operator: 'eq',
-                        },
-                        {
-                          id: 'status',
-                          value: 'collected',
-                          variant: 'text',
-                          operator: 'eq',
-                        },
-                      ]}
-                      toOption={(o) => ({
-                        value: o.id,
-                        label: `ORD-${o.orderNumber} · ${o.material}`,
-                      })}
-                      value={null}
-                      onValueChange={() => undefined}
-                      onSelectRow={(row) => {
-                        if (
-                          row &&
-                          row.id !== order.id &&
-                          row.outcome === 'active' &&
-                          !others.some((o) => o.id === row.id)
-                        )
-                          setOthers((rows) => [...rows, row])
-                      }}
-                      placeholder="Search this customer's orders..."
-                      emptyMessage="No other collected orders for this customer."
-                    />
-                    <p className="text-xs text-muted-foreground">
-                      Same customer, one invoice.
-                    </p>
-                  </div>
-                )}
-
-                <div className="space-y-3 rounded-xl border p-4">
-                  <Label>Update measurements for this repair?</Label>
-                  <SegmentedOptions
-                    ariaLabel="Update measurements for this repair?"
-                    options={['No changes', 'Update measurements']}
-                    value={
-                      updateMeasurement ? 'Update measurements' : 'No changes'
-                    }
-                    onChange={(value) =>
-                      setUpdateMeasurement(value === 'Update measurements')
-                    }
-                    columns={2}
-                  />
-                  {updateMeasurement && (
-                    <>
-                      <p className="text-sm text-muted-foreground">
-                        Start from ORD-{order.orderNumber}’s measurements and
-                        change what needs correcting. They are saved once for{' '}
-                        {order.customerName}, for future orders.
-                      </p>
-                      <MeasurementFields
-                        form={form}
-                        basePath="measurement"
-                        history={[order.measurement]}
-                      />
-                      {measurementError && (
-                        <p role="alert" className="text-sm text-destructive">
-                          {measurementError}
-                        </p>
-                      )}
-                    </>
-                  )}
-                </div>
-
-                <RepairPaymentFields
-                  idPrefix="repair-paid"
-                  label="Paid Now"
-                  amount={paid}
-                  onAmountChange={setPaid}
-                  paymentType={paymentType}
-                  onPaymentTypeChange={setPaymentType}
-                />
-                {paidNow.parsed > chargeNow && (
-                  <p role="alert" className="text-xs text-destructive">
-                    The customer cannot pay more than the total charge.
+          {/* A div scrolls; a fieldset ignores overflow limits inside a flex column. */}
+          <div className="min-h-0 flex-1 overflow-y-auto px-1">
+            <fieldset
+              disabled={createRepair.isPending}
+              className="min-w-0 space-y-4"
+            >
+              {!order && orderPicker}
+              {order && (
+                <>
+                  <p className="text-sm text-muted-foreground">
+                    Each garment is tracked by its own record and status. They
+                    share one invoice for the customer.
                   </p>
-                )}
-              </>
-            )}
-          </fieldset>
+
+                  <RepairGarmentCard
+                    order={order}
+                    title={`ORD-${order.orderNumber} · ${order.material}`}
+                    draft={draftOf(order.id)}
+                    onChange={(patch) => patchDraft(order.id, patch)}
+                    onRemove={onClearOrder}
+                    disabled={createRepair.isPending}
+                  />
+                  {others.map((other) => (
+                    <ExtraGarmentCard
+                      key={other.id}
+                      orderId={other.id}
+                      title={`ORD-${other.orderNumber} · ${other.material}`}
+                      draft={draftOf(other.id)}
+                      onChange={(patch) => patchDraft(other.id, patch)}
+                      onRemove={() =>
+                        setOthers((rows) =>
+                          rows.filter((r) => r.id !== other.id),
+                        )
+                      }
+                    />
+                  ))}
+
+                  {order.customerMobile && (
+                    <div className="space-y-2">
+                      <Label htmlFor="repair-extra-order">Add a garment</Label>
+                      <AsyncCombobox<Order>
+                        id="repair-extra-order"
+                        endpoint="/orders"
+                        queryKey="repair-extra-order-picker"
+                        searchField={[
+                          { id: 'orderNumber', type: 'number', prefix: 'ORD-' },
+                        ]}
+                        filters={[
+                          {
+                            id: 'customerMobile',
+                            value: order.customerMobile,
+                            variant: 'text',
+                            operator: 'eq',
+                          },
+                          {
+                            id: 'status',
+                            value: 'collected',
+                            variant: 'text',
+                            operator: 'eq',
+                          },
+                        ]}
+                        toOption={(o) => ({
+                          value: o.id,
+                          label: `ORD-${o.orderNumber} · ${o.material}`,
+                        })}
+                        value={null}
+                        onValueChange={() => undefined}
+                        onSelectRow={(row) => {
+                          if (
+                            row &&
+                            row.id !== order.id &&
+                            row.outcome === 'active' &&
+                            !others.some((o) => o.id === row.id)
+                          )
+                            setOthers((rows) => [...rows, row])
+                        }}
+                        placeholder="Search this customer's orders..."
+                        emptyMessage="No other collected orders for this customer."
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        Same customer, one invoice.
+                      </p>
+                    </div>
+                  )}
+
+                  <div className="space-y-3 rounded-xl border p-4">
+                    <Label>Update measurements for this repair?</Label>
+                    <SegmentedOptions
+                      ariaLabel="Update measurements for this repair?"
+                      options={['No changes', 'Update measurements']}
+                      value={
+                        updateMeasurement ? 'Update measurements' : 'No changes'
+                      }
+                      onChange={(value) =>
+                        setUpdateMeasurement(value === 'Update measurements')
+                      }
+                      columns={2}
+                    />
+                    {updateMeasurement && (
+                      <>
+                        <p className="text-sm text-muted-foreground">
+                          Start from ORD-{order.orderNumber}’s measurements and
+                          change what needs correcting. They are saved once for{' '}
+                          {order.customerName}, for future orders.
+                        </p>
+                        <MeasurementFields
+                          form={form}
+                          basePath="measurement"
+                          history={[order.measurement]}
+                        />
+                        {measurementError && (
+                          <p role="alert" className="text-sm text-destructive">
+                            {measurementError}
+                          </p>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  <RepairPaymentFields
+                    idPrefix="repair-paid"
+                    label="Paid Now"
+                    amount={paid}
+                    onAmountChange={setPaid}
+                    paymentType={paymentType}
+                    onPaymentTypeChange={setPaymentType}
+                  />
+                  {paidNow.parsed > chargeNow && (
+                    <p role="alert" className="text-xs text-destructive">
+                      The customer cannot pay more than the total charge.
+                    </p>
+                  )}
+                </>
+              )}
+            </fieldset>
+          </div>
           <DialogFooter className="shrink-0">
             <Button
               variant="outline"
