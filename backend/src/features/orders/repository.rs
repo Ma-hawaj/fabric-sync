@@ -205,6 +205,10 @@ const SPEC: ListSpec = ListSpec {
             ColumnDef::new("balance_due", ColumnKind::Number),
         ),
         (
+            "paymentStatus",
+            ColumnDef::new("payment_status", ColumnKind::Text),
+        ),
+        (
             "paymentMethod",
             ColumnDef::new("payment_method", ColumnKind::Text),
         ),

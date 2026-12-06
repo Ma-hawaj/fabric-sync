@@ -194,14 +194,46 @@ fn repair_received_time(status: RepairStatus, now: DateTime<Utc>) -> Option<Date
 fn validate_receive_amount(amount: f64, payment_type: Option<PaymentType>) -> Result<(), AppError> {
     if amount < 0.0 {
         return Err(AppError::BadRequest(
-            "a repair handover payment cannot be negative".to_string(),
+            "a repair payment cannot be negative".to_string(),
         ));
     }
     if amount > 0.0 && payment_type.is_none() {
         return Err(AppError::BadRequest(
-            "a repair handover payment needs a paymentType".to_string(),
+            "a repair payment needs a paymentType".to_string(),
         ));
     }
+    Ok(())
+}
+
+/// Takes money against a repair's invoice through the normal payment ledger,
+/// refusing more than what is still owed.
+async fn record_repair_payment(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    amount: f64,
+    payment_type: Option<PaymentType>,
+    actor: &str,
+) -> Result<(), AppError> {
+    crate::features::invoices::repository::lock_invoice(tx, invoice_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("repair invoice not found".into()))?;
+    let balance = crate::features::returns::repository::settlement(tx, invoice_id).await?;
+    crate::features::invoices::service::validate_payment_amount(
+        amount,
+        balance.net_total,
+        balance.net_gift_card_redeemed,
+        balance.net_amount_paid,
+    )?;
+    let payment = payment_type.expect("validated").as_str();
+    crate::features::invoices::repository::insert_payment(
+        tx,
+        invoice_id,
+        None,
+        amount,
+        Some(payment),
+        actor,
+    )
+    .await?;
     Ok(())
 }
 
@@ -871,6 +903,7 @@ pub async fn create_repair(
 
     let reason = normalized_reason(&input.reason)?;
     validate_charge(input.charge)?;
+    validate_receive_amount(input.amount_paid, input.payment_type)?;
 
     let mut tx = active_order_transaction(state, order_id).await?;
     // A repair is for a garment the customer already has. Before pickup the
@@ -897,6 +930,16 @@ pub async fn create_repair(
         },
     )
     .await?;
+    if input.amount_paid > 0.0 {
+        record_repair_payment(
+            &mut tx,
+            repair_invoice_id,
+            input.amount_paid,
+            input.payment_type,
+            actor,
+        )
+        .await?;
+    }
     let repair_id = repository::create_repair(
         &mut tx,
         order_id,
@@ -1083,27 +1126,7 @@ pub async fn receive_repair(
 
     // Handover money goes through the repair invoice's own ledger.
     if amount > 0.0 {
-        let invoice_id = locked.invoice_id;
-        crate::features::invoices::repository::lock_invoice(&mut tx, invoice_id)
-            .await?
-            .ok_or_else(|| AppError::NotFound("repair invoice not found".into()))?;
-        let balance = crate::features::returns::repository::settlement(&mut tx, invoice_id).await?;
-        crate::features::invoices::service::validate_payment_amount(
-            amount,
-            balance.net_total,
-            balance.net_gift_card_redeemed,
-            balance.net_amount_paid,
-        )?;
-        let payment = payment_type.expect("validated").as_str();
-        crate::features::invoices::repository::insert_payment(
-            &mut tx,
-            invoice_id,
-            None,
-            amount,
-            Some(payment),
-            actor,
-        )
-        .await?;
+        record_repair_payment(&mut tx, locked.invoice_id, amount, payment_type, actor).await?;
     }
 
     let received_at = repair_received_time(RepairStatus::Received, Utc::now())
@@ -2308,6 +2331,45 @@ mod repair_invoice_tests {
         .await
         .unwrap();
         assert_eq!(queued, 1);
+    }
+
+    #[sqlx::test]
+    async fn a_payment_can_be_taken_when_the_repair_is_booked_in(db: PgPool) {
+        let (_, orders, _, _) = test_support::invoice(&db, 1, false).await;
+        let state = test_support::state(db.clone(), None, None).await;
+        test_support::collect(&db, orders[0]).await;
+        let order = create_repair(
+            &state,
+            orders[0],
+            from_value(json!({
+                "reason": "Shorten sleeves", "charge": 11.0,
+                "amountPaid": 4.0, "paymentType": "cash"
+            }))
+            .unwrap(),
+            "test",
+        )
+        .await
+        .unwrap();
+        let repair = &order.repairs[0];
+        assert_eq!(
+            (repair.balance_due, repair.payment_status.as_str()),
+            (7.0, "partial")
+        );
+        // Paying more than the charge, or without a method, books nothing.
+        for body in [
+            json!({ "reason": "Hem", "charge": 5.0, "amountPaid": 6.0, "paymentType": "cash" }),
+            json!({ "reason": "Hem", "charge": 5.0, "amountPaid": 2.0 }),
+        ] {
+            assert!(matches!(
+                create_repair(&state, orders[0], from_value(body).unwrap(), "test").await,
+                Err(AppError::BadRequest(_))
+            ));
+        }
+        let repairs: i64 = sqlx::query_scalar("SELECT count(*) FROM order_repairs")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(repairs, 1);
     }
 
     #[sqlx::test]

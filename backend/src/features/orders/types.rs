@@ -373,6 +373,11 @@ pub struct CreateRepairInput {
     pub reason: String,
     #[serde(default)]
     pub charge: f64,
+    /// Money the customer pays when the repair is booked in; optional.
+    #[serde(default)]
+    pub amount_paid: f64,
+    #[serde(default)]
+    pub payment_type: Option<PaymentType>,
     pub notes: Option<String>,
 }
 
@@ -388,7 +393,7 @@ pub struct UpdateRepairInput {
 /// Body for `POST /orders/:id/repairs/:repairId/receive` — hands the repaired
 /// garment back to the customer after completion. `amount` may be zero (hand
 /// over with no money); when positive a `payment_type` is required. The money
-/// is recorded on the repair row itself; the invoice ledger is untouched.
+/// is a payment on the repair's invoice.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReceiveRepairInput {

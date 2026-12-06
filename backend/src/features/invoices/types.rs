@@ -711,6 +711,8 @@ pub struct InvoiceDetail {
 #[derive(Clone, Debug, Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct InvoiceListItem {
+    /// `sale` or `repair`: a repair is billed on its own invoice.
+    pub kind: String,
     pub document_kind: String,
     pub sales_amount: f64,
     pub created_by: Option<String>,

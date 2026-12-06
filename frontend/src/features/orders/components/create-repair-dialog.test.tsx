@@ -127,10 +127,48 @@ describe('CreateRepairDialog', () => {
     expect(apiClient.post).toHaveBeenCalledWith('/orders/order-1/repairs', {
       reason: 'Shorten sleeves',
       charge: 2.5,
+      amountPaid: 0,
+      paymentType: undefined,
       notes: 'Customer will collect Friday',
     })
     expect(client.getQueryState(['repairs', ''])?.isInvalidated).toBe(true)
     expect(client.getQueryState(['orders', order.id])?.isInvalidated).toBe(true)
+  })
+
+  it('sends the payment taken when the repair is booked in', async () => {
+    renderDialog()
+    await selectOrder()
+    fireEvent.change(screen.getByLabelText('Reason'), {
+      target: { value: 'Shorten sleeves' },
+    })
+    fireEvent.change(screen.getByLabelText(/^Charge/), {
+      target: { value: '10' },
+    })
+    fireEvent.change(screen.getByLabelText(/^Paid Now/), {
+      target: { value: '4' },
+    })
+    const submit = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Create Repair',
+    })
+    // A method is required once an amount is entered.
+    expect(submit.disabled).toBe(true)
+    fireEvent.click(
+      document.getElementById('repair-paid-payment-type') as HTMLElement,
+    )
+    const cash = await screen.findByRole('option', { name: 'Cash' })
+    fireEvent.pointerDown(cash, { pointerType: 'mouse' })
+    fireEvent.click(cash)
+    await waitFor(() => expect(submit.disabled).toBe(false))
+    fireEvent.click(submit)
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalled())
+    expect(apiClient.post).toHaveBeenCalledWith(
+      '/orders/order-1/repairs',
+      expect.objectContaining({
+        charge: 10,
+        amountPaid: 4,
+        paymentType: 'cash',
+      }),
+    )
   })
 
   it('blocks repair creation until the order is collected', async () => {

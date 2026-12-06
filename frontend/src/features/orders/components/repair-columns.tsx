@@ -1,12 +1,21 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import { Link } from '@tanstack/react-router'
-import { CheckIcon, FileDownIcon, LinkIcon } from 'lucide-react'
+import {
+  CheckIcon,
+  FileDownIcon,
+  LinkIcon,
+  PlayIcon,
+  XIcon,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { PermissionGuard } from '@/components/permission-guard'
+import { RoleGuard } from '@/components/role-guard'
 import { StatusBadge } from '@/components/status-badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
 import { RowActions } from '@/components/data-table/row-actions'
 import { CURRENCY } from '@/lib/currency'
 import { isRepairFinished, repairStatusLabel } from '../lib/order-tracking'
-import type { RepairListItem } from '../types/orders'
+import type { RepairListItem, RepairStatus } from '../types/orders'
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -33,11 +42,25 @@ const statusOptions = [
   { label: 'Cancelled', value: 'cancelled' },
 ]
 
-export function getRepairColumns(
-  onReceive: (repair: RepairListItem) => void,
-  onPrintInvoice: (repair: RepairListItem) => void,
-  onPrintSlip: (repair: RepairListItem) => void,
-): ColumnDef<RepairListItem, any>[] {
+const PAYMENT_TONE = {
+  unpaid: 'danger',
+  partial: 'warning',
+  paid: 'success',
+} as const
+
+export interface RepairColumnHandlers {
+  onReceive: (repair: RepairListItem) => void
+  onPrintInvoice: (repair: RepairListItem) => void
+  onPrintSlip: (repair: RepairListItem) => void
+  onSetStatus: (repair: RepairListItem, status: RepairStatus) => void
+}
+
+export function getRepairColumns({
+  onReceive,
+  onPrintInvoice,
+  onPrintSlip,
+  onSetStatus,
+}: RepairColumnHandlers): ColumnDef<RepairListItem, any>[] {
   return [
     {
       accessorKey: 'orderNumber',
@@ -169,6 +192,45 @@ export function getRepairColumns(
       enableColumnFilter: false,
     },
     {
+      id: 'payment',
+      accessorFn: (repair) => repair.paymentStatus,
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} label="Payment" />
+      ),
+      cell: ({ row }) => {
+        const repair = row.original
+        return (
+          <div className="space-y-0.5">
+            <StatusBadge
+              tone={PAYMENT_TONE[repair.paymentStatus]}
+              className="capitalize"
+            >
+              {repair.status === 'cancelled'
+                ? 'Cancelled'
+                : repair.paymentStatus}
+            </StatusBadge>
+            {repair.balanceDue > 0 && repair.status !== 'cancelled' && (
+              <div className="text-xs text-muted-foreground">
+                {currencyFormatter.format(repair.balanceDue)} due
+              </div>
+            )}
+          </div>
+        )
+      },
+      enableSorting: false,
+      enableColumnFilter: true,
+      meta: {
+        label: 'Payment',
+        placeholder: 'Filter payment...',
+        variant: 'multiSelect',
+        options: [
+          { label: 'Unpaid', value: 'unpaid' },
+          { label: 'Partial', value: 'partial' },
+          { label: 'Paid', value: 'paid' },
+        ],
+      },
+    },
+    {
       id: 'handover',
       accessorFn: (repair) =>
         repair.status === 'received'
@@ -186,6 +248,44 @@ export function getRepairColumns(
           {row.getValue<string>('handover')}
         </div>
       ),
+      enableSorting: false,
+      enableColumnFilter: false,
+    },
+    {
+      id: 'next',
+      header: 'Next step',
+      cell: ({ row }) => {
+        const repair = row.original
+        if (repair.status === 'open' || repair.status === 'in_progress') {
+          const ready = repair.status === 'in_progress'
+          return (
+            <RoleGuard role="production">
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  onSetStatus(repair, ready ? 'completed' : 'in_progress')
+                }
+              >
+                {ready ? 'Mark ready' : 'Start'}
+              </Button>
+            </RoleGuard>
+          )
+        }
+        if (repair.status === 'completed') {
+          return (
+            <PermissionGuard
+              method="POST"
+              path="/orders/:id/repairs/:repairId/receive"
+            >
+              <Button size="sm" onClick={() => onReceive(repair)}>
+                Collect
+              </Button>
+            </PermissionGuard>
+          )
+        }
+        return null
+      },
       enableSorting: false,
       enableColumnFilter: false,
     },
@@ -210,6 +310,28 @@ export function getRepairColumns(
                 ),
               },
               {
+                label: 'Start work',
+                permission: {
+                  method: 'PATCH',
+                  path: '/orders/:id/repairs/:repairId',
+                },
+                icon: PlayIcon,
+                disabled: repair.status !== 'open',
+                onClick: () => onSetStatus(repair, 'in_progress'),
+                separatorBefore: true,
+              },
+              {
+                label: 'Mark ready',
+                permission: {
+                  method: 'PATCH',
+                  path: '/orders/:id/repairs/:repairId',
+                },
+                icon: CheckIcon,
+                disabled:
+                  repair.status !== 'open' && repair.status !== 'in_progress',
+                onClick: () => onSetStatus(repair, 'completed'),
+              },
+              {
                 label: 'Mark as Collected',
                 permission: {
                   method: 'POST',
@@ -218,7 +340,16 @@ export function getRepairColumns(
                 icon: CheckIcon,
                 disabled: !canReceive,
                 onClick: () => onReceive(repair),
-                separatorBefore: true,
+              },
+              {
+                label: 'Cancel repair',
+                permission: {
+                  method: 'PATCH',
+                  path: '/orders/:id/repairs/:repairId',
+                },
+                icon: XIcon,
+                disabled: isRepairFinished(repair.status),
+                onClick: () => onSetStatus(repair, 'cancelled'),
               },
               {
                 label: 'Print invoice',

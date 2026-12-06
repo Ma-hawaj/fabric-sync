@@ -52,6 +52,7 @@ const LINE_KIND_LABELS: Record<InvoiceLine['kind'], string> = {
   product: 'Product',
   material: 'Material',
   gift_card: 'Gift Card',
+  repair: 'Repair',
 }
 
 /** Render saved tax, prepaid value, tender, and the document kind for one invoice. */
@@ -173,7 +174,12 @@ export function InvoiceDetailPage({ invoiceId }: { invoiceId: string }) {
 
           <Button
             variant="outline"
-            disabled={detail.hasAdjustments}
+            disabled={detail.hasAdjustments || detail.kind === 'repair'}
+            title={
+              detail.kind === 'repair'
+                ? 'Change a repair invoice from its repair.'
+                : undefined
+            }
             onClick={() =>
               void navigate({
                 to: '/invoices/$invoiceId/edit',

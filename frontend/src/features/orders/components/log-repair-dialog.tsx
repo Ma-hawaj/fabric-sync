@@ -25,7 +25,8 @@ import { NotificationDialog } from '@/features/notifications/notification-dialog
 import { useAuth } from '@/lib/auth'
 import { canAccess } from '@/lib/permissions'
 import { useCreateRepair } from '../hooks/use-create-repair'
-import type { OrderDetail } from '../types/orders'
+import { parsePaidAmount, RepairPaymentFields } from './repair-payment-fields'
+import type { OrderDetail, PaymentType } from '../types/orders'
 
 interface LogRepairDialogProps {
   order: OrderDetail | null
@@ -71,6 +72,8 @@ export function LogRepairDialog({
   const [previewInvoiceId, setPreviewInvoiceId] = useState<string | null>(null)
   const [reason, setReason] = useState('')
   const [charge, setCharge] = useState('')
+  const [paid, setPaid] = useState('')
+  const [paymentType, setPaymentType] = useState<PaymentType | ''>('')
   const [notes, setNotes] = useState('')
   const [updateMeasurement, setUpdateMeasurement] = useState(false)
   const [measurementError, setMeasurementError] = useState('')
@@ -84,6 +87,8 @@ export function LogRepairDialog({
   React.useEffect(() => {
     setReason('')
     setCharge('')
+    setPaid('')
+    setPaymentType('')
     setNotes('')
     setUpdateMeasurement(false)
     setMeasurementError('')
@@ -92,8 +97,16 @@ export function LogRepairDialog({
     })
   }, [order?.id, resetMeasurement])
 
+  const paidNow = parsePaidAmount(paid)
+  const chargeNow = charge === '' ? 0 : Number(charge)
+  const paymentValid =
+    paidNow.valid &&
+    (!paidNow.needsMethod || paymentType !== '') &&
+    paidNow.parsed <= chargeNow
+
   const handleConfirm = async () => {
-    if (!order || !reason.trim() || createRepair.isPending) return
+    if (!order || !reason.trim() || createRepair.isPending || !paymentValid)
+      return
 
     const measurement = form.state.values.measurement
     if (
@@ -114,6 +127,10 @@ export function LogRepairDialog({
       measurement: updateMeasurement ? measurement : undefined,
       reason: reason.trim(),
       charge: charge === '' ? 0 : Number(charge),
+      amountPaid: paidNow.parsed,
+      paymentType: paidNow.needsMethod
+        ? (paymentType as PaymentType)
+        : undefined,
       notes: notes.trim() || undefined,
     })
     toast.promise(pending, {
@@ -205,6 +222,20 @@ export function LogRepairDialog({
                   </p>
                 </div>
 
+                <RepairPaymentFields
+                  idPrefix="repair-paid"
+                  label="Paid Now"
+                  amount={paid}
+                  onAmountChange={setPaid}
+                  paymentType={paymentType}
+                  onPaymentTypeChange={setPaymentType}
+                />
+                {paidNow.parsed > chargeNow && (
+                  <p role="alert" className="text-xs text-destructive">
+                    The customer cannot pay more than the charge.
+                  </p>
+                )}
+
                 <div className="space-y-1">
                   <Label htmlFor="repair-notes">Notes</Label>
                   <Textarea
@@ -261,7 +292,12 @@ export function LogRepairDialog({
             </Button>
             <Button
               onClick={handleConfirm}
-              disabled={!order || !reason.trim() || createRepair.isPending}
+              disabled={
+                !order ||
+                !reason.trim() ||
+                createRepair.isPending ||
+                !paymentValid
+              }
             >
               {actionLabel}
             </Button>

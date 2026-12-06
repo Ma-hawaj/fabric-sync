@@ -104,6 +104,30 @@ export const getInvoiceColumns = (
       },
     },
     {
+      accessorKey: 'kind',
+      size: 90,
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} label="Type" />
+      ),
+      cell: ({ row }) =>
+        row.original.kind === 'repair' ? (
+          <StatusBadge tone="info">Repair</StatusBadge>
+        ) : (
+          <span className="text-muted-foreground">Sale</span>
+        ),
+      enableSorting: false,
+      enableColumnFilter: true,
+      meta: {
+        label: 'Type',
+        placeholder: 'Filter type...',
+        variant: 'multiSelect',
+        options: [
+          { label: 'Sale', value: 'sale' },
+          { label: 'Repair', value: 'repair' },
+        ],
+      },
+    },
+    {
       id: 'date',
       accessorFn: (invoice) => new Date(invoice.date),
       size: 154,
@@ -581,6 +605,8 @@ export const getInvoiceColumns = (
                 permission: { method: 'PUT', path: '/invoices/:id' },
                 label: 'Edit',
                 icon: PencilIcon,
+                // A repair invoice is repriced from its repair, not rebuilt.
+                disabled: invoice.kind === 'repair',
                 onClick: () => onEdit(invoice),
               },
               {

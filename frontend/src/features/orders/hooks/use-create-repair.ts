@@ -2,12 +2,15 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
 import { measurementPayload } from '@/features/customers/hooks/use-create-customer'
 import type { MeasurementDraft } from '@/features/customers/types/measurement-form'
-import type { Order } from '../types/orders'
+import type { Order, PaymentType } from '../types/orders'
 
 interface CreateRepairInput {
   orderId: string
   reason: string
   charge: number
+  /** Money taken now against the repair invoice. */
+  amountPaid?: number
+  paymentType?: PaymentType
   notes?: string
   measurement?: MeasurementDraft
 }

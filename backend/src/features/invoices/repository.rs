@@ -510,6 +510,7 @@ const SPEC: ListSpec = ListSpec {
     "#,
     columns: &[
         ("id", ColumnDef::new("id", ColumnKind::Uuid)),
+        ("kind", ColumnDef::new("kind", ColumnKind::Text)),
         (
             "invoiceNumber",
             ColumnDef::new("invoice_number", ColumnKind::Number),

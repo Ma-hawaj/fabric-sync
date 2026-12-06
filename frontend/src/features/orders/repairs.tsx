@@ -12,9 +12,12 @@ import { getRepairColumns } from './components/repair-columns'
 import { ReceiveRepairDialog } from './components/receive-repair-dialog'
 import { CreateRepairDialog } from './components/create-repair-dialog'
 import { useRepairs } from './hooks/use-repairs'
+import { useUpdateRepair } from './hooks/use-update-repair'
+import { NotificationDialog } from '@/features/notifications/notification-dialog'
 import { printInvoiceDocument } from '@/features/invoices/lib/print-invoice'
 import { printRepairDocument } from './lib/print-repair'
-import type { RepairListItem } from './types/orders'
+import { repairStatusLabel } from './lib/order-tracking'
+import type { RepairListItem, RepairStatus } from './types/orders'
 
 export function RepairsPage() {
   const [createOpen, setCreateOpen] = useState(false)
@@ -22,26 +25,54 @@ export function RepairsPage() {
     null,
   )
 
+  const [notifyRepair, setNotifyRepair] = useState<RepairListItem | null>(null)
+  const updateRepair = useUpdateRepair()
+  const { mutateAsync: updateRepairAsync } = updateRepair
+
+  const setStatus = React.useCallback(
+    async (repair: RepairListItem, status: RepairStatus) => {
+      const pending = updateRepairAsync({
+        orderId: repair.orderId,
+        repairId: repair.id,
+        status,
+      })
+      toast.promise(pending, {
+        loading: 'Updating repair...',
+        success: `Repair marked ${repairStatusLabel(status).toLowerCase()}.`,
+        error: 'Could not update this repair. Please try again.',
+      })
+      try {
+        await pending
+      } catch {
+        return
+      }
+      // A ready repair is announced like every other message: preview first.
+      if (status === 'completed') setNotifyRepair(repair)
+    },
+    [updateRepairAsync],
+  )
+
   const columns = React.useMemo(
     () =>
-      getRepairColumns(
-        (repair) => setReceiveRepair(repair),
-        (repair) => {
+      getRepairColumns({
+        onReceive: (repair) => setReceiveRepair(repair),
+        onSetStatus: (repair, status) => void setStatus(repair, status),
+        onPrintInvoice: (repair) => {
           toast.promise(printInvoiceDocument(repair.repairInvoiceId), {
             loading: 'Preparing the repair invoice...',
             success: 'Invoice ready — choose "Save as PDF" to download it.',
             error: 'Could not prepare this invoice. Please try again.',
           })
         },
-        (repair) => {
+        onPrintSlip: (repair) => {
           toast.promise(printRepairDocument(repair.orderId, repair.id), {
             loading: 'Preparing the repair slip...',
             success: 'Slip ready — choose "Save as PDF" to download it.',
             error: 'Could not prepare this slip. Please try again.',
           })
         },
-      ),
-    [],
+      }),
+    [setStatus],
   )
 
   const { searchParams } = useListParams({ columns })
@@ -90,6 +121,14 @@ export function RepairsPage() {
 
       <PermissionGuard method="POST" path="/orders/:id/repairs">
         {createOpen && <CreateRepairDialog onOpenChange={setCreateOpen} />}
+      </PermissionGuard>
+      <PermissionGuard method="POST" path="/invoices/:id/notifications">
+        <NotificationDialog
+          invoiceId={notifyRepair?.invoiceId ?? null}
+          repairId={notifyRepair?.id}
+          kind="invoice_ready"
+          onClose={() => setNotifyRepair(null)}
+        />
       </PermissionGuard>
       <ReceiveRepairDialog
         repair={receiveRepair}

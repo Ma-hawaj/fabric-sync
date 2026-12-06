@@ -11,6 +11,12 @@ const callbacks = vi.hoisted(() => ({
   printInvoice: (_repair: RepairListItem) => {},
   printSlip: (_repair: RepairListItem) => {},
 }))
+vi.mock('./hooks/use-update-repair', () => ({
+  useUpdateRepair: () => ({ mutateAsync: vi.fn() }),
+}))
+vi.mock('@/features/notifications/notification-dialog', () => ({
+  NotificationDialog: () => null,
+}))
 vi.mock('sonner', () => ({ toast: { promise: vi.fn() } }))
 vi.mock('@/features/invoices/lib/print-invoice', () => ({
   printInvoiceDocument: vi.fn(),
@@ -26,13 +32,12 @@ vi.mock('./hooks/use-repairs', () => ({
   useRepairs: () => ({ data: [], pageCount: 0, total: 0, isLoading: false }),
 }))
 vi.mock('./components/repair-columns', () => ({
-  getRepairColumns: (
-    _receive: unknown,
-    printInvoice: typeof callbacks.printInvoice,
-    printSlip: typeof callbacks.printSlip,
-  ) => {
-    callbacks.printInvoice = printInvoice
-    callbacks.printSlip = printSlip
+  getRepairColumns: (handlers: {
+    onPrintInvoice: typeof callbacks.printInvoice
+    onPrintSlip: typeof callbacks.printSlip
+  }) => {
+    callbacks.printInvoice = handlers.onPrintInvoice
+    callbacks.printSlip = handlers.onPrintSlip
     return []
   },
 }))

@@ -10,31 +10,15 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { Field, FieldError } from '@/components/ui/field'
 import { CURRENCY } from '@/lib/currency'
 import { useReceiveRepair } from '../hooks/use-receive-repair'
+import { parsePaidAmount, RepairPaymentFields } from './repair-payment-fields'
 import type { PaymentType, RepairListItem } from '../types/orders'
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
   style: 'currency',
   currency: CURRENCY,
 })
-
-const paymentTypeOptions: { value: PaymentType; label: string }[] = [
-  { value: 'benefit', label: 'Benefit' },
-  { value: 'cash', label: 'Cash' },
-  { value: 'card', label: 'Card' },
-  { value: 'coupon', label: 'Coupon' },
-]
 
 interface ReceiveRepairDialogProps {
   repair: RepairListItem | null
@@ -57,10 +41,11 @@ export function ReceiveRepairDialog({
     setPaymentType('')
   }, [repair?.id])
 
-  const parsedAmount = amount === '' ? 0 : Number(amount)
-  const amountValid =
-    amount === '' || (!Number.isNaN(parsedAmount) && parsedAmount >= 0)
-  const needsMethod = parsedAmount > 0
+  const {
+    parsed: parsedAmount,
+    valid: amountValid,
+    needsMethod,
+  } = parsePaidAmount(amount)
 
   const canConfirm =
     repair &&
@@ -124,47 +109,18 @@ export function ReceiveRepairDialog({
               </div>
             </div>
 
-            <Field data-invalid={!amountValid}>
-              <Label htmlFor="repair-amount">Collected Now ({CURRENCY})</Label>
-              <Input
-                id="repair-amount"
-                inputMode="decimal"
-                placeholder="0.000"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-              />
-              <FieldError
-                errors={
-                  !amountValid ? [{ message: 'Enter a valid amount.' }] : []
-                }
-              />
-            </Field>
-
-            {needsMethod && (
-              <div className="space-y-1">
-                <Label htmlFor="repair-payment-type">Payment Method</Label>
-                <Select
-                  items={paymentTypeOptions}
-                  value={paymentType}
-                  onValueChange={(value: PaymentType) => setPaymentType(value)}
-                >
-                  <SelectTrigger id="repair-payment-type" className="w-full">
-                    <SelectValue placeholder="Select payment method..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {paymentTypeOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
+            <RepairPaymentFields
+              idPrefix="repair"
+              label="Collected Now"
+              amount={amount}
+              onAmountChange={setAmount}
+              paymentType={paymentType}
+              onPaymentTypeChange={setPaymentType}
+            />
 
             <p className="text-sm text-muted-foreground">
-              The money is recorded on this repair only — the invoice total is
-              untouched.
+              Recorded as a payment on the repair invoice. Leave the amount
+              empty to hand the garment over and collect the balance later.
             </p>
 
             <DialogFooter>
