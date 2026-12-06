@@ -31,9 +31,10 @@ export function CreateRepairDialog({
       actionLabel="Create Repair"
       order={order && !closed && !uncollected ? order : null}
       onOpenChange={onOpenChange}
+      onClearOrder={() => setOrderId(null)}
       orderPicker={
         <div className="space-y-2">
-          <Label htmlFor="repair-order">Order</Label>
+          <Label htmlFor="repair-order">Garment</Label>
           <AsyncCombobox<Order>
             id="repair-order"
             endpoint="/orders"

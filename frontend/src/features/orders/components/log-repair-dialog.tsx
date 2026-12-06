@@ -1,5 +1,11 @@
 import * as React from 'react'
 import { useState } from 'react'
+import { useForm } from '@tanstack/react-form'
+import {
+  MeasurementFields,
+  measurementFromSnapshot,
+} from '@/features/customers/components/measurement-fields'
+import { SegmentedOptions } from '@/components/form/segmented-options'
 import { MEASUREMENT_TYPES } from '@/features/customers/types/measurement-form'
 import { toast } from 'sonner'
 import {
@@ -31,6 +37,8 @@ interface LogRepairDialogProps {
   onOpenChange: (open: boolean) => void
   open?: boolean
   orderPicker?: React.ReactNode
+  /** When set, the first garment can be removed to pick a different order. */
+  onClearOrder?: () => void
   actionLabel?: string
 }
 
@@ -64,6 +72,7 @@ export function LogRepairDialog({
   onOpenChange,
   open = order !== null,
   orderPicker,
+  onClearOrder,
   actionLabel = 'Log Repair',
 }: LogRepairDialogProps) {
   const createRepair = useCreateRepair()
@@ -73,6 +82,14 @@ export function LogRepairDialog({
   // The garment being logged first, then any others brought back with it. All
   // are edited through the same card.
   const [others, setOthers] = useState<Order[]>([])
+  const [updateMeasurement, setUpdateMeasurement] = useState(false)
+  const [measurementError, setMeasurementError] = useState('')
+  const form = useForm({
+    defaultValues: {
+      measurement: measurementFromSnapshot(order?.measurement ?? null),
+    },
+  })
+  const resetMeasurement = form.reset
   const [drafts, setDrafts] = useState<Record<string, GarmentDraft>>({})
 
   React.useEffect(() => {
@@ -80,7 +97,12 @@ export function LogRepairDialog({
     setPaymentType('')
     setOthers([])
     setDrafts({})
-  }, [order?.id])
+    setUpdateMeasurement(false)
+    setMeasurementError('')
+    resetMeasurement({
+      measurement: measurementFromSnapshot(order?.measurement ?? null),
+    })
+  }, [order?.id, resetMeasurement])
 
   const draftOf = (id: string) => drafts[id] ?? EMPTY_GARMENT
   const patchDraft = (id: string, patch: Partial<GarmentDraft>) =>
@@ -93,9 +115,6 @@ export function LogRepairDialog({
     const charge = draftOf(id).charge
     return charge === '' ? 0 : Number(charge)
   }
-  const anyMeasurementEdit = garmentIds.some(
-    (id) => draftOf(id).updateMeasurement,
-  )
 
   const paidNow = parsePaidAmount(paid)
   const chargeNow = garmentIds.reduce((sum, id) => sum + chargeOf(id), 0)
@@ -109,39 +128,33 @@ export function LogRepairDialog({
     if (!order || !reasonsFilled || createRepair.isPending || !paymentValid)
       return
 
-    // Every garment that edits its measurements needs a type and a fit.
-    let invalid = false
-    for (const id of garmentIds) {
-      const draft = draftOf(id)
-      const m = draft.measurement
-      const bad =
-        draft.updateMeasurement &&
-        (!m ||
-          !MEASUREMENT_TYPES.includes(
-            m.type as (typeof MEASUREMENT_TYPES)[number],
-          ) ||
-          !m.fit.trim())
-      patchDraft(id, {
-        measurementError: bad
-          ? 'Choose a measurement type and enter a fit before saving.'
-          : '',
-      })
-      invalid ||= bad
+    // One measurement update covers the customer, whichever garments came in.
+    const measurement = form.state.values.measurement
+    if (
+      updateMeasurement &&
+      (!MEASUREMENT_TYPES.includes(
+        measurement.type as (typeof MEASUREMENT_TYPES)[number],
+      ) ||
+        !measurement.fit.trim())
+    ) {
+      setMeasurementError(
+        'Choose a measurement type and enter a fit before saving.',
+      )
+      return
     }
-    if (invalid) return
+    setMeasurementError('')
 
     const pending = createRepair.mutateAsync({
-      items: garmentIds.map((id) => {
+      items: garmentIds.map((id, index) => {
         const draft = draftOf(id)
         return {
           orderId: id,
           reason: draft.reason.trim(),
           charge: chargeOf(id),
           notes: draft.notes.trim() || undefined,
+          // Saved once for the customer, with the first garment.
           measurement:
-            draft.updateMeasurement && draft.measurement
-              ? draft.measurement
-              : undefined,
+            index === 0 && updateMeasurement ? measurement : undefined,
         }
       }),
       amountPaid: paidNow.parsed,
@@ -185,7 +198,7 @@ export function LogRepairDialog({
         }
       >
         <DialogContent
-          className={`flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden ${anyMeasurementEdit ? 'sm:max-w-6xl' : 'sm:max-w-xl'}`}
+          className={`flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden ${updateMeasurement ? 'sm:max-w-6xl' : 'sm:max-w-xl'}`}
         >
           <DialogHeader className="shrink-0">
             <DialogTitle>{actionLabel}</DialogTitle>
@@ -200,7 +213,7 @@ export function LogRepairDialog({
             disabled={createRepair.isPending}
             className="min-h-0 min-w-0 space-y-4 overflow-y-auto px-1"
           >
-            {orderPicker}
+            {!order && orderPicker}
             {order && (
               <>
                 <p className="text-sm text-muted-foreground">
@@ -213,6 +226,8 @@ export function LogRepairDialog({
                   title={`ORD-${order.orderNumber} · ${order.material}`}
                   draft={draftOf(order.id)}
                   onChange={(patch) => patchDraft(order.id, patch)}
+                  onRemove={onClearOrder}
+                  disabled={createRepair.isPending}
                 />
                 {others.map((other) => (
                   <ExtraGarmentCard
@@ -229,9 +244,7 @@ export function LogRepairDialog({
 
                 {order.customerMobile && (
                   <div className="space-y-2">
-                    <Label htmlFor="repair-extra-order">
-                      Add another garment
-                    </Label>
+                    <Label htmlFor="repair-extra-order">Add a garment</Label>
                     <AsyncCombobox<Order>
                       id="repair-extra-order"
                       endpoint="/orders"
@@ -272,10 +285,44 @@ export function LogRepairDialog({
                       emptyMessage="No other collected orders for this customer."
                     />
                     <p className="text-xs text-muted-foreground">
-                      Bringing more than one garment back? Add them here.
+                      Same customer, one invoice.
                     </p>
                   </div>
                 )}
+
+                <div className="space-y-3 rounded-xl border p-4">
+                  <Label>Update measurements for this repair?</Label>
+                  <SegmentedOptions
+                    ariaLabel="Update measurements for this repair?"
+                    options={['No changes', 'Update measurements']}
+                    value={
+                      updateMeasurement ? 'Update measurements' : 'No changes'
+                    }
+                    onChange={(value) =>
+                      setUpdateMeasurement(value === 'Update measurements')
+                    }
+                    columns={2}
+                  />
+                  {updateMeasurement && (
+                    <>
+                      <p className="text-sm text-muted-foreground">
+                        Start from ORD-{order.orderNumber}’s measurements and
+                        change what needs correcting. They are saved once for{' '}
+                        {order.customerName}, for future orders.
+                      </p>
+                      <MeasurementFields
+                        form={form}
+                        basePath="measurement"
+                        history={[order.measurement]}
+                      />
+                      {measurementError && (
+                        <p role="alert" className="text-sm text-destructive">
+                          {measurementError}
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
 
                 <RepairPaymentFields
                   idPrefix="repair-paid"

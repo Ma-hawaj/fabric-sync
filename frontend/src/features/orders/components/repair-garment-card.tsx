@@ -1,11 +1,3 @@
-import * as React from 'react'
-import { useForm, useStore } from '@tanstack/react-form'
-import {
-  MeasurementFields,
-  measurementFromSnapshot,
-} from '@/features/customers/components/measurement-fields'
-import { SegmentedOptions } from '@/components/form/segmented-options'
-import type { MeasurementDraft } from '@/features/customers/types/measurement-form'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -19,18 +11,12 @@ export interface GarmentDraft {
   reason: string
   charge: string
   notes: string
-  updateMeasurement: boolean
-  measurement: MeasurementDraft | null
-  measurementError: string
 }
 
 export const EMPTY_GARMENT: GarmentDraft = {
   reason: '',
   charge: '',
   notes: '',
-  updateMeasurement: false,
-  measurement: null,
-  measurementError: '',
 }
 
 interface GarmentCardProps {
@@ -52,23 +38,6 @@ export function RepairGarmentCard({
   onRemove,
   disabled,
 }: GarmentCardProps) {
-  const form = useForm({
-    defaultValues: {
-      measurement: measurementFromSnapshot(order?.measurement ?? null),
-    },
-  })
-  const resetForm = form.reset
-  React.useEffect(() => {
-    resetForm({
-      measurement: measurementFromSnapshot(order?.measurement ?? null),
-    })
-  }, [order?.id, order?.measurement, resetForm])
-  const measurement = useStore(form.store, (s) => s.values.measurement)
-  React.useEffect(() => {
-    onChange({ measurement })
-    // onChange is a fresh closure each render; only the values matter.
-  }, [measurement])
-
   const id = (name: string) => `repair-${order?.id ?? title}-${name}`
 
   return (
@@ -126,39 +95,6 @@ export function RepairGarmentCard({
               onChange={(e) => onChange({ notes: e.target.value })}
               placeholder="Optional"
             />
-          </div>
-          <div className="space-y-3 rounded-lg border p-3">
-            <Label>Update measurements for this repair?</Label>
-            <SegmentedOptions
-              ariaLabel="Update measurements for this repair?"
-              options={['No changes', 'Update measurements']}
-              value={
-                draft.updateMeasurement ? 'Update measurements' : 'No changes'
-              }
-              onChange={(value) =>
-                onChange({ updateMeasurement: value === 'Update measurements' })
-              }
-              columns={2}
-            />
-            {draft.updateMeasurement && (
-              <>
-                <p className="text-sm text-muted-foreground">
-                  Start from this garment’s measurements and change what needs
-                  correcting. These measurements will be saved for future
-                  orders.
-                </p>
-                <MeasurementFields
-                  form={form}
-                  basePath="measurement"
-                  history={[order.measurement]}
-                />
-                {draft.measurementError && (
-                  <p role="alert" className="text-sm text-destructive">
-                    {draft.measurementError}
-                  </p>
-                )}
-              </>
-            )}
           </div>
         </>
       )}

@@ -71,7 +71,7 @@ function renderDialog(selectedOrder: OrderDetail = order, seedDetail = true) {
 }
 
 async function selectOrder() {
-  fireEvent.keyDown(screen.getByRole('combobox', { name: 'Order' }), {
+  fireEvent.keyDown(screen.getByRole('combobox', { name: 'Garment' }), {
     key: 'ArrowDown',
   })
   fireEvent.click(await screen.findByRole('option', { name: /ORD-101/ }))
@@ -86,7 +86,7 @@ describe('CreateRepairDialog', () => {
       )
       renderDialog()
       const picker = screen.getByRole<HTMLInputElement>('combobox', {
-        name: 'Order',
+        name: 'Garment',
       })
       act(() => typeSearchText(picker, search))
       await waitFor(() => expect(apiClient.get).toHaveBeenCalled())
