@@ -24,9 +24,16 @@ import { CURRENCY } from '@/lib/currency'
 import { NotificationDialog } from '@/features/notifications/notification-dialog'
 import { useAuth } from '@/lib/auth'
 import { canAccess } from '@/lib/permissions'
+import { AsyncCombobox } from '@/components/form/async-combobox'
 import { useCreateRepair } from '../hooks/use-create-repair'
 import { parsePaidAmount, RepairPaymentFields } from './repair-payment-fields'
-import type { OrderDetail, PaymentType } from '../types/orders'
+import type { Order, OrderDetail, PaymentType } from '../types/orders'
+
+interface ExtraGarment {
+  order: Order
+  reason: string
+  charge: string
+}
 
 interface LogRepairDialogProps {
   order: OrderDetail | null
@@ -75,6 +82,7 @@ export function LogRepairDialog({
   const [paid, setPaid] = useState('')
   const [paymentType, setPaymentType] = useState<PaymentType | ''>('')
   const [notes, setNotes] = useState('')
+  const [extras, setExtras] = useState<ExtraGarment[]>([])
   const [updateMeasurement, setUpdateMeasurement] = useState(false)
   const [measurementError, setMeasurementError] = useState('')
   const form = useForm({
@@ -90,6 +98,7 @@ export function LogRepairDialog({
     setPaid('')
     setPaymentType('')
     setNotes('')
+    setExtras([])
     setUpdateMeasurement(false)
     setMeasurementError('')
     resetMeasurement({
@@ -98,10 +107,18 @@ export function LogRepairDialog({
   }, [order?.id, resetMeasurement])
 
   const paidNow = parsePaidAmount(paid)
-  const chargeNow = charge === '' ? 0 : Number(charge)
+  const chargeNow =
+    (charge === '' ? 0 : Number(charge)) +
+    extras.reduce((sum, e) => sum + (e.charge === '' ? 0 : Number(e.charge)), 0)
+  const extrasValid = extras.every((e) => e.reason.trim() !== '')
+  const updateExtra = (index: number, patch: Partial<ExtraGarment>) =>
+    setExtras((rows) =>
+      rows.map((row, i) => (i === index ? { ...row, ...patch } : row)),
+    )
   const paymentValid =
     paidNow.valid &&
     (!paidNow.needsMethod || paymentType !== '') &&
+    extrasValid &&
     paidNow.parsed <= chargeNow
 
   const handleConfirm = async () => {
@@ -123,15 +140,24 @@ export function LogRepairDialog({
     }
     setMeasurementError('')
     const pending = createRepair.mutateAsync({
-      orderId: order.id,
-      measurement: updateMeasurement ? measurement : undefined,
-      reason: reason.trim(),
-      charge: charge === '' ? 0 : Number(charge),
+      items: [
+        {
+          orderId: order.id,
+          measurement: updateMeasurement ? measurement : undefined,
+          reason: reason.trim(),
+          charge: charge === '' ? 0 : Number(charge),
+          notes: notes.trim() || undefined,
+        },
+        ...extras.map((e) => ({
+          orderId: e.order.id,
+          reason: e.reason.trim(),
+          charge: e.charge === '' ? 0 : Number(e.charge),
+        })),
+      ],
       amountPaid: paidNow.parsed,
       paymentType: paidNow.needsMethod
         ? (paymentType as PaymentType)
         : undefined,
-      notes: notes.trim() || undefined,
     })
     toast.promise(pending, {
       loading: 'Logging repair...',
@@ -145,9 +171,7 @@ export function LogRepairDialog({
     } catch {
       return
     }
-    // The new repair is the last one on the order (ids are time-ordered).
-    const invoiceId = created.repairs.at(-1)?.invoiceId
-    if (invoiceId) setPreviewInvoiceId(invoiceId)
+    if (created.invoiceId) setPreviewInvoiceId(created.invoiceId)
     else onOpenChange(false)
   }
 
@@ -203,6 +227,100 @@ export function LogRepairDialog({
                     placeholder="What needs putting right?"
                   />
                 </div>
+
+                {order.customerMobile && (
+                  <div className="space-y-2 rounded-xl border p-4">
+                    <Label htmlFor="repair-extra-order">
+                      Other garments on this invoice
+                    </Label>
+                    <p className="text-xs text-muted-foreground">
+                      Bringing more than one garment back? Add them here and the
+                      customer gets a single invoice.
+                    </p>
+                    <AsyncCombobox<Order>
+                      id="repair-extra-order"
+                      endpoint="/orders"
+                      queryKey="repair-extra-order-picker"
+                      searchField={[
+                        { id: 'orderNumber', type: 'number', prefix: 'ORD-' },
+                      ]}
+                      filters={[
+                        {
+                          id: 'customerMobile',
+                          value: order.customerMobile,
+                          variant: 'text',
+                          operator: 'eq',
+                        },
+                        {
+                          id: 'status',
+                          value: 'collected',
+                          variant: 'text',
+                          operator: 'eq',
+                        },
+                      ]}
+                      toOption={(o) => ({
+                        value: o.id,
+                        label: `ORD-${o.orderNumber} · ${o.material}`,
+                      })}
+                      value={null}
+                      onValueChange={() => undefined}
+                      onSelectRow={(row) => {
+                        if (
+                          row &&
+                          row.id !== order.id &&
+                          row.outcome === 'active' &&
+                          !extras.some((e) => e.order.id === row.id)
+                        )
+                          setExtras((rows) => [
+                            ...rows,
+                            { order: row, reason: '', charge: '' },
+                          ])
+                      }}
+                      placeholder="Search by order number..."
+                      emptyMessage="No other collected orders for this customer."
+                    />
+                    {extras.map((extra, index) => (
+                      <div
+                        key={extra.order.id}
+                        className="grid gap-2 rounded-lg border p-3 sm:grid-cols-[1fr_8rem_auto]"
+                      >
+                        <p className="text-sm font-medium sm:col-span-3">
+                          ORD-{extra.order.orderNumber} · {extra.order.material}
+                        </p>
+                        <Input
+                          aria-label={`Reason for ORD-${extra.order.orderNumber}`}
+                          value={extra.reason}
+                          onChange={(e) =>
+                            updateExtra(index, { reason: e.target.value })
+                          }
+                          placeholder="What needs putting right?"
+                        />
+                        <Input
+                          aria-label={`Charge for ORD-${extra.order.orderNumber}`}
+                          type="number"
+                          min="0"
+                          step="0.01"
+                          value={extra.charge}
+                          onChange={(e) =>
+                            updateExtra(index, { charge: e.target.value })
+                          }
+                          placeholder="0.00"
+                        />
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() =>
+                            setExtras((rows) =>
+                              rows.filter((_, i) => i !== index),
+                            )
+                          }
+                        >
+                          Remove
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 <div className="space-y-1">
                   <Label htmlFor="repair-charge">Charge ({CURRENCY})</Label>

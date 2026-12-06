@@ -114,19 +114,20 @@ pub async fn repair(db: &PgPool, order_id: Uuid, reason: &str, charge: f64, stat
     .fetch_one(db)
     .await
     .unwrap();
-    sqlx::query("INSERT INTO invoice_items(invoice_id,kind,description,quantity,unit_price,line_total) VALUES($1,'repair',$2,1,$3::numeric,$3::numeric)")
+    let item: Uuid = sqlx::query_scalar("INSERT INTO invoice_items(invoice_id,kind,description,quantity,unit_price,line_total) VALUES($1,'repair',$2,1,$3::numeric,$3::numeric) RETURNING id")
         .bind(invoice)
         .bind(format!("Repair — {reason}"))
         .bind(charge)
-        .execute(db)
+        .fetch_one(db)
         .await
         .unwrap();
     sqlx::query_scalar(
-        "INSERT INTO order_repairs(order_id,invoice_id,reason,status,completed_at)
-         VALUES($1,$2,$3,$4,CASE WHEN $4 IN ('completed','received') THEN now() END) RETURNING id",
+        "INSERT INTO order_repairs(order_id,invoice_id,invoice_item_id,reason,status,completed_at)
+         VALUES($1,$2,$3,$4,$5,CASE WHEN $5 IN ('completed','received') THEN now() END) RETURNING id",
     )
     .bind(order_id)
     .bind(invoice)
+    .bind(item)
     .bind(reason)
     .bind(status)
     .fetch_one(db)

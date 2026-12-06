@@ -15,9 +15,9 @@ use crate::{
 use super::{
     document, repair_document, service,
     types::{
-        AssignStageInput, CollectOrderInput, CreateRepairInput, OrderDetail, OrderListItem,
-        ReceiveRepairInput, RepairListItem, RepairMeasurementFixInput, SetStageInput,
-        UpdateOrderInput, UpdateRepairInput,
+        AssignStageInput, CollectOrderInput, CreateRepairInput, CreateRepairsInput, CreatedRepairs,
+        OrderDetail, OrderListItem, ReceiveRepairInput, RepairListItem, RepairMeasurementFixInput,
+        SetStageInput, UpdateOrderInput, UpdateRepairInput,
     },
 };
 
@@ -108,6 +108,16 @@ pub async fn create_repair(
     Ok(Json(
         service::create_repair(&state, order_id, input, actor).await?,
     ))
+}
+
+/// Books in everything one customer brought back, on a single invoice.
+pub async fn create_repairs(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Json(input): Json<CreateRepairsInput>,
+) -> Result<Json<CreatedRepairs>, AppError> {
+    let actor = user.subject().unwrap_or("staff");
+    Ok(Json(service::create_repairs(&state, input, actor).await?))
 }
 
 pub async fn update_repair(

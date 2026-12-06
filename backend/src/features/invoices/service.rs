@@ -2466,16 +2466,28 @@ pub async fn create_invoice(
     })
 }
 
+/// One garment's line on a repair invoice.
+pub struct RepairLineInput {
+    pub description: String,
+    pub charge: f64,
+}
+
 /// Where a repair invoice is issued and collected, copied from the sale it
-/// repairs, plus the charge and the line text.
+/// repairs, plus one line per garment brought back.
 pub struct RepairInvoiceInput<'a> {
     pub customer_id: Uuid,
     pub branch_id: Option<Uuid>,
     pub issuing_branch_id: Option<Uuid>,
     pub collection_method: &'a str,
-    pub charge: f64,
-    pub description: &'a str,
+    pub lines: &'a [RepairLineInput],
     pub actor: &'a str,
+}
+
+pub struct CreatedRepairInvoice {
+    pub invoice_id: Uuid,
+    pub invoice_number: i64,
+    /// The new lines, in the order they were given.
+    pub item_ids: Vec<Uuid>,
 }
 
 fn validate_repair_charge(charge: f64) -> Result<f64, AppError> {
@@ -2485,17 +2497,35 @@ fn validate_repair_charge(charge: f64) -> Result<f64, AppError> {
     Ok(round2(charge))
 }
 
-/// Issues a repair's own invoice, free repairs included, and queues it for
-/// the customer. Prices are VAT-inclusive like every other invoice, so the
-/// total is the charge itself and VAT is extracted from it.
+/// Issues one invoice for everything a customer brought back, free repairs
+/// included, and queues it for the customer. Prices are VAT-inclusive like
+/// every other invoice, so the total is the sum of the charges and VAT is
+/// extracted from it.
 pub async fn create_repair_invoice(
     tx: &mut sqlx::PgTransaction<'_>,
     state: &AppState,
     input: RepairInvoiceInput<'_>,
-) -> Result<Uuid, AppError> {
-    let charge = validate_repair_charge(input.charge)?;
+) -> Result<CreatedRepairInvoice, AppError> {
+    if input.lines.is_empty() {
+        return Err(AppError::BadRequest(
+            "a repair invoice needs at least one garment".into(),
+        ));
+    }
+    let charges = input
+        .lines
+        .iter()
+        .map(|line| validate_repair_charge(line.charge))
+        .collect::<Result<Vec<_>, _>>()?;
     let vat_rate = state.vat_rate()?;
-    let totals = breakdown(charge, 0.0, 0.0, DiscountUnit::Amount, 0.0, vat_rate, 0.0);
+    let totals = breakdown(
+        charges.iter().sum(),
+        0.0,
+        0.0,
+        DiscountUnit::Amount,
+        0.0,
+        vat_rate,
+        0.0,
+    );
     let created = repository::insert_invoice_header(
         tx,
         &repository::InvoiceHeader {
@@ -2518,21 +2548,30 @@ pub async fn create_repair_invoice(
         },
     )
     .await?;
-    repository::insert_repair_item(tx, created.id, input.description, charge).await?;
+    let mut item_ids = Vec::with_capacity(input.lines.len());
+    for (line, charge) in input.lines.iter().zip(charges) {
+        item_ids
+            .push(repository::insert_repair_item(tx, created.id, &line.description, charge).await?);
+    }
     crate::features::notifications::repository::request_notification(
         tx, created.id, "invoice", None,
     )
     .await?;
-    Ok(created.id)
+    Ok(CreatedRepairInvoice {
+        invoice_id: created.id,
+        invoice_number: created.invoice_number,
+        item_ids,
+    })
 }
 
-/// Changes what a repair costs. The invoice has already been issued, so this
-/// is only allowed while nothing has been paid or credited against it;
-/// afterwards the price is a fact between the customer and the books. The
-/// customer is sent the corrected invoice.
-pub async fn reprice_repair_invoice(
+/// Changes what one garment costs and re-totals the invoice. The invoice has
+/// already been issued, so this is only allowed while nothing has been
+/// credited and the new total still covers what was paid. The customer is
+/// sent the corrected invoice.
+pub async fn reprice_repair_line(
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_id: Uuid,
+    item_id: Uuid,
     charge: f64,
     description: &str,
 ) -> Result<(), AppError> {
@@ -2544,14 +2583,21 @@ pub async fn reprice_repair_invoice(
         return Err(AppError::BadRequest("this is not a repair invoice".into()));
     }
     let settled = crate::features::returns::repository::settlement(tx, invoice_id).await?;
-    if settled.amount_paid > 0.0 || settled.amount_credited > 0.0 {
+    if settled.amount_credited > 0.0 {
         return Err(AppError::BadRequest(
-            "this repair invoice already has a payment or credit, so its price can no longer change"
+            "a garment on this repair invoice was cancelled, so its prices can no longer change"
                 .into(),
         ));
     }
+    repository::reprice_repair_line(tx, item_id, description, charge).await?;
+    let total = round2(repository::repair_lines_total(tx, invoice_id).await?);
+    if settled.amount_paid > total {
+        return Err(AppError::BadRequest(
+            "this price would put the invoice below what has already been paid".into(),
+        ));
+    }
     let totals = breakdown(
-        charge,
+        total,
         0.0,
         0.0,
         DiscountUnit::Amount,
@@ -2559,15 +2605,7 @@ pub async fn reprice_repair_invoice(
         locked.vat_rate,
         0.0,
     );
-    repository::reprice_repair_invoice(
-        tx,
-        invoice_id,
-        description,
-        totals.total,
-        totals.taxable,
-        totals.vat,
-    )
-    .await?;
+    repository::set_invoice_money(tx, invoice_id, totals.total, totals.taxable, totals.vat).await?;
     crate::features::notifications::repository::request_notification(
         tx, invoice_id, "invoice", None,
     )
@@ -2575,12 +2613,14 @@ pub async fn reprice_repair_invoice(
     Ok(())
 }
 
-/// Cancels a repair's invoice by crediting it in full, which takes its balance
-/// to zero and keeps the issued document on record. Refused once money has been
-/// taken: that needs a refund, not a silent credit.
-pub async fn void_repair_invoice(
+/// Cancels one garment's line by crediting it, which lowers the invoice's
+/// balance and keeps the issued document on record. Refused when what has been
+/// paid would exceed the remaining total: that needs a refund, not a silent
+/// credit.
+pub async fn void_repair_line(
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_id: Uuid,
+    item_id: Uuid,
     repair_id: Uuid,
     actor: &str,
 ) -> Result<(), AppError> {
@@ -2592,26 +2632,17 @@ pub async fn void_repair_invoice(
     if locked.kind != "repair" {
         return Err(AppError::BadRequest("this is not a repair invoice".into()));
     }
+    let line = repository::repair_line_total(tx, item_id).await?;
     let settled = crate::features::returns::repository::settlement(tx, invoice_id).await?;
-    if settled.amount_paid > 0.0 {
+    if round2(settled.net_amount_paid) > round2(settled.net_total - line) {
         return Err(AppError::BadRequest(
-            "this repair invoice already has a payment; refund it before cancelling the repair"
+            "this repair invoice has a payment that covers it; refund it before cancelling the repair"
                 .into(),
         ));
     }
-    if settled.amount_credited > 0.0 {
-        return Ok(());
-    }
     let hash = Sha256::digest(format!("repair.cancel.v1:{repair_id}").as_bytes());
-    repository::insert_repair_cancellation(
-        tx,
-        invoice_id,
-        repair_id,
-        &hash[..],
-        settled.net_total,
-        actor,
-    )
-    .await?;
+    repository::insert_repair_cancellation(tx, invoice_id, repair_id, &hash[..], line, actor)
+        .await?;
     Ok(())
 }
 

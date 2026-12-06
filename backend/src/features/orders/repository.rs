@@ -443,7 +443,7 @@ pub async fn list_repairs(
             r.notes
         FROM order_repairs r
         JOIN invoices ri ON ri.id = r.invoice_id
-        JOIN invoice_items line ON line.invoice_id = r.invoice_id AND line.kind = 'repair'
+        JOIN invoice_items line ON line.id = r.invoice_item_id
         JOIN invoice_balances b ON b.invoice_id = r.invoice_id
         WHERE r.order_id = ANY($1)
         ORDER BY r.id
@@ -483,7 +483,7 @@ const REPAIR_SPEC: ListSpec = ListSpec {
         JOIN orders o ON o.id = r.order_id
         JOIN invoices i ON i.id = o.invoice_id
         JOIN invoices ri ON ri.id = r.invoice_id
-        JOIN invoice_items line ON line.invoice_id = r.invoice_id AND line.kind = 'repair'
+        JOIN invoice_items line ON line.id = r.invoice_item_id
         JOIN invoice_balances b ON b.invoice_id = r.invoice_id
         JOIN measurements m ON m.id = o.measurement_id
         JOIN customers c ON c.id = m.customer_id
@@ -530,6 +530,7 @@ pub async fn list_all_repairs(
 pub struct LockedRepair {
     pub status: String,
     pub invoice_id: Uuid,
+    pub invoice_item_id: Uuid,
     pub reason: String,
 }
 
@@ -552,7 +553,7 @@ pub async fn lock_repair(
     }
     let row = sqlx::query!(
         r#"
-        SELECT status, invoice_id, reason
+        SELECT status, invoice_id, invoice_item_id, reason
         FROM order_repairs
         WHERE id = $1
         FOR UPDATE
@@ -565,6 +566,7 @@ pub async fn lock_repair(
     Ok(row.map(|row| LockedRepair {
         status: row.status,
         invoice_id: row.invoice_id,
+        invoice_item_id: row.invoice_item_id,
         reason: row.reason,
     }))
 }
@@ -817,15 +819,15 @@ pub async fn repair_belongs_to_order(
 /// The repair line's current price (what the invoice charges, VAT included).
 pub async fn repair_charge(
     tx: &mut sqlx::PgTransaction<'_>,
-    invoice_id: Uuid,
+    invoice_item_id: Uuid,
 ) -> Result<f64, sqlx::Error> {
     sqlx::query_scalar!(
         r#"
         SELECT unit_price::float8 AS "charge!"
         FROM invoice_items
-        WHERE invoice_id = $1 AND kind = 'repair'
+        WHERE id = $1 AND kind = 'repair'
         "#,
-        invoice_id,
+        invoice_item_id,
     )
     .fetch_one(&mut **tx)
     .await
@@ -847,17 +849,19 @@ pub async fn create_repair(
     tx: &mut sqlx::PgTransaction<'_>,
     order_id: Uuid,
     invoice_id: Uuid,
+    invoice_item_id: Uuid,
     reason: &str,
     notes: Option<&str>,
 ) -> Result<Uuid, sqlx::Error> {
     sqlx::query_scalar!(
         r#"
-        INSERT INTO order_repairs (order_id, invoice_id, reason, notes)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO order_repairs (order_id, invoice_id, invoice_item_id, reason, notes)
+        VALUES ($1, $2, $3, $4, $5)
         RETURNING id
         "#,
         order_id,
         invoice_id,
+        invoice_item_id,
         reason,
         notes,
     )

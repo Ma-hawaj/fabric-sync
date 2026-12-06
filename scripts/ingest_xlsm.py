@@ -1701,9 +1701,11 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
                 INSERT INTO invoice_items
                     (invoice_id, kind, description, quantity, unit_price, line_total)
                 VALUES (%s, 'repair', %s, 1, %s, %s)
+                RETURNING id
                 """,
                 (repair_invoice_id, f"Repair — {reason}", charge, charge),
             )
+            repair_item_id = cur.fetchone()[0]
             if paid and charge > 0:
                 cur.execute(
                     """
@@ -1715,11 +1717,12 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
             cur.execute(
                 """
                 INSERT INTO order_repairs
-                    (order_id, invoice_id, reason, reported_on, status, completed_at)
-                VALUES (%s, %s, %s, %s, %s, %s)
+                    (order_id, invoice_id, invoice_item_id, reason, reported_on,
+                     status, completed_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
                 """,
-                (order_id, repair_invoice_id, reason, reported_on, status,
-                 completed_at),
+                (order_id, repair_invoice_id, repair_item_id, reason, reported_on,
+                 status, completed_at),
             )
         report.count("repairs created", len(repair_rows))
 

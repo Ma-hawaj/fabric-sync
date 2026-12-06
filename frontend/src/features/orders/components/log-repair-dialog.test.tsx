@@ -53,7 +53,7 @@ const order = {
 afterEach(cleanup)
 beforeEach(() => {
   mutateAsync.mockReset()
-  mutateAsync.mockResolvedValue({ repairs: [] })
+  mutateAsync.mockResolvedValue({ invoiceId: '' })
 })
 
 function enterReason() {
@@ -64,9 +64,7 @@ function enterReason() {
 
 describe('LogRepairDialog', () => {
   it('previews the new repair invoice before it can be sent, then closes', async () => {
-    mutateAsync.mockResolvedValue({
-      repairs: [{ invoiceId: 'old-invoice' }, { invoiceId: 'new-invoice' }],
-    })
+    mutateAsync.mockResolvedValue({ invoiceId: 'new-invoice' })
     const onOpenChange = vi.fn()
     render(<LogRepairDialog order={order} onOpenChange={onOpenChange} />)
     enterReason()
@@ -93,8 +91,12 @@ describe('LogRepairDialog', () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(mutateAsync).toHaveBeenCalledWith(
       expect.objectContaining({
-        reason: 'Adjust chest',
-        measurement: undefined,
+        items: [
+          expect.objectContaining({
+            reason: 'Adjust chest',
+            measurement: undefined,
+          }),
+        ],
       }),
     )
   })
@@ -131,11 +133,15 @@ describe('LogRepairDialog', () => {
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
     expect(mutateAsync).toHaveBeenCalledWith(
       expect.objectContaining({
-        measurement: expect.objectContaining({
-          chest: 44,
-          type: 'body',
-          fit: 'Slim with extra chest room',
-        }),
+        items: [
+          expect.objectContaining({
+            measurement: expect.objectContaining({
+              chest: 44,
+              type: 'body',
+              fit: 'Slim with extra chest room',
+            }),
+          }),
+        ],
       }),
     )
   })

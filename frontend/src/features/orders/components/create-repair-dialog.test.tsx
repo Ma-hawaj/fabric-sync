@@ -32,7 +32,9 @@ const order = {
 beforeEach(() => {
   vi.mocked(apiClient.get).mockReset()
   vi.mocked(apiClient.post).mockReset()
-  vi.mocked(apiClient.post).mockResolvedValue({ data: { repairs: [] } })
+  vi.mocked(apiClient.post).mockResolvedValue({
+    data: { invoiceId: '', invoiceNumber: 1, repairIds: [] },
+  })
 })
 
 function renderDialog(selectedOrder: OrderDetail = order, seedDetail = true) {
@@ -124,12 +126,17 @@ describe('CreateRepairDialog', () => {
     })
     fireEvent.click(submit)
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-    expect(apiClient.post).toHaveBeenCalledWith('/orders/order-1/repairs', {
-      reason: 'Shorten sleeves',
-      charge: 2.5,
+    expect(apiClient.post).toHaveBeenCalledWith('/repairs', {
+      items: [
+        {
+          orderId: 'order-1',
+          reason: 'Shorten sleeves',
+          charge: 2.5,
+          notes: 'Customer will collect Friday',
+        },
+      ],
       amountPaid: 0,
       paymentType: undefined,
-      notes: 'Customer will collect Friday',
     })
     expect(client.getQueryState(['repairs', ''])?.isInvalidated).toBe(true)
     expect(client.getQueryState(['orders', order.id])?.isInvalidated).toBe(true)
@@ -162,9 +169,9 @@ describe('CreateRepairDialog', () => {
     fireEvent.click(submit)
     await waitFor(() => expect(apiClient.post).toHaveBeenCalled())
     expect(apiClient.post).toHaveBeenCalledWith(
-      '/orders/order-1/repairs',
+      '/repairs',
       expect.objectContaining({
-        charge: 10,
+        items: [expect.objectContaining({ orderId: 'order-1', charge: 10 })],
         amountPaid: 4,
         paymentType: 'cash',
       }),
@@ -200,10 +207,13 @@ describe('CreateRepairDialog', () => {
 
   it('loads the selected order measurements before allowing a repair', async () => {
     let resolveOrder!: (value: { data: unknown }) => void
-    vi.mocked(apiClient.get).mockReturnValue(
-      new Promise((resolve) => {
-        resolveOrder = resolve
-      }),
+    const detail = new Promise<{ data: unknown }>((resolve) => {
+      resolveOrder = resolve
+    })
+    const pickers = apiGetMock({ '/orders': [order] })
+    // Only the order-detail request is held back; the pickers still list.
+    vi.mocked(apiClient.get).mockImplementation((url: string) =>
+      /^\/orders\/[^/?]+$/.test(url) ? detail : pickers(url),
     )
     renderDialog(order, false)
     await selectOrder()

@@ -381,6 +381,38 @@ pub struct CreateRepairInput {
     pub notes: Option<String>,
 }
 
+/// One garment in a repair visit.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateRepairItemInput {
+    pub order_id: Uuid,
+    pub reason: String,
+    #[serde(default)]
+    pub charge: f64,
+    pub notes: Option<String>,
+    pub measurement: Option<crate::features::customers::types::CreateMeasurementInput>,
+}
+
+/// Body for `POST /repairs`: everything one customer brought back in a visit,
+/// billed on a single invoice.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateRepairsInput {
+    pub items: Vec<CreateRepairItemInput>,
+    #[serde(default)]
+    pub amount_paid: f64,
+    #[serde(default)]
+    pub payment_type: Option<PaymentType>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatedRepairs {
+    pub invoice_id: Uuid,
+    pub invoice_number: i64,
+    pub repair_ids: Vec<Uuid>,
+}
+
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UpdateRepairInput {

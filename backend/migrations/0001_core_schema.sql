@@ -287,9 +287,9 @@ CREATE TABLE order_stages (
 
 -- A finished order brought back for modification or repair. Each return is its
 -- own record with its own status, so an order repaired twice keeps both
--- histories. Every repair has its own invoice (kind 'repair', one 'repair'
--- line), free ones included, so the customer always gets a document. The
--- invoice is the only place the price lives: the quote, VAT, payments and
+-- histories. Every repair is billed on a repair invoice (kind 'repair', one
+-- 'repair' line per garment), free ones included, so the customer always gets
+-- a document. The invoice is the only place the price lives: the quote, VAT, payments and
 -- balance are all read from it, and handover money goes through the normal
 -- invoice payment ledger. `fixed_measurement_id` points at the new measurement
 -- row a repair's measurement fix created (if any), so the fix stays on record
@@ -299,7 +299,10 @@ CREATE TABLE order_repairs (
     order_id UUID NOT NULL REFERENCES orders(id),
     reason TEXT NOT NULL,
     reported_on DATE NOT NULL DEFAULT CURRENT_DATE,
-    invoice_id UUID NOT NULL UNIQUE REFERENCES invoices(id),
+    -- Several repairs can share one invoice: a customer usually brings back more
+    -- than one garment at a time. Each repair still has its own line on it
+    -- (`invoice_item_id`, added once invoice_items exists below).
+    invoice_id UUID NOT NULL REFERENCES invoices(id),
     status TEXT NOT NULL DEFAULT 'open'
         CHECK (status IN ('open', 'in_progress', 'completed', 'cancelled', 'received')),
     completed_at TIMESTAMPTZ,
@@ -455,6 +458,11 @@ CREATE TABLE invoice_items (
             AND branch_id IS NULL)
     )
 );
+
+-- The repair behind each 'repair' line. Added here because invoice_items is
+-- defined after order_repairs.
+ALTER TABLE order_repairs
+    ADD COLUMN invoice_item_id UUID NOT NULL UNIQUE REFERENCES invoice_items(id);
 
 
 -- Staff-editable thob design catalog: the choices inside each fixed

@@ -654,6 +654,7 @@ pub struct InvoiceHeader<'a> {
 
 pub struct CreatedInvoice {
     pub id: Uuid,
+    pub invoice_number: i64,
     pub invoice_date: chrono::DateTime<chrono::Utc>,
 }
 
@@ -677,7 +678,7 @@ pub async fn insert_invoice_header(
             $9::float8, $10, $11, $12::float8, $13::float8, $14::float8,
             $15, (SELECT name FROM branch WHERE id = $15), $16::float8
         )
-        RETURNING id, invoice_date
+        RETURNING id, invoice_number AS "invoice_number!", invoice_date
         "#,
         header.kind,
         header.target_date,
@@ -1041,20 +1042,42 @@ pub async fn insert_gift_card_item(
     Ok(())
 }
 
+/// Adds one garment's line to a repair invoice and returns its id.
 pub async fn insert_repair_item(
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_id: Uuid,
     description: &str,
     amount: f64,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!(
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
         r#"
         INSERT INTO invoice_items (
             invoice_id, kind, description, quantity, unit_price, line_total
         )
         VALUES ($1, 'repair', $2, 1, $3::float8, $3::float8)
+        RETURNING id
         "#,
         invoice_id,
+        description,
+        amount,
+    )
+    .fetch_one(&mut **tx)
+    .await
+}
+
+pub async fn reprice_repair_line(
+    tx: &mut sqlx::PgTransaction<'_>,
+    item_id: Uuid,
+    description: &str,
+    amount: f64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        UPDATE invoice_items
+        SET description = $2, unit_price = $3::float8, line_total = $3::float8
+        WHERE id = $1 AND kind = 'repair'
+        "#,
+        item_id,
         description,
         amount,
     )
@@ -1064,28 +1087,42 @@ pub async fn insert_repair_item(
     Ok(())
 }
 
-/// Rewrites a repair invoice's single line and its money columns together, so
-/// the line, the total and the VAT snapshot can never disagree.
-pub async fn reprice_repair_invoice(
+pub async fn repair_line_total(
+    tx: &mut sqlx::PgTransaction<'_>,
+    item_id: Uuid,
+) -> Result<f64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT line_total::float8 AS "total!" FROM invoice_items WHERE id = $1 AND kind = 'repair'"#,
+        item_id,
+    )
+    .fetch_one(&mut **tx)
+    .await
+}
+
+/// What the repair lines on an invoice add up to, VAT included.
+pub async fn repair_lines_total(
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_id: Uuid,
-    description: &str,
+) -> Result<f64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT COALESCE(SUM(line_total), 0)::float8 AS "total!"
+        FROM invoice_items WHERE invoice_id = $1 AND kind = 'repair'
+        "#,
+        invoice_id,
+    )
+    .fetch_one(&mut **tx)
+    .await
+}
+
+/// Writes the total and its VAT snapshot together so they cannot disagree.
+pub async fn set_invoice_money(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
     total: f64,
     taxable: f64,
     vat: f64,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        r#"
-        UPDATE invoice_items
-        SET description = $2, unit_price = $3::float8, line_total = $3::float8
-        WHERE invoice_id = $1 AND kind = 'repair'
-        "#,
-        invoice_id,
-        description,
-        total,
-    )
-    .execute(&mut **tx)
-    .await?;
     sqlx::query!(
         r#"
         UPDATE invoices
@@ -1103,8 +1140,8 @@ pub async fn reprice_repair_invoice(
     Ok(())
 }
 
-/// Credits a whole repair invoice. `request_id` is the repair's id, so
-/// cancelling twice is a unique violation instead of a second credit.
+/// Credits one repair's line. `request_id` is the repair's id, so cancelling
+/// twice is a unique violation instead of a second credit.
 pub async fn insert_repair_cancellation(
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_id: Uuid,

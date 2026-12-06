@@ -231,6 +231,11 @@
   },
   {
     "method": "POST",
+    "path": "/repairs",
+    "roles": ["sales"]
+  },
+  {
+    "method": "POST",
     "path": "/orders/:id/repairs",
     "roles": ["sales"]
   },

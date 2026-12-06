@@ -760,10 +760,11 @@ class DatabaseIntegrationTests(unittest.TestCase):
                         "VALUES('repair',0,0.10,0,0,%s) RETURNING id", (customer,))
             repair_invoice = cur.fetchone()[0]
             cur.execute("INSERT INTO invoice_items(invoice_id,kind,description,unit_price,line_total) "
-                        "VALUES(%s,'repair','Existing fix',0,0)", (repair_invoice,))
-            cur.execute("INSERT INTO order_repairs(order_id,invoice_id,reason,fixed_measurement_id) "
-                        "VALUES(%s,%s,'Existing fix',%s) RETURNING id",
-                        (orders[0][0], repair_invoice, duplicate))
+                        "VALUES(%s,'repair','Existing fix',0,0) RETURNING id", (repair_invoice,))
+            repair_item = cur.fetchone()[0]
+            cur.execute("INSERT INTO order_repairs(order_id,invoice_id,invoice_item_id,reason,fixed_measurement_id) "
+                        "VALUES(%s,%s,%s,'Existing fix',%s) RETURNING id",
+                        (orders[0][0], repair_invoice, repair_item, duplicate))
             repair = cur.fetchone()[0]
         rerun = Report()
         perform_insert(self.conn, workbook, branch, rerun)

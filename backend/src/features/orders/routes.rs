@@ -27,7 +27,10 @@ pub fn router() -> Router<AppState> {
             "/orders/:id/stages/:stageId/assignee",
             put(handlers::set_assignee),
         )
-        .route("/repairs", get(handlers::list_all_repairs))
+        .route(
+            "/repairs",
+            get(handlers::list_all_repairs).post(handlers::create_repairs),
+        )
         .route("/orders/:id/repairs", post(handlers::create_repair))
         .route(
             "/orders/:id/repairs/:repairId",
