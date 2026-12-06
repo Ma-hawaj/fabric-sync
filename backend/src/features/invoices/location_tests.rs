@@ -55,6 +55,7 @@ async fn delivery_uses_the_customer_address_and_keeps_the_issuing_branch(pool: P
         created.id,
         serde_json::from_value(payload.clone()).unwrap(),
         "staff",
+        true,
     )
     .await
     .unwrap();
@@ -83,6 +84,7 @@ async fn delivery_uses_the_customer_address_and_keeps_the_issuing_branch(pool: P
         created.id,
         serde_json::from_value(payload.clone()).unwrap(),
         "staff",
+        true,
     )
     .await
     .unwrap();

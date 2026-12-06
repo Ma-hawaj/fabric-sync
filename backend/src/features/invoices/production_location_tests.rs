@@ -60,6 +60,7 @@ async fn imported_production_does_not_imply_a_stock_allocation_or_restore_stock(
         invoice,
         serde_json::from_value(payload).unwrap(),
         "staff",
+        true,
     )
     .await
     .unwrap();
@@ -95,6 +96,7 @@ async fn unknown_material_edits_preserve_prices_and_stock_and_reject_repricing(d
         invoice,
         serde_json::from_value(payload.clone()).unwrap(),
         "staff",
+        true,
     )
     .await
     .unwrap();
@@ -113,7 +115,7 @@ async fn unknown_material_edits_preserve_prices_and_stock_and_reject_repricing(d
     payload["customers"][0]["orders"][0]["originalOrderId"] = json!(saved.original_order_id);
     payload["customers"][0]["orders"][0]["materialAmount"] = json!(4);
     assert!(matches!(
-        service::update_invoice(&state, invoice, serde_json::from_value(payload).unwrap(), "staff").await,
+        service::update_invoice(&state, invoice, serde_json::from_value(payload).unwrap(), "staff", true).await,
         Err(AppError::BadRequest(message)) if message.contains("choose the actual material")
     ));
     let edit = service::get_invoice_for_edit(&state, invoice)
@@ -194,6 +196,7 @@ async fn warehouse_stock_and_production_only_workshop_stay_independent_through_e
         created.id,
         serde_json::from_value(payload.clone()).unwrap(),
         "staff",
+        true,
     )
     .await
     .unwrap();
@@ -227,6 +230,7 @@ async fn warehouse_stock_and_production_only_workshop_stay_independent_through_e
         created.id,
         serde_json::from_value(payload).unwrap(),
         "staff",
+        true,
     )
     .await
     .unwrap();

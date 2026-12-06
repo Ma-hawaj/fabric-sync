@@ -42,6 +42,7 @@ async fn invoice_creator_and_initial_payment_actor_survive_edits(pool: PgPool) {
         created.id,
         serde_json::from_value(payload).unwrap(),
         "staff",
+        true,
     )
     .await
     .unwrap();

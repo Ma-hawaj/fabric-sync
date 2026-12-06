@@ -268,6 +268,7 @@ async fn edits_and_returns_restore_value_to_the_current_replacement(pool: PgPool
         created.id,
         serde_json::from_value(payload).unwrap(),
         "staff",
+        true,
     )
     .await
     .unwrap();
@@ -320,7 +321,7 @@ async fn replaced_sale_cannot_be_rebuilt_even_before_any_redemption(pool: PgPool
         .unwrap();
     let result=invoices::service::update_invoice(&state,invoice,serde_json::from_value(json!({
         "expectedVatRate":0.1,"discountUnit":"amount","giftCards":[{"amount":110,"recipientPhone":"33112233"}]
-    })).unwrap(), "staff").await;
+    })).unwrap(), "staff", true).await;
     assert!(
         matches!(result,Err(AppError::BadRequest(message)) if message.contains("already been used"))
     );

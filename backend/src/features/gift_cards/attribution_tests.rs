@@ -141,6 +141,7 @@ async fn invoice_cards_resolve_the_original_invoice_creator_after_edits(pool: Pg
         created.id,
         serde_json::from_value(payload).unwrap(),
         "staff",
+        true,
     )
     .await
     .unwrap();

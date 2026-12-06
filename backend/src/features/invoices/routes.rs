@@ -1,5 +1,5 @@
 use axum::{
-    routing::{get, post},
+    routing::{get, patch, post},
     Router,
 };
 
@@ -30,4 +30,10 @@ pub fn router() -> Router<AppState> {
         // or the remainder after everything was collected. Separate from
         // collect because no order changes state.
         .route("/invoices/:id/payments", post(handlers::record_payment))
+        // Manager corrections: fix a payment's amount or method, or remove
+        // one recorded by mistake. Each keeps an audit row with a reason.
+        .route(
+            "/invoices/:id/payments/:paymentId",
+            patch(handlers::correct_payment).delete(handlers::remove_payment),
+        )
 }

@@ -63,3 +63,18 @@ export type InvoiceHistoryEntry =
       paymentType: string
       giftCardCode: string | null
     }
+  | {
+      /** A manager's edit or removal of a recorded payment. */
+      kind: 'correction'
+      id: string
+      at: string
+      actor: string
+      paymentId: string
+      action: 'edited' | 'removed'
+      reason: string
+      amountBefore: number
+      /** Null after a removal. */
+      amountAfter: number | null
+      paymentTypeBefore: string | null
+      paymentTypeAfter: string | null
+    }

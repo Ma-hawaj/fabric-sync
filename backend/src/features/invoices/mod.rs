@@ -21,6 +21,8 @@ mod location_tests;
 #[cfg(test)]
 mod material_sale_tests;
 #[cfg(test)]
+mod payment_correction_tests;
+#[cfg(test)]
 mod payment_idempotency_tests;
 #[cfg(test)]
 mod payment_response_tests;
