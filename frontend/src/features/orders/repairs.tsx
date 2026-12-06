@@ -12,7 +12,7 @@ import { getRepairColumns } from './components/repair-columns'
 import { ReceiveRepairDialog } from './components/receive-repair-dialog'
 import { CreateRepairDialog } from './components/create-repair-dialog'
 import { useRepairs } from './hooks/use-repairs'
-import { printInvoice } from '@/features/invoices/lib/print-invoice'
+import { printInvoiceDocument } from '@/features/invoices/lib/print-invoice'
 import type { RepairListItem } from './types/orders'
 
 export function RepairsPage() {
@@ -30,7 +30,7 @@ export function RepairsPage() {
             toast.error('No repair invoice is linked to this repair.')
             return
           }
-          toast.promise(printInvoice(repair.repairInvoiceId), {
+          toast.promise(printInvoiceDocument(repair.repairInvoiceId), {
             loading: 'Preparing the repair invoice...',
             success: 'Invoice ready — choose "Save as PDF" to download it.',
             error: 'Could not prepare this invoice. Please try again.',

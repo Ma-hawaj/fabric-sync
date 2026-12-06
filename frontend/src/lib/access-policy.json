@@ -210,11 +210,6 @@
     "roles": ["sales", "production"]
   },
   {
-    "method": "GET",
-    "path": "/orders/:id/repairs/:repairId/document",
-    "roles": ["sales", "production"]
-  },
-  {
     "method": "PATCH",
     "path": "/orders/:id",
     "roles": ["sales", "production"]

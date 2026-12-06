@@ -10,6 +10,20 @@ ALTER TABLE invoices
 -- Allow repair invoice lines (taxable service/repair charge).
 ALTER TABLE invoice_items
     DROP CONSTRAINT IF EXISTS invoice_items_kind_check;
+DO $$
+DECLARE
+    r record;
+BEGIN
+    FOR r IN
+        SELECT c.conname
+        FROM pg_constraint c
+        WHERE c.conrelid = 'invoice_items'::regclass
+          AND c.contype = 'c'
+          AND pg_get_constraintdef(c.oid) ILIKE '%kind%'
+    LOOP
+        EXECUTE format('ALTER TABLE invoice_items DROP CONSTRAINT %I', r.conname);
+    END LOOP;
+END $$;
 ALTER TABLE invoice_items
     ADD CONSTRAINT invoice_items_kind_check
         CHECK (

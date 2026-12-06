@@ -2557,6 +2557,11 @@ pub async fn update_invoice(
     let locked = repository::lock_invoice(&mut tx, invoice_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("invoice {invoice_id} not found")))?;
+    if locked.kind != "sale" {
+        return Err(AppError::BadRequest(
+            "repair invoices cannot be edited through the invoice rebuild flow".into(),
+        ));
+    }
     normalize_fulfilment(&mut input);
     validate_invoice_locations(&mut tx, &input, Some(invoice_id)).await?;
     validate_expected_vat(input.expected_vat_rate, locked.vat_rate)?;

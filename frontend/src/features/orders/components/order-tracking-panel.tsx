@@ -34,7 +34,7 @@ import { useSetAssignee } from '../hooks/use-set-assignee'
 import { useSetOrderStage } from '../hooks/use-set-order-stage'
 import { useUpdateOrder } from '../hooks/use-update-order'
 import { useUpdateRepair } from '../hooks/use-update-repair'
-import { printInvoice } from '@/features/invoices/lib/print-invoice'
+import { printInvoiceDocument } from '@/features/invoices/lib/print-invoice'
 import { ReceiveRepairDialog } from './receive-repair-dialog'
 import { NotificationDialog } from '@/features/notifications/notification-dialog'
 import { useAuth } from '@/lib/auth'
@@ -575,7 +575,7 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
       return
     }
     setIsPrinting(true)
-    const pending = printInvoice(repair.invoiceId).finally(() =>
+    const pending = printInvoiceDocument(repair.invoiceId).finally(() =>
       setIsPrinting(false),
     )
     toast.promise(pending, {

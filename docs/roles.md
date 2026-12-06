@@ -130,7 +130,7 @@ assigned-order restriction is implied.
 
 The public exceptions remain `/health`, catalog illustration bytes at
 `GET /api/design-options/:id/image`, and the WhatsApp webhook (verification token
-for GET; provider signature for POST). Invoice/order/repair documents and gift
+for GET; provider signature for POST). Invoice/order documents (including repair invoices printed via the invoice document endpoint) and gift
 card images remain protected.
 
 ## Frontend guards

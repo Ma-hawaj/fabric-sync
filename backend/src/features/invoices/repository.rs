@@ -688,6 +688,7 @@ pub async fn insert_invoice_with_kind(
 /// That later read observes any changes committed while lock acquisition
 /// waited. `None` means the invoice does not exist.
 pub struct LockedInvoice {
+    pub kind: String,
     pub delivery_charge: f64,
     pub collection_method: String,
     pub vat_rate: f64,
@@ -702,7 +703,7 @@ pub async fn lock_invoice(
 ) -> Result<Option<LockedInvoice>, sqlx::Error> {
     let row = sqlx::query!(
         r#"
-        SELECT invoice_date, vat_rate::float8 AS "vat_rate!", delivery_charge::float8 AS "delivery_charge!", collection_method
+        SELECT kind AS "kind!", invoice_date, vat_rate::float8 AS "vat_rate!", delivery_charge::float8 AS "delivery_charge!", collection_method
         FROM invoices
         WHERE id = $1
         FOR UPDATE
@@ -713,6 +714,7 @@ pub async fn lock_invoice(
     .await?;
 
     Ok(row.map(|row| LockedInvoice {
+        kind: row.kind,
         delivery_charge: row.delivery_charge,
         collection_method: row.collection_method,
         vat_rate: row.vat_rate,
