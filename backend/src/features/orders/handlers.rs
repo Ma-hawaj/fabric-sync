@@ -13,7 +13,7 @@ use crate::{
 };
 
 use super::{
-    document, service,
+    document, repair_document, service,
     types::{
         AssignStageInput, CollectOrderInput, CreateRepairInput, OrderDetail, OrderListItem,
         ReceiveRepairInput, RepairListItem, RepairMeasurementFixInput, SetStageInput,
@@ -105,7 +105,9 @@ pub async fn create_repair(
     Json(input): Json<CreateRepairInput>,
 ) -> Result<Json<OrderListItem>, AppError> {
     let actor = user.subject().unwrap_or("staff");
-    Ok(Json(service::create_repair(&state, order_id, input, actor).await?))
+    Ok(Json(
+        service::create_repair(&state, order_id, input, actor).await?,
+    ))
 }
 
 pub async fn update_repair(
@@ -115,8 +117,9 @@ pub async fn update_repair(
     Json(input): Json<UpdateRepairInput>,
 ) -> Result<Json<OrderListItem>, AppError> {
     crate::authorization::authorize_repair_update(user.roles(), &input)?;
+    let actor = user.subject().unwrap_or("staff");
     Ok(Json(
-        service::update_repair(&state, order_id, repair_id, input).await?,
+        service::update_repair(&state, order_id, repair_id, input, actor).await?,
     ))
 }
 
@@ -194,4 +197,15 @@ pub async fn set_repair_measurement(
     ))
 }
 
-
+/// The printable repair slip for the workshop, as HTML: what is being fixed and
+/// which measurements changed. The customer's money document is the repair
+/// invoice, printed through the invoice document endpoint.
+pub async fn repair_document(
+    State(state): State<AppState>,
+    Extension(_user): Extension<AuthenticatedUser>,
+    Path((order_id, repair_id)): Path<(Uuid, Uuid)>,
+) -> Result<Html<String>, AppError> {
+    Ok(Html(
+        repair_document::render_repair_document(&state, order_id, repair_id).await?,
+    ))
+}

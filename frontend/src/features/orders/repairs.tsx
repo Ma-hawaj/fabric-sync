@@ -13,6 +13,7 @@ import { ReceiveRepairDialog } from './components/receive-repair-dialog'
 import { CreateRepairDialog } from './components/create-repair-dialog'
 import { useRepairs } from './hooks/use-repairs'
 import { printInvoiceDocument } from '@/features/invoices/lib/print-invoice'
+import { printRepairDocument } from './lib/print-repair'
 import type { RepairListItem } from './types/orders'
 
 export function RepairsPage() {
@@ -26,14 +27,17 @@ export function RepairsPage() {
       getRepairColumns(
         (repair) => setReceiveRepair(repair),
         (repair) => {
-          if (!repair.repairInvoiceId) {
-            toast.error('No repair invoice is linked to this repair.')
-            return
-          }
           toast.promise(printInvoiceDocument(repair.repairInvoiceId), {
             loading: 'Preparing the repair invoice...',
             success: 'Invoice ready — choose "Save as PDF" to download it.',
             error: 'Could not prepare this invoice. Please try again.',
+          })
+        },
+        (repair) => {
+          toast.promise(printRepairDocument(repair.orderId, repair.id), {
+            loading: 'Preparing the repair slip...',
+            success: 'Slip ready — choose "Save as PDF" to download it.',
+            error: 'Could not prepare this slip. Please try again.',
           })
         },
       ),
@@ -68,7 +72,8 @@ export function RepairsPage() {
           </h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
             Every garment brought back for rework — collect ready repairs,
-            record measurement fixes, and print receipts.
+            record measurement fixes, and print each repair's invoice or
+            workshop slip.
           </p>
         </div>
         <PermissionGuard method="POST" path="/orders/:id/repairs">

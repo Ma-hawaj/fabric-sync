@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE invoices\n        SET total_price = $2::float8, taxable_amount = $3::float8, vat_amount = $4::float8\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Float8",
+        "Float8",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a3355eb3ec0b4c1fdf8debe657f03db271ade19aaabe467e08b5ecf5331fdbd6"
+}

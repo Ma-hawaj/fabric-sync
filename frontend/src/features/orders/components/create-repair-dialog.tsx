@@ -23,12 +23,13 @@ export function CreateRepairDialog({
   const [orderId, setOrderId] = useState<string | null>(null)
   const { data: order, isPending, isError, refetch } = useOrder(orderId)
   const closed = order && order.outcome !== 'active'
+  const uncollected = order && !closed && order.status !== 'collected'
 
   return (
     <LogRepairDialog
       open
       actionLabel="Create Repair"
-      order={order && !closed ? order : null}
+      order={order && !closed && !uncollected ? order : null}
       onOpenChange={onOpenChange}
       orderPicker={
         <div className="space-y-2">
@@ -60,6 +61,12 @@ export function CreateRepairDialog({
                 Retry
               </Button>
             </div>
+          )}
+          {uncollected && (
+            <p role="alert" className="text-sm text-destructive">
+              This order has not been collected yet. A repair can only be opened
+              for a garment the customer already has.
+            </p>
           )}
           {closed && (
             <p role="alert" className="text-sm text-destructive">

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE invoice_items\n        SET description = $2, unit_price = $3::float8, line_total = $3::float8\n        WHERE invoice_id = $1 AND kind = 'repair'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4a782f356b8450e14eae3f15a28573234f72a3ad4fc565956d4e44d248de458c"
+}

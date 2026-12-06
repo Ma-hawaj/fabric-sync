@@ -1,0 +1,106 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            r.id,\n            r.order_id,\n            r.invoice_id,\n            ri.invoice_number AS \"invoice_number!\",\n            r.reason,\n            r.reported_on,\n            line.unit_price::float8 AS \"charge!\",\n            b.net_total::float8 AS \"invoice_total!\",\n            b.balance_due::float8 AS \"balance_due!\",\n            b.payment_status AS \"payment_status!\",\n            r.status,\n            r.completed_at,\n            r.received_at,\n            r.fixed_measurement_id,\n            r.notes\n        FROM order_repairs r\n        JOIN invoices ri ON ri.id = r.invoice_id\n        JOIN invoice_items line ON line.invoice_id = r.invoice_id AND line.kind = 'repair'\n        JOIN invoice_balances b ON b.invoice_id = r.invoice_id\n        WHERE r.order_id = ANY($1)\n        ORDER BY r.id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "order_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "invoice_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "invoice_number!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 4,
+        "name": "reason",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "reported_on",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 6,
+        "name": "charge!",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 7,
+        "name": "invoice_total!",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 8,
+        "name": "balance_due!",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 9,
+        "name": "payment_status!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 10,
+        "name": "status",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 11,
+        "name": "completed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 12,
+        "name": "received_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 13,
+        "name": "fixed_measurement_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 14,
+        "name": "notes",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "23f5582b699a095507a08759dc3745c2dda8cc3484beb0344fe7fb537b3220e5"
+}

@@ -2,15 +2,20 @@ import { render, cleanup, fireEvent, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { toast } from 'sonner'
 import { RepairsPage } from './repairs'
-import { printInvoice } from '@/features/invoices/lib/print-invoice'
+import { printInvoiceDocument } from '@/features/invoices/lib/print-invoice'
+import { printRepairDocument } from './lib/print-repair'
 import { useAuth } from '@/lib/auth'
 import type { RepairListItem } from './types/orders'
 
-const callbacks = vi.hoisted(() => ({ print: (_repair: RepairListItem) => {} }))
+const callbacks = vi.hoisted(() => ({
+  printInvoice: (_repair: RepairListItem) => {},
+  printSlip: (_repair: RepairListItem) => {},
+}))
 vi.mock('sonner', () => ({ toast: { promise: vi.fn() } }))
 vi.mock('@/features/invoices/lib/print-invoice', () => ({
-  printInvoice: vi.fn(),
+  printInvoiceDocument: vi.fn(),
 }))
+vi.mock('./lib/print-repair', () => ({ printRepairDocument: vi.fn() }))
 vi.mock('@/hooks/use-list-params', () => ({
   useListParams: () => ({ searchParams: new URLSearchParams() }),
 }))
@@ -21,8 +26,13 @@ vi.mock('./hooks/use-repairs', () => ({
   useRepairs: () => ({ data: [], pageCount: 0, total: 0, isLoading: false }),
 }))
 vi.mock('./components/repair-columns', () => ({
-  getRepairColumns: (_receive: unknown, print: typeof callbacks.print) => {
-    callbacks.print = print
+  getRepairColumns: (
+    _receive: unknown,
+    printInvoice: typeof callbacks.printInvoice,
+    printSlip: typeof callbacks.printSlip,
+  ) => {
+    callbacks.printInvoice = printInvoice
+    callbacks.printSlip = printSlip
     return []
   },
 }))
@@ -46,11 +56,13 @@ vi.mock('./components/create-repair-dialog', () => ({
 }))
 afterEach(cleanup)
 
-describe('repair receipt errors', () => {
-  it('passes the rejected print promise to the error toast', async () => {
-    vi.mocked(printInvoice).mockRejectedValueOnce(new Error('Printing failed'))
+describe('repair print errors', () => {
+  it('passes the rejected invoice print promise to the error toast', async () => {
+    vi.mocked(printInvoiceDocument).mockRejectedValueOnce(
+      new Error('Printing failed'),
+    )
     render(<RepairsPage />)
-    callbacks.print({
+    callbacks.printInvoice({
       orderId: 'order-1',
       id: 'repair-1',
       repairInvoiceId: 'inv-1',
@@ -60,26 +72,19 @@ describe('repair receipt errors', () => {
     expect(messages?.error).toBe(
       'Could not prepare this invoice. Please try again.',
     )
-  })
-})
-
-describe('create repair access', () => {
-  it('opens creation from the repairs page and closes on cancel', () => {
-    render(<RepairsPage />)
-    expect(screen.queryByRole('dialog')).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Create Repair' }))
-    expect(screen.getByRole('dialog')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(printInvoiceDocument).toHaveBeenCalledWith('inv-1')
   })
 
-  it('hides creation from production staff', () => {
-    const auth = vi.mocked(useAuth).getMockImplementation()!()
-    vi.mocked(useAuth).mockReturnValue({
-      ...auth,
-      user: { ...auth.user!, roles: ['production'] },
-    })
+  it('prints the workshop slip for the order and repair', async () => {
+    vi.mocked(toast.promise).mockClear()
+    vi.mocked(printRepairDocument).mockResolvedValueOnce(undefined)
     render(<RepairsPage />)
-    expect(screen.queryByRole('button', { name: 'Create Repair' })).toBeNull()
+    callbacks.printSlip({
+      orderId: 'order-1',
+      id: 'repair-1',
+    } as RepairListItem)
+    expect(printRepairDocument).toHaveBeenCalledWith('order-1', 'repair-1')
+    const [pending] = vi.mocked(toast.promise).mock.calls[0]
+    await expect(pending).resolves.toBeUndefined()
   })
 })

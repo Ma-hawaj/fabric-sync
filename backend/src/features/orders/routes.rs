@@ -41,5 +41,8 @@ pub fn router() -> Router<AppState> {
             "/orders/:id/repairs/:repairId/measurement",
             put(handlers::set_repair_measurement),
         )
-
+        .route(
+            "/orders/:id/repairs/:repairId/document",
+            get(handlers::repair_document),
+        )
 }

@@ -417,6 +417,7 @@ pub async fn list_repairs(
     state: &AppState,
     order_ids: &[Uuid],
 ) -> Result<Vec<RepairRow>, sqlx::Error> {
+    // The repair's invoice is the only source of its price and balance.
     sqlx::query_as!(
         RepairRow,
         r#"
@@ -424,17 +425,22 @@ pub async fn list_repairs(
             r.id,
             r.order_id,
             r.invoice_id,
-            ri.invoice_number AS repair_invoice_number,
+            ri.invoice_number AS "invoice_number!",
             r.reason,
             r.reported_on,
-            r.charge::float8 AS "charge!",
+            line.unit_price::float8 AS "charge!",
+            b.net_total::float8 AS "invoice_total!",
+            b.balance_due::float8 AS "balance_due!",
+            b.payment_status AS "payment_status!",
             r.status,
             r.completed_at,
             r.received_at,
             r.fixed_measurement_id,
             r.notes
         FROM order_repairs r
-        LEFT JOIN invoices ri ON ri.id = r.invoice_id
+        JOIN invoices ri ON ri.id = r.invoice_id
+        JOIN invoice_items line ON line.invoice_id = r.invoice_id AND line.kind = 'repair'
+        JOIN invoice_balances b ON b.invoice_id = r.invoice_id
         WHERE r.order_id = ANY($1)
         ORDER BY r.id
         "#,
@@ -460,7 +466,10 @@ const REPAIR_SPEC: ListSpec = ListSpec {
             COALESCE(mat.name, o.customer_material_description, 'Unknown material') AS material,
             r.reason,
             r.reported_on,
-            r.charge::float8 AS charge,
+            line.unit_price::float8 AS charge,
+            b.net_total::float8 AS invoice_total,
+            b.balance_due::float8 AS balance_due,
+            b.payment_status,
             r.status,
             r.completed_at,
             r.received_at,
@@ -469,7 +478,9 @@ const REPAIR_SPEC: ListSpec = ListSpec {
         FROM order_repairs r
         JOIN orders o ON o.id = r.order_id
         JOIN invoices i ON i.id = o.invoice_id
-        LEFT JOIN invoices ri ON ri.id = r.invoice_id
+        JOIN invoices ri ON ri.id = r.invoice_id
+        JOIN invoice_items line ON line.invoice_id = r.invoice_id AND line.kind = 'repair'
+        JOIN invoice_balances b ON b.invoice_id = r.invoice_id
         JOIN measurements m ON m.id = o.measurement_id
         JOIN customers c ON c.id = m.customer_id
         LEFT JOIN materials mat ON mat.id = o.material_id
@@ -494,6 +505,10 @@ const REPAIR_SPEC: ListSpec = ListSpec {
         ),
         ("status", ColumnDef::new("status", ColumnKind::Text)),
         ("charge", ColumnDef::new("charge", ColumnKind::Number)),
+        (
+            "balanceDue",
+            ColumnDef::new("balance_due", ColumnKind::Number),
+        ),
     ],
     default_order: "reported_on DESC, id DESC",
 };
@@ -510,6 +525,8 @@ pub async fn list_all_repairs(
 /// payment twice.
 pub struct LockedRepair {
     pub status: String,
+    pub invoice_id: Uuid,
+    pub reason: String,
 }
 
 pub async fn lock_repair(
@@ -531,7 +548,7 @@ pub async fn lock_repair(
     }
     let row = sqlx::query!(
         r#"
-        SELECT status
+        SELECT status, invoice_id, reason
         FROM order_repairs
         WHERE id = $1
         FOR UPDATE
@@ -541,7 +558,11 @@ pub async fn lock_repair(
     .fetch_optional(&mut **tx)
     .await?;
 
-    Ok(row.map(|row| LockedRepair { status: row.status }))
+    Ok(row.map(|row| LockedRepair {
+        status: row.status,
+        invoice_id: row.invoice_id,
+        reason: row.reason,
+    }))
 }
 
 /// Marks the repair received at handover. Payment is recorded on the repair
@@ -586,31 +607,38 @@ pub async fn set_repair_fixed_measurement(
     Ok(())
 }
 
-/// The customer behind a repair's order. The order's own measurement snapshot
-/// never moves — the fix inserts a new row instead.
+/// The customer behind a repair's order, and where its sale was issued and
+/// collected — a repair invoice is issued from the same place. The order's own
+/// measurement snapshot never moves — the fix inserts a new row instead.
 pub struct RepairOrderContext {
     pub customer_id: Uuid,
+    pub order_number: i64,
+    pub branch_id: Option<Uuid>,
+    pub issuing_branch_id: Option<Uuid>,
+    pub collection_method: String,
 }
 
 pub async fn repair_order_context(
     state: &AppState,
     order_id: Uuid,
 ) -> Result<Option<RepairOrderContext>, sqlx::Error> {
-    let row = sqlx::query!(
+    sqlx::query_as!(
+        RepairOrderContext,
         r#"
-        SELECT m.customer_id
+        SELECT m.customer_id,
+               o.order_number AS "order_number!",
+               i.branch_id,
+               i.issuing_branch_id,
+               i.collection_method
         FROM orders o
         JOIN measurements m ON m.id = o.measurement_id
+        JOIN invoices i ON i.id = o.invoice_id
         WHERE o.id = $1
         "#,
         order_id,
     )
     .fetch_optional(state.db())
-    .await?;
-
-    Ok(row.map(|row| RepairOrderContext {
-        customer_id: row.customer_id,
-    }))
+    .await
 }
 
 /// The order's invoice with the row locked. The service refuses a pickup on
@@ -782,24 +810,51 @@ pub async fn repair_belongs_to_order(
     .await
 }
 
+/// The repair line's current price (what the invoice charges, VAT included).
+pub async fn repair_charge(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<f64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT unit_price::float8 AS "charge!"
+        FROM invoice_items
+        WHERE invoice_id = $1 AND kind = 'repair'
+        "#,
+        invoice_id,
+    )
+    .fetch_one(&mut **tx)
+    .await
+}
+
+pub async fn repair_order_number(
+    tx: &mut sqlx::PgTransaction<'_>,
+    order_id: Uuid,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT order_number AS "order_number!" FROM orders WHERE id = $1"#,
+        order_id,
+    )
+    .fetch_one(&mut **tx)
+    .await
+}
+
 pub async fn create_repair(
     tx: &mut sqlx::PgTransaction<'_>,
     order_id: Uuid,
     invoice_id: Uuid,
     reason: &str,
-    charge: f64,
     notes: Option<&str>,
 ) -> Result<Uuid, sqlx::Error> {
     sqlx::query_scalar!(
         r#"
-        INSERT INTO order_repairs (order_id, invoice_id, reason, charge, notes)
-        VALUES ($1, $2, $3, $4::float8, $5)
+        INSERT INTO order_repairs (order_id, invoice_id, reason, notes)
+        VALUES ($1, $2, $3, $4)
         RETURNING id
         "#,
         order_id,
         invoice_id,
         reason,
-        charge,
         notes,
     )
     .fetch_one(&mut **tx)
@@ -814,7 +869,6 @@ pub async fn update_repair(
     tx: &mut sqlx::PgTransaction<'_>,
     repair_id: Uuid,
     reason: Option<&str>,
-    charge: Option<f64>,
     status: Option<&str>,
     notes: Option<&str>,
     completed_at: Option<DateTime<Utc>>,
@@ -823,16 +877,14 @@ pub async fn update_repair(
         r#"
         UPDATE order_repairs
         SET reason = COALESCE($2, reason),
-            charge = COALESCE($3::float8, charge),
-            status = COALESCE($4, status),
-            notes = COALESCE($5, notes),
-            completed_at = CASE WHEN $4::text IS NULL THEN completed_at ELSE $6 END
+            status = COALESCE($3, status),
+            notes = COALESCE($4, notes),
+            completed_at = CASE WHEN $3::text IS NULL THEN completed_at ELSE $5 END
         WHERE id = $1
         RETURNING id
         "#,
         repair_id,
         reason,
-        charge,
         status,
         notes,
         completed_at,

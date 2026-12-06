@@ -35,7 +35,8 @@ const statusOptions = [
 
 export function getRepairColumns(
   onReceive: (repair: RepairListItem) => void,
-  onPrint: (repair: RepairListItem) => void,
+  onPrintInvoice: (repair: RepairListItem) => void,
+  onPrintSlip: (repair: RepairListItem) => void,
 ): ColumnDef<RepairListItem, any>[] {
   return [
     {
@@ -90,10 +91,6 @@ export function getRepairColumns(
       cell: ({ row }) => <div>{row.getValue('customerMobile')}</div>,
       enableSorting: true,
       enableColumnFilter: true,
-      filterFn: (row, columnId, filterValue) => {
-        const val = row.getValue<string>(columnId)
-        return val.toLowerCase().includes(String(filterValue).toLowerCase())
-      },
       meta: {
         label: 'Customer number',
         placeholder: 'Filter mobile...',
@@ -175,7 +172,9 @@ export function getRepairColumns(
       id: 'handover',
       accessorFn: (repair) =>
         repair.status === 'received'
-          ? `Collected (invoice)`
+          ? repair.balanceDue > 0
+            ? `Collected · ${currencyFormatter.format(repair.balanceDue)} due`
+            : `Collected · INV-${repair.repairInvoiceNumber}`
           : repair.fixedMeasurementId
             ? 'Fix recorded'
             : '—',
@@ -224,8 +223,12 @@ export function getRepairColumns(
               {
                 label: 'Print invoice',
                 icon: FileDownIcon,
-                disabled: !repair.repairInvoiceId,
-                onClick: () => onPrint(repair),
+                onClick: () => onPrintInvoice(repair),
+              },
+              {
+                label: 'Print repair slip',
+                icon: FileDownIcon,
+                onClick: () => onPrintSlip(repair),
               },
             ]}
           />

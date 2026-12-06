@@ -331,11 +331,7 @@ mod tests {
             summary(&pool, invoice).await.unwrap().readiness_generation,
             2
         );
-        sqlx::query("INSERT INTO order_repairs(order_id,reason) VALUES($1,'Rework before pickup')")
-            .bind(orders[0])
-            .execute(&pool)
-            .await
-            .unwrap();
+        crate::test_support::repair(&pool, orders[0], "Rework before pickup", 0.0, "open").await;
         assert_eq!(summary(&pool, invoice).await.unwrap().ready_order_count, 0);
         assert!(confirm(&pool, invoice, None, "staff", true).await.is_err());
     }

@@ -21,6 +21,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { CURRENCY } from '@/lib/currency'
+import { NotificationDialog } from '@/features/notifications/notification-dialog'
+import { useAuth } from '@/lib/auth'
+import { canAccess } from '@/lib/permissions'
 import { useCreateRepair } from '../hooks/use-create-repair'
 import type { OrderDetail } from '../types/orders'
 
@@ -32,6 +35,31 @@ interface LogRepairDialogProps {
   actionLabel?: string
 }
 
+/**
+ * The repair's invoice is sent like every other: staff see the preview first
+ * and choose to send it. Staff who cannot send notifications skip straight past.
+ */
+function RepairInvoicePreview({
+  invoiceId,
+  onClose,
+}: {
+  invoiceId: string
+  onClose: () => void
+}) {
+  const { user } = useAuth()
+  const canNotify = canAccess(user, 'POST', '/invoices/:id/notifications')
+  React.useEffect(() => {
+    if (!canNotify) onClose()
+  }, [canNotify, onClose])
+  return canNotify ? (
+    <NotificationDialog
+      invoiceId={invoiceId}
+      kind="invoice_created"
+      onClose={onClose}
+    />
+  ) : null
+}
+
 export function LogRepairDialog({
   order,
   onOpenChange,
@@ -40,6 +68,7 @@ export function LogRepairDialog({
   actionLabel = 'Log Repair',
 }: LogRepairDialogProps) {
   const createRepair = useCreateRepair()
+  const [previewInvoiceId, setPreviewInvoiceId] = useState<string | null>(null)
   const [reason, setReason] = useState('')
   const [charge, setCharge] = useState('')
   const [notes, setNotes] = useState('')
@@ -93,134 +122,152 @@ export function LogRepairDialog({
       error: 'Could not log this repair. Please try again.',
     })
 
+    let created
     try {
-      await pending
+      created = await pending
     } catch {
       return
     }
-    onOpenChange(false)
+    // The new repair is the last one on the order (ids are time-ordered).
+    const invoiceId = created.repairs.at(-1)?.invoiceId
+    if (invoiceId) setPreviewInvoiceId(invoiceId)
+    else onOpenChange(false)
   }
 
+  const closePreview = React.useCallback(() => {
+    setPreviewInvoiceId(null)
+    onOpenChange(false)
+  }, [onOpenChange])
+
   return (
-    <Dialog
-      open={open}
-      onOpenChange={(nextOpen) =>
-        !nextOpen && !createRepair.isPending && onOpenChange(false)
-      }
-    >
-      <DialogContent
-        className={`flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden ${updateMeasurement ? 'sm:max-w-6xl' : 'sm:max-w-xl'}`}
+    <>
+      {previewInvoiceId && (
+        <RepairInvoicePreview
+          invoiceId={previewInvoiceId}
+          onClose={closePreview}
+        />
+      )}
+      <Dialog
+        open={open && !previewInvoiceId}
+        onOpenChange={(nextOpen) =>
+          !nextOpen && !createRepair.isPending && onOpenChange(false)
+        }
       >
-        <DialogHeader className="shrink-0">
-          <DialogTitle>{actionLabel}</DialogTitle>
-          <DialogDescription>
-            {order
-              ? `ORD-${order.orderNumber} · ${order.customerName} — ${order.material}`
-              : 'Select the garment that needs repair.'}
-          </DialogDescription>
-        </DialogHeader>
-
-        <fieldset
-          disabled={createRepair.isPending}
-          className="min-h-0 min-w-0 space-y-4 overflow-y-auto px-1"
+        <DialogContent
+          className={`flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden ${updateMeasurement ? 'sm:max-w-6xl' : 'sm:max-w-xl'}`}
         >
-          {orderPicker}
-          {order && (
-            <>
-              <p className="text-sm text-muted-foreground">
-                The repair is tracked by its own record and status, so earlier
-                repairs on this order stay on record.
-              </p>
+          <DialogHeader className="shrink-0">
+            <DialogTitle>{actionLabel}</DialogTitle>
+            <DialogDescription>
+              {order
+                ? `ORD-${order.orderNumber} · ${order.customerName} — ${order.material}`
+                : 'Select the garment that needs repair.'}
+            </DialogDescription>
+          </DialogHeader>
 
-              <div className="space-y-1">
-                <Label htmlFor="repair-reason">Reason</Label>
-                <Input
-                  id="repair-reason"
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="What needs putting right?"
-                />
-              </div>
-
-              <div className="space-y-1">
-                <Label htmlFor="repair-charge">Charge ({CURRENCY})</Label>
-                <Input
-                  id="repair-charge"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={charge}
-                  onChange={(e) => setCharge(e.target.value)}
-                  placeholder="0.00"
-                />
-                <p className="text-xs text-muted-foreground">
-                  Leave at zero for rework done free of charge. This is recorded
-                  against the repair, not billed to the invoice.
-                </p>
-              </div>
-
-              <div className="space-y-1">
-                <Label htmlFor="repair-notes">Notes</Label>
-                <Textarea
-                  id="repair-notes"
-                  value={notes}
-                  onChange={(e) => setNotes(e.target.value)}
-                  placeholder="Optional"
-                />
-              </div>
-
-              <div className="space-y-3 rounded-xl border p-4">
-                <Label>Update measurements for this repair?</Label>
-                <SegmentedOptions
-                  ariaLabel="Update measurements for this repair?"
-                  options={['No changes', 'Update measurements']}
-                  value={
-                    updateMeasurement ? 'Update measurements' : 'No changes'
-                  }
-                  onChange={(value) =>
-                    setUpdateMeasurement(value === 'Update measurements')
-                  }
-                  columns={2}
-                />
-                {updateMeasurement && (
-                  <>
-                    <p className="text-sm text-muted-foreground">
-                      Start from this garment’s measurements and change what
-                      needs correcting. These measurements will be saved for
-                      future orders.
-                    </p>
-                    <MeasurementFields
-                      form={form}
-                      basePath="measurement"
-                      history={[order.measurement]}
-                    />
-                    {measurementError && (
-                      <p role="alert" className="text-sm text-destructive">
-                        {measurementError}
-                      </p>
-                    )}
-                  </>
-                )}
-              </div>
-            </>
-          )}
-        </fieldset>
-        <DialogFooter className="shrink-0">
-          <Button
-            variant="outline"
-            onClick={() => onOpenChange(false)}
+          <fieldset
             disabled={createRepair.isPending}
+            className="min-h-0 min-w-0 space-y-4 overflow-y-auto px-1"
           >
-            Cancel
-          </Button>
-          <Button
-            onClick={handleConfirm}
-            disabled={!order || !reason.trim() || createRepair.isPending}
-          >
-            {actionLabel}
-          </Button>
-        </DialogFooter>
-      </DialogContent>
-    </Dialog>
+            {orderPicker}
+            {order && (
+              <>
+                <p className="text-sm text-muted-foreground">
+                  The repair is tracked by its own record and status, so earlier
+                  repairs on this order stay on record.
+                </p>
+
+                <div className="space-y-1">
+                  <Label htmlFor="repair-reason">Reason</Label>
+                  <Input
+                    id="repair-reason"
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    placeholder="What needs putting right?"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="repair-charge">Charge ({CURRENCY})</Label>
+                  <Input
+                    id="repair-charge"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={charge}
+                    onChange={(e) => setCharge(e.target.value)}
+                    placeholder="0.00"
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    VAT included. The customer is sent a repair invoice for this
+                    amount; leave at zero for free rework and they still get
+                    one.
+                  </p>
+                </div>
+
+                <div className="space-y-1">
+                  <Label htmlFor="repair-notes">Notes</Label>
+                  <Textarea
+                    id="repair-notes"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Optional"
+                  />
+                </div>
+
+                <div className="space-y-3 rounded-xl border p-4">
+                  <Label>Update measurements for this repair?</Label>
+                  <SegmentedOptions
+                    ariaLabel="Update measurements for this repair?"
+                    options={['No changes', 'Update measurements']}
+                    value={
+                      updateMeasurement ? 'Update measurements' : 'No changes'
+                    }
+                    onChange={(value) =>
+                      setUpdateMeasurement(value === 'Update measurements')
+                    }
+                    columns={2}
+                  />
+                  {updateMeasurement && (
+                    <>
+                      <p className="text-sm text-muted-foreground">
+                        Start from this garment’s measurements and change what
+                        needs correcting. These measurements will be saved for
+                        future orders.
+                      </p>
+                      <MeasurementFields
+                        form={form}
+                        basePath="measurement"
+                        history={[order.measurement]}
+                      />
+                      {measurementError && (
+                        <p role="alert" className="text-sm text-destructive">
+                          {measurementError}
+                        </p>
+                      )}
+                    </>
+                  )}
+                </div>
+              </>
+            )}
+          </fieldset>
+          <DialogFooter className="shrink-0">
+            <Button
+              variant="outline"
+              onClick={() => onOpenChange(false)}
+              disabled={createRepair.isPending}
+            >
+              Cancel
+            </Button>
+            <Button
+              onClick={handleConfirm}
+              disabled={!order || !reason.trim() || createRepair.isPending}
+            >
+              {actionLabel}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
   )
 }

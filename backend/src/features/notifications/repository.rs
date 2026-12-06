@@ -26,7 +26,7 @@ pub async fn repair_ready_context(
 ) -> Result<RepairReadyContext, AppError> {
     sqlx::query_as(
         "SELECT o.order_number, i.invoice_number, r.status, oc.outcome, r.completed_at,
-                GREATEST(r.charge - COALESCE((SELECT SUM(amount)::float8 FROM invoice_payments WHERE invoice_id = r.invoice_id), 0), 0)::float8 AS balance,
+                COALESCE((SELECT balance_due::float8 FROM invoice_balances WHERE invoice_id = r.invoice_id), 0)::float8 AS balance,
                 b.name AS branch_name, c.id AS customer_id, c.name, c.mobile_no,
                 c.whatsapp_notifications_enabled AS enabled,
                 readable_measurement_id(c.customer_number, m.measurement_number) AS measurement

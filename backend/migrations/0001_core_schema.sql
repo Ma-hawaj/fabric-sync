@@ -105,7 +105,10 @@ CREATE TABLE invoices (
     notification_revision BIGINT NOT NULL DEFAULT 0,
     readiness_generation BIGINT NOT NULL DEFAULT 0,
     -- Authenticated staff subject. NULL when an imported sale has no actor.
-    created_by TEXT
+    created_by TEXT,
+    -- A repair is billed on its own invoice, separate from the sale it repairs:
+    -- the original tax invoice is already issued and must not be rewritten.
+    kind TEXT NOT NULL DEFAULT 'sale' CHECK (kind IN ('sale', 'repair'))
 );
 
 CREATE TABLE measurements (
@@ -284,12 +287,11 @@ CREATE TABLE order_stages (
 
 -- A finished order brought back for modification or repair. Each return is its
 -- own record with its own status, so an order repaired twice keeps both
--- histories. `charge` is recorded for the books; billing a repair through an
--- invoice is out of scope for now, which is why there is no invoice_id here.
--- A repair is received back by the customer after completion (`received`), at
--- which point an optional payment for the repair work can be recorded on the
--- repair row itself (`received_amount`/`received_payment_type`) — the invoice
--- ledger is untouched. `fixed_measurement_id` points at the new measurement
+-- histories. Every repair has its own invoice (kind 'repair', one 'repair'
+-- line), free ones included, so the customer always gets a document. The
+-- invoice is the only place the price lives: the quote, VAT, payments and
+-- balance are all read from it, and handover money goes through the normal
+-- invoice payment ledger. `fixed_measurement_id` points at the new measurement
 -- row a repair's measurement fix created (if any), so the fix stays on record
 -- for future orders; the order's own `measurement_id` snapshot never moves.
 CREATE TABLE order_repairs (
@@ -297,13 +299,11 @@ CREATE TABLE order_repairs (
     order_id UUID NOT NULL REFERENCES orders(id),
     reason TEXT NOT NULL,
     reported_on DATE NOT NULL DEFAULT CURRENT_DATE,
-    charge NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (charge >= 0),
+    invoice_id UUID NOT NULL UNIQUE REFERENCES invoices(id),
     status TEXT NOT NULL DEFAULT 'open'
         CHECK (status IN ('open', 'in_progress', 'completed', 'cancelled', 'received')),
     completed_at TIMESTAMPTZ,
     received_at TIMESTAMPTZ,
-    received_amount NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (received_amount >= 0),
-    received_payment_type TEXT,
     fixed_measurement_id UUID REFERENCES measurements(id) ON DELETE SET NULL,
     notes TEXT
 );
@@ -435,7 +435,7 @@ CREATE TABLE gift_card_redemptions (
 CREATE TABLE invoice_items (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     invoice_id UUID NOT NULL REFERENCES invoices(id),
-    kind TEXT NOT NULL CHECK (kind IN ('product', 'gift_card', 'material')),
+    kind TEXT NOT NULL CHECK (kind IN ('product', 'gift_card', 'material', 'repair')),
     product_id UUID REFERENCES products(id),
     gift_card_id UUID REFERENCES gift_cards(id),
     material_id UUID REFERENCES materials(id),
@@ -451,6 +451,8 @@ CREATE TABLE invoice_items (
         OR (kind = 'material' AND material_id IS NOT NULL AND product_id IS NULL
             AND gift_card_id IS NULL AND branch_id IS NOT NULL AND unit IS NOT NULL
             AND quantity > 0 AND unit_price >= 0)
+        OR (kind = 'repair' AND product_id IS NULL AND gift_card_id IS NULL AND material_id IS NULL
+            AND branch_id IS NULL)
     )
 );
 

@@ -6,7 +6,7 @@ their data into the Postgres schema defined by ``backend/migrations/``:
 
   New          -> invoices + orders linked to shared measurement records
   Measurments  -> distinct measurement value sets + standalone customer history
-  Repairing    -> order_repairs                (rows dated 2026 only)
+  Repairing    -> order_repairs + a repair invoice each (rows dated 2026 only)
 
 Everything else in the workbook (Search, M.Pepar, Invoice, Approvel BD,
 Messages, Readymade, Desion, Gift Orders) is a historical/working sheet and is
@@ -1663,15 +1663,64 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
                 rep["charge"],
                 repair_status.get(rep["raw_status"], "open"),
                 completed_at,
+                rep["raw_status"] == "done",
             ))
-        cur.executemany(
-            """
-            INSERT INTO order_repairs
-                (order_id, reason, reported_on, charge, status, completed_at)
-            VALUES (%s, %s, %s, %s, %s, %s)
-            """,
-            repair_rows,
-        )
+        # Every repair is billed on its own invoice (kind 'repair'), free ones
+        # included; the invoice is the only place the charge lives. The
+        # invoice copies the sale's branches and collection method. Like the
+        # sale invoices above, the charge is VAT-inclusive and a finished
+        # ("done") repair is recorded as paid in full with an unknown method.
+        # Imported records are not queued for customer notifications.
+        for (order_id, reason, reported_on, charge, status, completed_at,
+             paid) in repair_rows:
+            taxable = (charge / (1 + LEGACY_VAT_RATE)).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP)
+            issued = dt.datetime.combine(reported_on, dt.time())
+            cur.execute(
+                """
+                INSERT INTO invoices (
+                    kind, created_at, invoice_date, total_price, branch_id,
+                    issuing_branch_id, issuing_branch_name, collection_method,
+                    customer_id, vat_rate, taxable_amount, vat_amount
+                )
+                SELECT 'repair', %s, %s, %s, i.branch_id, i.issuing_branch_id,
+                       i.issuing_branch_name, i.collection_method,
+                       m.customer_id, %s, %s, %s
+                FROM orders o
+                JOIN invoices i ON i.id = o.invoice_id
+                JOIN measurements m ON m.id = o.measurement_id
+                WHERE o.id = %s
+                RETURNING id
+                """,
+                (issued, issued, charge, LEGACY_VAT_RATE, taxable,
+                 charge - taxable, order_id),
+            )
+            repair_invoice_id = cur.fetchone()[0]
+            cur.execute(
+                """
+                INSERT INTO invoice_items
+                    (invoice_id, kind, description, quantity, unit_price, line_total)
+                VALUES (%s, 'repair', %s, 1, %s, %s)
+                """,
+                (repair_invoice_id, f"Repair — {reason}", charge, charge),
+            )
+            if paid and charge > 0:
+                cur.execute(
+                    """
+                    INSERT INTO invoice_payments (invoice_id, order_id, amount, payment_type)
+                    VALUES (%s, NULL, %s, NULL)
+                    """,
+                    (repair_invoice_id, charge),
+                )
+            cur.execute(
+                """
+                INSERT INTO order_repairs
+                    (order_id, invoice_id, reason, reported_on, status, completed_at)
+                VALUES (%s, %s, %s, %s, %s, %s)
+                """,
+                (order_id, repair_invoice_id, reason, reported_on, status,
+                 completed_at),
+            )
         report.count("repairs created", len(repair_rows))
 
 

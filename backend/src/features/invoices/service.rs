@@ -1622,6 +1622,7 @@ mod tests {
         assert_eq!(totals.taxable, 84.55);
         assert_eq!(totals.vat, 8.45);
         let saved = repository::LockedInvoice {
+            kind: "sale".into(),
             delivery_charge: 3.0,
             collection_method: "delivery".into(),
             vat_rate: 0.1,
@@ -2465,52 +2466,153 @@ pub async fn create_invoice(
     })
 }
 
-/// Creates a separate repair invoice and returns (invoice_id, invoice_number).
+/// Where a repair invoice is issued and collected, copied from the sale it
+/// repairs, plus the charge and the line text.
+pub struct RepairInvoiceInput<'a> {
+    pub customer_id: Uuid,
+    pub branch_id: Option<Uuid>,
+    pub issuing_branch_id: Option<Uuid>,
+    pub collection_method: &'a str,
+    pub charge: f64,
+    pub description: &'a str,
+    pub actor: &'a str,
+}
+
+fn validate_repair_charge(charge: f64) -> Result<f64, AppError> {
+    if !charge.is_finite() || charge < 0.0 {
+        return Err(AppError::BadRequest("repair charge is invalid".into()));
+    }
+    Ok(round2(charge))
+}
+
+/// Issues a repair's own invoice, free repairs included, and queues it for
+/// the customer. Prices are VAT-inclusive like every other invoice, so the
+/// total is the charge itself and VAT is extracted from it.
 pub async fn create_repair_invoice(
     tx: &mut sqlx::PgTransaction<'_>,
     state: &AppState,
-    customer_id: Uuid,
-    branch_id: Option<Uuid>,
-    issuing_branch_id: Option<Uuid>,
-    collection_method: &str,
-    charge: f64,
-    description: &str,
-    actor: &str,
-) -> Result<(Uuid, i64), AppError> {
-    let charge = round2(charge);
-    if charge < 0.0 || !charge.is_finite() {
-        return Err(AppError::BadRequest("repair charge is invalid".into()));
-    }
+    input: RepairInvoiceInput<'_>,
+) -> Result<Uuid, AppError> {
+    let charge = validate_repair_charge(input.charge)?;
     let vat_rate = state.vat_rate()?;
     let totals = breakdown(charge, 0.0, 0.0, DiscountUnit::Amount, 0.0, vat_rate, 0.0);
-    let (invoice_id, _date) = repository::insert_invoice_with_kind(
+    let created = repository::insert_invoice_header(
         tx,
-        "repair",
-        None,
-        branch_id,
+        &repository::InvoiceHeader {
+            kind: "repair",
+            target_date: None,
+            branch_id: input.branch_id,
+            discount: 0.0,
+            discount_unit: "amount",
+            total_price: totals.total,
+            customer_id: Some(input.customer_id),
+            gift_card_redeemed: 0.0,
+            urgent_charge: 0.0,
+            collection_method: input.collection_method,
+            actor: input.actor,
+            vat_rate,
+            taxable_amount: totals.taxable,
+            vat_amount: totals.vat,
+            issuing_branch_id: input.issuing_branch_id,
+            delivery_charge: 0.0,
+        },
+    )
+    .await?;
+    repository::insert_repair_item(tx, created.id, input.description, charge).await?;
+    crate::features::notifications::repository::request_notification(
+        tx, created.id, "invoice", None,
+    )
+    .await?;
+    Ok(created.id)
+}
+
+/// Changes what a repair costs. The invoice has already been issued, so this
+/// is only allowed while nothing has been paid or credited against it;
+/// afterwards the price is a fact between the customer and the books. The
+/// customer is sent the corrected invoice.
+pub async fn reprice_repair_invoice(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    charge: f64,
+    description: &str,
+) -> Result<(), AppError> {
+    let charge = validate_repair_charge(charge)?;
+    let locked = repository::lock_invoice(tx, invoice_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("invoice {invoice_id} not found")))?;
+    if locked.kind != "repair" {
+        return Err(AppError::BadRequest("this is not a repair invoice".into()));
+    }
+    let settled = crate::features::returns::repository::settlement(tx, invoice_id).await?;
+    if settled.amount_paid > 0.0 || settled.amount_credited > 0.0 {
+        return Err(AppError::BadRequest(
+            "this repair invoice already has a payment or credit, so its price can no longer change"
+                .into(),
+        ));
+    }
+    let totals = breakdown(
+        charge,
         0.0,
-        "amount",
+        0.0,
+        DiscountUnit::Amount,
+        0.0,
+        locked.vat_rate,
+        0.0,
+    );
+    repository::reprice_repair_invoice(
+        tx,
+        invoice_id,
+        description,
         totals.total,
-        Some(customer_id),
-        0.0,
-        0.0,
-        collection_method,
-        actor,
-        vat_rate,
         totals.taxable,
         totals.vat,
-        issuing_branch_id,
-        0.0,
     )
-    .await
-    .map_err(AppError::from)?;
-    repository::insert_repair_item(tx, invoice_id, description, charge).await?;
-    let inv = sqlx::query_scalar::<_, i64>("SELECT invoice_number FROM invoices WHERE id=$1")
-        .bind(invoice_id)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(AppError::from)?;
-    Ok((invoice_id, inv))
+    .await?;
+    crate::features::notifications::repository::request_notification(
+        tx, invoice_id, "invoice", None,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Cancels a repair's invoice by crediting it in full, which takes its balance
+/// to zero and keeps the issued document on record. Refused once money has been
+/// taken: that needs a refund, not a silent credit.
+pub async fn void_repair_invoice(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    repair_id: Uuid,
+    actor: &str,
+) -> Result<(), AppError> {
+    use sha2::{Digest, Sha256};
+
+    let locked = repository::lock_invoice(tx, invoice_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("invoice {invoice_id} not found")))?;
+    if locked.kind != "repair" {
+        return Err(AppError::BadRequest("this is not a repair invoice".into()));
+    }
+    let settled = crate::features::returns::repository::settlement(tx, invoice_id).await?;
+    if settled.amount_paid > 0.0 {
+        return Err(AppError::BadRequest(
+            "this repair invoice already has a payment; refund it before cancelling the repair"
+                .into(),
+        ));
+    }
+    if settled.amount_credited > 0.0 {
+        return Ok(());
+    }
+    let hash = Sha256::digest(format!("repair.cancel.v1:{repair_id}").as_bytes());
+    repository::insert_repair_cancellation(
+        tx,
+        invoice_id,
+        repair_id,
+        &hash[..],
+        settled.net_total,
+        actor,
+    )
+    .await?;
+    Ok(())
 }
 
 /// Reads one invoice as the values it was entered with, for the edit form.

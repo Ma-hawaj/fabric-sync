@@ -18,6 +18,7 @@ const order = {
   customerMobile: '39001234',
   material: 'Cotton',
   outcome: 'active',
+  status: 'collected',
   measurement: {
     id: 'measurement-1',
     readableId: 'C-100-001',
@@ -31,7 +32,7 @@ const order = {
 beforeEach(() => {
   vi.mocked(apiClient.get).mockReset()
   vi.mocked(apiClient.post).mockReset()
-  vi.mocked(apiClient.post).mockResolvedValue({ data: {} })
+  vi.mocked(apiClient.post).mockResolvedValue({ data: { repairs: [] } })
 })
 
 function renderDialog(selectedOrder: OrderDetail = order, seedDetail = true) {
@@ -130,6 +131,16 @@ describe('CreateRepairDialog', () => {
     })
     expect(client.getQueryState(['repairs', ''])?.isInvalidated).toBe(true)
     expect(client.getQueryState(['orders', order.id])?.isInvalidated).toBe(true)
+  })
+
+  it('blocks repair creation until the order is collected', async () => {
+    renderDialog({ ...order, status: 'ready' })
+    await selectOrder()
+    expect(screen.getByRole('alert').textContent).toContain(
+      'not been collected',
+    )
+    expect(screen.queryByLabelText('Reason')).toBeNull()
+    expect(apiClient.post).not.toHaveBeenCalled()
   })
 
   it.each(['cancelled', 'returned'] as const)(

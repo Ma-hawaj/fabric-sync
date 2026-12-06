@@ -49,10 +49,11 @@ export function ReceiveRepairDialog({
   const [amount, setAmount] = useState('')
   const [paymentType, setPaymentType] = useState<PaymentType | ''>('')
 
-  // Prefill with the quoted charge — staff collecting for the repair usually
-  // take exactly that, and a free rework just confirms with zero.
+  // Prefill with what is still owed on the repair invoice (VAT included) —
+  // staff collecting for the repair usually take exactly that, and a free
+  // rework just confirms with zero.
   React.useEffect(() => {
-    setAmount(repair && repair.charge > 0 ? String(repair.charge) : '')
+    setAmount(repair && repair.balanceDue > 0 ? String(repair.balanceDue) : '')
     setPaymentType('')
   }, [repair?.id])
 
@@ -112,8 +113,14 @@ export function ReceiveRepairDialog({
 
             <div className="space-y-1.5 text-sm">
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Quoted charge</span>
-                <span>{currencyFormatter.format(repair.charge)}</span>
+                <span className="text-muted-foreground">
+                  Invoice INV-{repair.repairInvoiceNumber} (VAT included)
+                </span>
+                <span>{currencyFormatter.format(repair.invoiceTotal)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Balance due</span>
+                <span>{currencyFormatter.format(repair.balanceDue)}</span>
               </div>
             </div>
 

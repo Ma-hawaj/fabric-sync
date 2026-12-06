@@ -35,6 +35,7 @@ import { useSetOrderStage } from '../hooks/use-set-order-stage'
 import { useUpdateOrder } from '../hooks/use-update-order'
 import { useUpdateRepair } from '../hooks/use-update-repair'
 import { printInvoiceDocument } from '@/features/invoices/lib/print-invoice'
+import { printRepairDocument } from '../lib/print-repair'
 import { ReceiveRepairDialog } from './receive-repair-dialog'
 import { NotificationDialog } from '@/features/notifications/notification-dialog'
 import { useAuth } from '@/lib/auth'
@@ -496,6 +497,12 @@ function RepairsSection({
           <Button
             size="sm"
             variant="outline"
+            disabled={order.status !== 'collected'}
+            title={
+              order.status === 'collected'
+                ? undefined
+                : 'A repair can be opened once the customer has collected the order.'
+            }
             onClick={() => onLogRepair(order)}
           >
             Log Repair
@@ -535,14 +542,17 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
     orderNumber: order.orderNumber,
     invoiceId: order.invoiceId,
     invoiceNumber: order.invoiceNumber,
-    repairInvoiceId: item.invoiceId ?? null,
-    repairInvoiceNumber: item.invoiceNumber ?? null,
+    repairInvoiceId: item.invoiceId,
+    repairInvoiceNumber: item.invoiceNumber,
     customerName: order.customerName,
     customerMobile: order.customerMobile,
     material: order.material,
     reason: item.reason,
     reportedOn: item.reportedOn,
     charge: item.charge,
+    invoiceTotal: item.invoiceTotal,
+    balanceDue: item.balanceDue,
+    paymentStatus: item.paymentStatus,
     status: item.status,
     completedAt: item.completedAt,
     receivedAt: item.receivedAt,
@@ -569,11 +579,19 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
     if (status === 'completed' && canNotify) setNotify(true)
   }
 
+  const handlePrintSlip = () => {
+    setIsPrinting(true)
+    const pending = printRepairDocument(order.id, repair.id).finally(() =>
+      setIsPrinting(false),
+    )
+    toast.promise(pending, {
+      loading: 'Preparing the repair slip...',
+      success: 'Slip ready — choose "Save as PDF" to download it.',
+      error: 'Could not prepare this slip. Please try again.',
+    })
+  }
+
   const handlePrint = () => {
-    if (!repair.invoiceId) {
-      toast.error('No repair invoice is linked to this repair yet.')
-      return
-    }
     setIsPrinting(true)
     const pending = printInvoiceDocument(repair.invoiceId).finally(() =>
       setIsPrinting(false),
@@ -592,8 +610,13 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
           <p className="font-medium">{repair.reason}</p>
           <p className="text-xs text-muted-foreground">
             Reported {repair.reportedOn}
+            {` — INV-${repair.invoiceNumber}`}
             {repair.charge > 0 &&
-              ` — ${currencyFormatter.format(repair.charge)}`}
+              ` · ${currencyFormatter.format(repair.charge)}${
+                repair.balanceDue > 0 && repair.balanceDue < repair.charge
+                  ? ` (${currencyFormatter.format(repair.balanceDue)} due)`
+                  : ''
+              }`}
           </p>
           {repair.status === 'received' && (
             <p className="text-xs text-muted-foreground">
@@ -681,10 +704,19 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
           size="sm"
           variant="ghost"
           className="h-8 w-auto px-2"
-          disabled={isPrinting || !repair.invoiceId}
+          disabled={isPrinting}
           onClick={handlePrint}
         >
           Print invoice
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-8 w-auto px-2"
+          disabled={isPrinting}
+          onClick={handlePrintSlip}
+        >
+          Print slip
         </Button>
       </div>
 

@@ -100,8 +100,7 @@ async fn attention_does_not_invent_work_for_imported_invoices_or_repairs(pool: P
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO order_repairs(order_id,reason,status,completed_at) VALUES($1,'Imported repair','completed',now())")
-        .bind(orders[0]).execute(&pool).await.unwrap();
+    test_support::repair(&pool, orders[0], "Imported repair", 0.0, "completed").await;
     sqlx::query("UPDATE customers SET name='Corrected historical name'")
         .execute(&pool)
         .await
@@ -848,8 +847,12 @@ async fn attention_filters_notification_types_while_summary_includes_all_types(p
 }
 
 async fn repair(pool: &PgPool, order: Uuid) -> Uuid {
-    let id = sqlx::query_scalar("INSERT INTO order_repairs(order_id,reason,status,completed_at) VALUES($1,'Shorten sleeve','completed',now()-interval '15 minutes') RETURNING id")
-        .bind(order).fetch_one(pool).await.unwrap();
+    let id = test_support::repair(pool, order, "Shorten sleeve", 0.0, "completed").await;
+    sqlx::query("UPDATE order_repairs SET completed_at=now()-interval '15 minutes' WHERE id=$1")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
     let invoice = crate::features::orders::readiness::invoice_for_order(pool, order)
         .await
         .unwrap();

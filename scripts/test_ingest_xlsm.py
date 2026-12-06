@@ -673,9 +673,18 @@ class DatabaseIntegrationTests(unittest.TestCase):
             self.assertEqual(cur.fetchone(), tuple(map(Decimal,
                              ("28.00", "0.10", "25.45", "2.55"))))
             cur.execute("SELECT sum(amount) FROM invoice_payments")
-            self.assertEqual(cur.fetchone()[0], Decimal("28.00"))
+            self.assertEqual(cur.fetchone()[0], Decimal("29.00"))
             cur.execute("SELECT count(*) FROM order_repairs")
             self.assertEqual(cur.fetchone()[0], 1)
+            # The repair is billed on its own invoice: the charge lives on it,
+            # VAT-inclusive, and the finished repair is recorded as paid.
+            cur.execute("SELECT i.kind, i.total_price, i.taxable_amount, i.vat_amount, "
+                        "ii.line_total, b.payment_status "
+                        "FROM order_repairs r JOIN invoices i ON i.id = r.invoice_id "
+                        "JOIN invoice_items ii ON ii.invoice_id = i.id "
+                        "JOIN invoice_balances b ON b.invoice_id = i.id")
+            self.assertEqual(cur.fetchone(), ("repair",) + tuple(map(Decimal,
+                             ("1.00", "0.91", "0.09", "1.00"))) + ("paid",))
             cur.execute("SELECT count(*), sum(price) FROM orders")
             self.assertEqual(cur.fetchone(), (9, Decimal("88.00")))
             cur.execute("SELECT DISTINCT material_id, material_source FROM orders")
@@ -692,8 +701,8 @@ class DatabaseIntegrationTests(unittest.TestCase):
                         "FROM measurements m JOIN customers c ON c.id=m.customer_id "
                         "ORDER BY m.measurement_number")
             self.assertEqual(cur.fetchall(), original_measurements)
-            for table, count in (("invoices", 3), ("orders", 9),
-                                 ("invoice_payments", 2), ("order_repairs", 1)):
+            for table, count in (("invoices", 4), ("orders", 9),
+                                 ("invoice_payments", 3), ("order_repairs", 1)):
                 cur.execute(sql.SQL("SELECT count(*) FROM {}").format(sql.Identifier(table)))
                 self.assertEqual(cur.fetchone()[0], count, table)
             cur.execute("INSERT INTO customers(name, mobile_no) "
@@ -747,8 +756,14 @@ class DatabaseIntegrationTests(unittest.TestCase):
             cur.execute("SELECT id,invoice_id,price,status FROM orders ORDER BY id")
             orders = cur.fetchall()
             cur.execute("UPDATE orders SET measurement_id=%s WHERE id=%s", (duplicate, orders[0][0]))
-            cur.execute("INSERT INTO order_repairs(order_id,reason,fixed_measurement_id) "
-                        "VALUES(%s,'Existing fix',%s) RETURNING id", (orders[0][0], duplicate))
+            cur.execute("INSERT INTO invoices(kind,total_price,vat_rate,taxable_amount,vat_amount,customer_id) "
+                        "VALUES('repair',0,0.10,0,0,%s) RETURNING id", (customer,))
+            repair_invoice = cur.fetchone()[0]
+            cur.execute("INSERT INTO invoice_items(invoice_id,kind,description,unit_price,line_total) "
+                        "VALUES(%s,'repair','Existing fix',0,0)", (repair_invoice,))
+            cur.execute("INSERT INTO order_repairs(order_id,invoice_id,reason,fixed_measurement_id) "
+                        "VALUES(%s,%s,'Existing fix',%s) RETURNING id",
+                        (orders[0][0], repair_invoice, duplicate))
             repair = cur.fetchone()[0]
         rerun = Report()
         perform_insert(self.conn, workbook, branch, rerun)

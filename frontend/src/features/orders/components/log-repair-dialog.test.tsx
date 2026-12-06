@@ -15,6 +15,26 @@ vi.mock('../hooks/use-create-repair', () => ({
   useCreateRepair: () => ({ mutateAsync, isPending: false }),
 }))
 vi.mock('sonner', () => ({ toast: { promise: vi.fn() } }))
+vi.mock('@/features/notifications/notification-dialog', () => ({
+  NotificationDialog: ({
+    invoiceId,
+    kind,
+    onClose,
+  }: {
+    invoiceId: string | null
+    kind: string
+    onClose: () => void
+  }) => (
+    <div role="dialog" aria-label="Invoice preview">
+      {invoiceId} {kind}
+      <button onClick={onClose}>Close preview</button>
+    </div>
+  ),
+}))
+vi.mock('@/lib/auth', () => ({
+  useAuth: () => ({ user: { roles: ['admin'] } }),
+}))
+vi.mock('@/lib/permissions', () => ({ canAccess: () => true }))
 
 const order = {
   id: 'order-1',
@@ -33,7 +53,7 @@ const order = {
 afterEach(cleanup)
 beforeEach(() => {
   mutateAsync.mockReset()
-  mutateAsync.mockResolvedValue({})
+  mutateAsync.mockResolvedValue({ repairs: [] })
 })
 
 function enterReason() {
@@ -43,6 +63,23 @@ function enterReason() {
 }
 
 describe('LogRepairDialog', () => {
+  it('previews the new repair invoice before it can be sent, then closes', async () => {
+    mutateAsync.mockResolvedValue({
+      repairs: [{ invoiceId: 'old-invoice' }, { invoiceId: 'new-invoice' }],
+    })
+    const onOpenChange = vi.fn()
+    render(<LogRepairDialog order={order} onOpenChange={onOpenChange} />)
+    enterReason()
+    fireEvent.click(screen.getByRole('button', { name: 'Log Repair' }))
+    const preview = await screen.findByRole('dialog', {
+      name: 'Invoice preview',
+    })
+    expect(preview.textContent).toContain('new-invoice invoice_created')
+    expect(onOpenChange).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Close preview' }))
+    expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
   it('prompts for measurements and allows a repair without measurement changes', async () => {
     const onOpenChange = vi.fn()
     render(<LogRepairDialog order={order} onOpenChange={onOpenChange} />)

@@ -19,7 +19,9 @@ SQLx applies the files in version order:
    the stock location, and a description/unit snapshot; they share the existing
    return-credit and refund tables. Gift-card issuer attribution, replacement
    links, original-card traversal, and the invoice voucher-accounting view are
-   part of this original baseline. A card may have at most one direct replacement;
+   part of this original baseline. A repair is billed on its own invoice
+   (`invoices.kind = 'repair'`, one `repair` line); `order_repairs.invoice_id` is
+   required and holds no money of its own. A card may have at most one direct replacement;
    sale history stays attached to the original card. Legacy orders may have an
     unknown fabric source with a null material reference; shop/customer material
     constraints remain enforced. The staff-editable design catalog carries a

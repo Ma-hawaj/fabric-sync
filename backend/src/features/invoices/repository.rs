@@ -314,7 +314,6 @@ pub async fn fetch_invoice_detail(
             "repair" => InvoiceLineKind::Repair,
             _ => InvoiceLineKind::Product,
         };
-        let _is_gift_card = row.kind == "gift_card";
         InvoiceDetailLine {
             kind,
             order_id: None,
@@ -603,49 +602,66 @@ pub async fn insert_invoice(
     taxable_amount: f64,
     vat_amount: f64,
 ) -> Result<(Uuid, chrono::DateTime<chrono::Utc>), sqlx::Error> {
-    insert_invoice_with_kind(
+    // invoice_date is server-set (DEFAULT now()) and never taken from
+    // input — staff promise a target_date instead. Returned so gift card
+    // expiry is checked against the actual creation date.
+    let created = insert_invoice_header(
         tx,
-        "sale",
-        input.target_date,
-        input.branch_id,
-        input.discount,
-        input.discount_unit.as_str(),
-        total_price,
-        input.customer_id,
-        gift_card_redeemed,
-        urgent_charge,
-        input.collection_method.as_str(),
-        actor,
-        vat_rate,
-        taxable_amount,
-        vat_amount,
-        input.issuing_branch_id,
-        input.delivery_charge,
+        &InvoiceHeader {
+            kind: "sale",
+            target_date: input.target_date,
+            branch_id: input.branch_id,
+            discount: input.discount,
+            discount_unit: input.discount_unit.as_str(),
+            total_price,
+            customer_id: input.customer_id,
+            gift_card_redeemed,
+            urgent_charge,
+            collection_method: input.collection_method.as_str(),
+            actor,
+            vat_rate,
+            taxable_amount,
+            vat_amount,
+            issuing_branch_id: input.issuing_branch_id,
+            delivery_charge: input.delivery_charge,
+        },
     )
-    .await
+    .await?;
+    Ok((created.id, created.invoice_date))
 }
 
-#[allow(clippy::too_many_arguments)]
-pub async fn insert_invoice_with_kind(
+/// Everything a new `invoices` row is written with, so the sale and repair
+/// paths share one INSERT without a positional argument list.
+pub struct InvoiceHeader<'a> {
+    pub kind: &'a str,
+    pub target_date: Option<chrono::NaiveDate>,
+    pub branch_id: Option<Uuid>,
+    pub discount: f64,
+    pub discount_unit: &'a str,
+    pub total_price: f64,
+    pub customer_id: Option<Uuid>,
+    pub gift_card_redeemed: f64,
+    pub urgent_charge: f64,
+    pub collection_method: &'a str,
+    pub actor: &'a str,
+    pub vat_rate: f64,
+    pub taxable_amount: f64,
+    pub vat_amount: f64,
+    pub issuing_branch_id: Option<Uuid>,
+    pub delivery_charge: f64,
+}
+
+pub struct CreatedInvoice {
+    pub id: Uuid,
+    pub invoice_date: chrono::DateTime<chrono::Utc>,
+}
+
+pub async fn insert_invoice_header(
     tx: &mut sqlx::PgTransaction<'_>,
-    kind: &str,
-    target_date: Option<chrono::NaiveDate>,
-    branch_id: Option<Uuid>,
-    discount: f64,
-    discount_unit: &str,
-    total_price: f64,
-    customer_id: Option<Uuid>,
-    gift_card_redeemed: f64,
-    urgent_charge: f64,
-    collection_method: &str,
-    actor: &str,
-    vat_rate: f64,
-    taxable_amount: f64,
-    vat_amount: f64,
-    issuing_branch_id: Option<Uuid>,
-    delivery_charge: f64,
-) -> Result<(Uuid, chrono::DateTime<chrono::Utc>), sqlx::Error> {
-    sqlx::query!(
+    header: &InvoiceHeader<'_>,
+) -> Result<CreatedInvoice, sqlx::Error> {
+    sqlx::query_as!(
+        CreatedInvoice,
         r#"
         INSERT INTO invoices (
             kind,
@@ -662,26 +678,25 @@ pub async fn insert_invoice_with_kind(
         )
         RETURNING id, invoice_date
         "#,
-        kind,
-        target_date,
-        branch_id,
-        discount,
-        discount_unit,
-        total_price,
-        customer_id,
-        gift_card_redeemed,
-        urgent_charge,
-        collection_method,
-        actor,
-        vat_rate,
-        taxable_amount,
-        vat_amount,
-        issuing_branch_id,
-        delivery_charge,
+        header.kind,
+        header.target_date,
+        header.branch_id,
+        header.discount,
+        header.discount_unit,
+        header.total_price,
+        header.customer_id,
+        header.gift_card_redeemed,
+        header.urgent_charge,
+        header.collection_method,
+        header.actor,
+        header.vat_rate,
+        header.taxable_amount,
+        header.vat_amount,
+        header.issuing_branch_id,
+        header.delivery_charge,
     )
     .fetch_one(&mut **tx)
     .await
-    .map(|row| (row.id, row.invoice_date))
 }
 
 /// Locks the invoice before reading its ledger in a separate statement.
@@ -1041,6 +1056,72 @@ pub async fn insert_repair_item(
         invoice_id,
         description,
         amount,
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(())
+}
+
+/// Rewrites a repair invoice's single line and its money columns together, so
+/// the line, the total and the VAT snapshot can never disagree.
+pub async fn reprice_repair_invoice(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    description: &str,
+    total: f64,
+    taxable: f64,
+    vat: f64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        UPDATE invoice_items
+        SET description = $2, unit_price = $3::float8, line_total = $3::float8
+        WHERE invoice_id = $1 AND kind = 'repair'
+        "#,
+        invoice_id,
+        description,
+        total,
+    )
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query!(
+        r#"
+        UPDATE invoices
+        SET total_price = $2::float8, taxable_amount = $3::float8, vat_amount = $4::float8
+        WHERE id = $1
+        "#,
+        invoice_id,
+        total,
+        taxable,
+        vat,
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(())
+}
+
+/// Credits a whole repair invoice. `request_id` is the repair's id, so
+/// cancelling twice is a unique violation instead of a second credit.
+pub async fn insert_repair_cancellation(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    repair_id: Uuid,
+    hash: &[u8],
+    amount: f64,
+    actor: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        INSERT INTO invoice_returns (invoice_id, request_id, request_hash, reason, amount, created_by, kind)
+        VALUES ($1, $2, $3, 'Repair cancelled', $4::float8, $5, 'cancellation')
+        "#,
+        invoice_id,
+        repair_id,
+        hash,
+        amount,
+        actor,
     )
     .execute(&mut **tx)
     .await?;

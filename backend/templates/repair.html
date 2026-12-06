@@ -1,0 +1,323 @@
+{#
+  The repair slip: the workshop's work ticket. It carries no money — the
+  customer's document is the repair invoice (printed from the invoice endpoint).
+  Edit this file to change how it looks.
+
+  Set INVOICE_TEMPLATE_DIR to the templates directory and the changes show up
+  on the next request, with no rebuild. Unset, the copy compiled into the
+  binary is used instead (see src/features/orders/repair_document.rs).
+
+  Everything must stay self-contained — inline styles, a `data:` logo URI.
+  The page is printed from an iframe with no origin of its own to resolve
+  relative URLs against, and will later be rendered by a headless browser that
+  may have no network access.
+
+  Available:
+    repair   — one OrderRepair (see orders/types.rs): reason, reportedOn,
+               invoiceNumber, status, completedAt, receivedAt,
+               fixedMeasurementId, notes
+    order    — GET /orders/:id (OrderDetail, flattened): orderNumber,
+               customerName, customerMobile, material, invoiceNumber, …
+    reported_on — the repair's reported date, pre-formatted (YYYY-MM-DD)
+    completed_at / received_at — timestamps, pre-formatted, or empty
+    company  — COMPANY_* env vars (see config.rs InvoiceBranding)
+    measurement_changes — before→after diff for the fix: field, label,
+               before, after (only changed fields; empty when no fix)
+    has_fix  — true once a measurement fix has been recorded
+#}
+<!doctype html>
+<html lang="en" dir="ltr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Repair receipt ORD-{{ order.orderNumber }}</title>
+    <style>
+      @page {
+        size: A4;
+        margin: 10mm;
+      }
+
+      :root {
+        --ink: #151110;
+        --muted: #626660;
+        --rule: #e2dbd5;
+        --accent: #233029;
+        --tint: #f8eadc;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 10mm;
+        font-family: 'Noto Sans Arabic', 'IBM Plex Sans Arabic', 'Segoe UI',
+          Tahoma, Arial, sans-serif;
+        font-size: 11px;
+        line-height: 1.4;
+        color: var(--ink);
+        background: #fff;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+
+      @media print {
+        body {
+          padding: 0;
+        }
+      }
+
+      header {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+        align-items: center;
+        gap: 10px;
+        padding-bottom: 8px;
+        border-bottom: 1.5px solid var(--ink);
+      }
+
+      .logo {
+        grid-column: 2;
+        grid-row: 1;
+        justify-self: center;
+        width: 116px;
+        height: 52px;
+        object-fit: contain;
+      }
+
+      .company-identity {
+        grid-column: 1;
+        grid-row: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+      }
+
+      .company-name {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 700;
+      }
+
+      .company-meta {
+        margin: 2px 0 0;
+        color: var(--muted);
+        font-size: 10px;
+      }
+
+      .doc-title {
+        grid-column: 3;
+        grid-row: 1;
+        text-align: end;
+      }
+
+      .doc-title h1 {
+        margin: 0;
+        font-size: 16px;
+        color: var(--accent);
+      }
+
+      .doc-title p {
+        margin: 2px 0 0;
+        color: var(--muted);
+      }
+
+      section {
+        margin-top: 8px;
+      }
+
+      h2 {
+        margin: 0 0 6px;
+        font-size: 11px;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--muted);
+      }
+
+      dl {
+        margin: 0;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 4px 16px;
+      }
+
+      dt {
+        color: var(--muted);
+      }
+
+      dd {
+        margin: 0;
+        font-weight: 600;
+        text-align: end;
+        overflow-wrap: anywhere;
+      }
+
+      .details {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .reason {
+        margin: 8px 0 0;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+
+      .measurement-tables {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 10px;
+        align-items: start;
+      }
+
+      table {
+        width: 100%;
+        border-collapse: collapse;
+      }
+
+      th,
+      td {
+        padding: 3px 6px;
+        border: 1px solid var(--rule);
+        text-align: start;
+      }
+
+      th {
+        background: var(--tint);
+        font-size: 10px;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+
+      .num {
+        text-align: end;
+        font-variant-numeric: tabular-nums;
+        direction: ltr;
+      }
+
+      .notes {
+        padding: 8px;
+        border: 1px solid var(--rule);
+        border-radius: 6px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        margin-top: 8px;
+      }
+
+      footer {
+        margin-top: 20px;
+        display: flex;
+        justify-content: space-between;
+        gap: 24px;
+      }
+
+      .sign {
+        flex: 1;
+        padding-top: 24px;
+        border-top: 1px solid var(--ink);
+        text-align: center;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body data-print-height="277" style="--page-width: 190mm">
+    <main class="print-page">
+    <header>
+      <div class="company-identity">
+        <p class="company-name">{{ company.nameEn }} · {{ company.nameAr }}</p>
+        <p class="company-meta">
+          {{ company.addressEn }}{% if company.phone %} · {{ company.phone }}{% endif %}
+        </p>
+      </div>
+      {% if company.logoDataUrl %}
+        <img class="logo" src="{{ company.logoDataUrl }}" alt="" />
+      {% endif %}
+      <div class="doc-title">
+        <h1>Repair receipt · إيصال إصلاح</h1>
+        <p>ORD-{{ order.orderNumber }} · INV-{{ order.invoiceNumber }}</p>
+      </div>
+    </header>
+
+    <div class="details">
+    <section>
+      <h2>Customer · العميل</h2>
+      <dl>
+        <dt>Name</dt>
+        <dd>{{ order.customerName }}</dd>
+        <dt>Mobile</dt>
+        <dd>{{ order.customerMobile }}</dd>
+        <dt>Material</dt>
+        <dd>{{ order.material }}</dd>
+        <dt>Status</dt>
+        <dd>{{ 'Ready' if repair.status == 'completed' else 'Collected' if repair.status == 'received' else 'In progress' if repair.status == 'in_progress' else 'Open' if repair.status == 'open' else 'Cancelled' }}</dd>
+      </dl>
+    </section>
+
+    <section>
+      <h2>Repair · الإصلاح</h2>
+      <dl>
+        <dt>Reported</dt>
+        <dd>{{ reported_on }}</dd>
+        <dt>Ready</dt>
+        <dd>{{ completed_at or '—' }}</dd>
+        <dt>Collected</dt>
+        <dd>{{ received_at or '—' }}</dd>
+        <dt>Repair invoice</dt>
+        <dd class="num">#{{ repair.invoiceNumber }}</dd>
+      </dl>
+    </section>
+    </div>
+    <p class="reason"><strong>Reason · السبب:</strong> {{ repair.reason }}</p>
+    {% if repair.notes %}
+      <div class="notes">{{ repair.notes }}</div>
+    {% endif %}
+
+    <section>
+      <h2>Measurement fixes · تعديلات القياس</h2>
+      {% if measurement_changes | length == 0 %}
+        <p style="color: var(--muted); margin: 0;">
+          {% if has_fix %}
+            The recorded fix matches the original snapshot — no values changed.
+          {% else %}
+            No measurement changes recorded for this repair.
+          {% endif %}
+        </p>
+      {% else %}
+        {# Balanced columns retain every changed field in reading order. #}
+        {% set split = (measurement_changes | length + 1) // 2 %}
+        <div class="measurement-tables">
+        {% for changes in [measurement_changes[:split], measurement_changes[split:]] %}
+        {% if changes %}
+        <table>
+          <thead>
+            <tr>
+              <th>Measurement</th>
+              <th class="num">Before</th>
+              <th class="num">After</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for change in changes %}
+              <tr>
+                <td>{{ change.label }}</td>
+                <td class="num">{{ change.before }}</td>
+                <td class="num">{{ change.after }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+        {% endif %}
+        {% endfor %}
+        </div>
+      {% endif %}
+    </section>
+
+    <footer>
+      <div class="sign">Staff signature · توقيع الموظف</div>
+      <div class="sign">Customer signature · توقيع العميل</div>
+    </footer>
+    </main>
+    {% include "print-fit.html" %}
+  </body>
+</html>
