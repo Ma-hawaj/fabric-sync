@@ -2556,6 +2556,61 @@ mod repair_invoice_tests {
         assert!(matches!(below, Err(AppError::BadRequest(_))));
     }
 
+    #[sqlx::test]
+    async fn a_fully_paid_repair_invoice_cannot_be_repriced(db: PgPool) {
+        let (state, order_id, repair_id, repair) = open_repair(&db, 11.0).await;
+        update_repair(
+            &state,
+            order_id,
+            repair_id,
+            from_value(json!({ "status": "completed" })).unwrap(),
+            "test",
+        )
+        .await
+        .unwrap();
+        receive_repair(
+            &state,
+            order_id,
+            repair_id,
+            11.0,
+            Some(PaymentType::Cash),
+            "test",
+        )
+        .await
+        .unwrap();
+        let raised = update_repair(
+            &state,
+            order_id,
+            repair_id,
+            from_value(json!({ "charge": 22.0 })).unwrap(),
+            "test",
+        )
+        .await;
+        assert!(matches!(raised, Err(AppError::BadRequest(_))));
+        assert_eq!(status(&db, repair.invoice_id).await.0, 11.0);
+    }
+
+    #[sqlx::test]
+    async fn a_cancelled_repair_shows_in_the_returns_history(db: PgPool) {
+        let (state, order_id, repair_id, repair) = open_repair(&db, 11.0).await;
+        update_repair(
+            &state,
+            order_id,
+            repair_id,
+            from_value(json!({ "status": "cancelled" })).unwrap(),
+            "test",
+        )
+        .await
+        .unwrap();
+        let mut tx = db.begin().await.unwrap();
+        let history = crate::features::returns::repository::history(&mut tx, repair.invoice_id)
+            .await
+            .unwrap();
+        assert_eq!(history.len(), 1);
+        assert_eq!(history[0].lines.0.len(), 1);
+        assert_eq!(history[0].lines.0[0].amount, 11.0);
+    }
+
     async fn two_garments(db: &PgPool) -> (AppState, [Uuid; 2]) {
         let (_, orders, _, _) = test_support::invoice(db, 2, false).await;
         let state = test_support::state(db.clone(), None, None).await;

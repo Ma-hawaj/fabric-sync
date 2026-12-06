@@ -205,10 +205,6 @@ const SPEC: ListSpec = ListSpec {
             ColumnDef::new("balance_due", ColumnKind::Number),
         ),
         (
-            "paymentStatus",
-            ColumnDef::new("payment_status", ColumnKind::Text),
-        ),
-        (
             "paymentMethod",
             ColumnDef::new("payment_method", ColumnKind::Text),
         ),
@@ -512,6 +508,16 @@ const REPAIR_SPEC: ListSpec = ListSpec {
         (
             "balanceDue",
             ColumnDef::new("balance_due", ColumnKind::Number),
+        ),
+        // The Payment column's filter id is `payment`; `paymentStatus` is the
+        // field the row carries.
+        (
+            "payment",
+            ColumnDef::new("payment_status", ColumnKind::Text),
+        ),
+        (
+            "paymentStatus",
+            ColumnDef::new("payment_status", ColumnKind::Text),
         ),
     ],
     default_order: "reported_on DESC, id DESC",

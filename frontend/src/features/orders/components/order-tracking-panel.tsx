@@ -613,8 +613,9 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
             {` — INV-${repair.invoiceNumber}`}
             {repair.charge > 0 &&
               ` · ${currencyFormatter.format(repair.charge)}${
-                repair.balanceDue > 0 && repair.balanceDue < repair.charge
-                  ? ` (${currencyFormatter.format(repair.balanceDue)} due)`
+                // The balance belongs to the shared invoice, not this garment.
+                repair.balanceDue > 0 && repair.balanceDue < repair.invoiceTotal
+                  ? ` (${currencyFormatter.format(repair.balanceDue)} due on invoice)`
                   : ''
               }`}
           </p>
@@ -700,15 +701,17 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
             </Button>
           </PermissionGuard>
         )}
-        <Button
-          size="sm"
-          variant="ghost"
-          className="h-8 w-auto px-2"
-          disabled={isPrinting}
-          onClick={handlePrint}
-        >
-          Print invoice
-        </Button>
+        <PermissionGuard method="GET" path="/invoices/:id/document">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-8 w-auto px-2"
+            disabled={isPrinting}
+            onClick={handlePrint}
+          >
+            Print invoice
+          </Button>
+        </PermissionGuard>
         <Button
           size="sm"
           variant="ghost"

@@ -50,6 +50,16 @@ pub async fn order_document(
     ))
 }
 
+/// The signed-in staff member's id. Money and invoices are never written under
+/// a made-up or blank name.
+fn staff_actor(user: &AuthenticatedUser) -> Result<&str, AppError> {
+    user.subject()
+        .filter(|subject| !subject.trim().is_empty())
+        .ok_or_else(|| {
+            AppError::Unauthorized("a user identity is required to record this change".into())
+        })
+}
+
 pub async fn collect_order(
     State(state): State<AppState>,
     Extension(user): Extension<AuthenticatedUser>,
@@ -104,7 +114,7 @@ pub async fn create_repair(
     Path(order_id): Path<Uuid>,
     Json(input): Json<CreateRepairInput>,
 ) -> Result<Json<OrderListItem>, AppError> {
-    let actor = user.subject().unwrap_or("staff");
+    let actor = staff_actor(&user)?;
     Ok(Json(
         service::create_repair(&state, order_id, input, actor).await?,
     ))
@@ -116,7 +126,7 @@ pub async fn create_repairs(
     Extension(user): Extension<AuthenticatedUser>,
     Json(input): Json<CreateRepairsInput>,
 ) -> Result<Json<CreatedRepairs>, AppError> {
-    let actor = user.subject().unwrap_or("staff");
+    let actor = staff_actor(&user)?;
     Ok(Json(service::create_repairs(&state, input, actor).await?))
 }
 
@@ -127,7 +137,7 @@ pub async fn update_repair(
     Json(input): Json<UpdateRepairInput>,
 ) -> Result<Json<OrderListItem>, AppError> {
     crate::authorization::authorize_repair_update(user.roles(), &input)?;
-    let actor = user.subject().unwrap_or("staff");
+    let actor = staff_actor(&user)?;
     Ok(Json(
         service::update_repair(&state, order_id, repair_id, input, actor).await?,
     ))
@@ -182,7 +192,7 @@ pub async fn receive_repair(
     Path((order_id, repair_id)): Path<(Uuid, Uuid)>,
     Json(input): Json<ReceiveRepairInput>,
 ) -> Result<Json<OrderListItem>, AppError> {
-    let actor = user.subject().unwrap_or("staff");
+    let actor = staff_actor(&user)?;
     Ok(Json(
         service::receive_repair(
             &state,

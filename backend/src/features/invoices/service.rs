@@ -2589,6 +2589,13 @@ pub async fn reprice_repair_line(
                 .into(),
         ));
     }
+    // A settled invoice is final: raising the price would reopen a balance on a
+    // document the customer already paid in full.
+    if settled.amount_paid > 0.0 && round2(settled.amount_paid) >= round2(settled.net_total) {
+        return Err(AppError::BadRequest(
+            "this repair invoice is already paid, so its price can no longer change".into(),
+        ));
+    }
     repository::reprice_repair_line(tx, item_id, description, charge).await?;
     let total = round2(repository::repair_lines_total(tx, invoice_id).await?);
     if settled.amount_paid > total {
@@ -2636,13 +2643,20 @@ pub async fn void_repair_line(
     let settled = crate::features::returns::repository::settlement(tx, invoice_id).await?;
     if round2(settled.net_amount_paid) > round2(settled.net_total - line) {
         return Err(AppError::BadRequest(
-            "this repair invoice has a payment that covers it; refund it before cancelling the repair"
-                .into(),
+            "a repair that has been paid for cannot be cancelled".into(),
         ));
     }
     let hash = Sha256::digest(format!("repair.cancel.v1:{repair_id}").as_bytes());
-    repository::insert_repair_cancellation(tx, invoice_id, repair_id, &hash[..], line, actor)
-        .await?;
+    repository::insert_repair_cancellation(
+        tx,
+        invoice_id,
+        repair_id,
+        item_id,
+        &hash[..],
+        line,
+        actor,
+    )
+    .await?;
     Ok(())
 }
 

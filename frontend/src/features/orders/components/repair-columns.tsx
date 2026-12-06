@@ -311,6 +311,7 @@ export function getRepairColumns({
               },
               {
                 label: 'Start work',
+                role: 'production',
                 permission: {
                   method: 'PATCH',
                   path: '/orders/:id/repairs/:repairId',
@@ -322,6 +323,7 @@ export function getRepairColumns({
               },
               {
                 label: 'Mark ready',
+                role: 'production',
                 permission: {
                   method: 'PATCH',
                   path: '/orders/:id/repairs/:repairId',
@@ -343,6 +345,7 @@ export function getRepairColumns({
               },
               {
                 label: 'Cancel repair',
+                role: 'sales',
                 permission: {
                   method: 'PATCH',
                   path: '/orders/:id/repairs/:repairId',
@@ -353,6 +356,7 @@ export function getRepairColumns({
               },
               {
                 label: 'Print invoice',
+                permission: { method: 'GET', path: '/invoices/:id/document' },
                 icon: FileDownIcon,
                 onClick: () => onPrintInvoice(repair),
               },

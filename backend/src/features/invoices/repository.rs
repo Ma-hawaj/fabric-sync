@@ -1146,20 +1146,36 @@ pub async fn insert_repair_cancellation(
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_id: Uuid,
     repair_id: Uuid,
+    item_id: Uuid,
     hash: &[u8],
     amount: f64,
     actor: &str,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query!(
+    let return_id = sqlx::query!(
         r#"
         INSERT INTO invoice_returns (invoice_id, request_id, request_hash, reason, amount, created_by, kind)
         VALUES ($1, $2, $3, 'Repair cancelled', $4::float8, $5, 'cancellation')
+        RETURNING id
         "#,
         invoice_id,
         repair_id,
         hash,
         amount,
         actor,
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    // The history reads a return's lines, so the credit names what it voided.
+    sqlx::query!(
+        r#"
+        INSERT INTO invoice_return_lines
+            (return_id, item_id, description, quantity, amount, restocked)
+        SELECT $1, i.id, i.description, 1, $3::float8, false
+        FROM invoice_items i WHERE i.id = $2
+        "#,
+        return_id.id,
+        item_id,
+        amount,
     )
     .execute(&mut **tx)
     .await?;

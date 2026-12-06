@@ -117,12 +117,15 @@ export function LogRepairDialog({
   }
 
   const paidNow = parsePaidAmount(paid)
-  const chargeNow = garmentIds.reduce((sum, id) => sum + chargeOf(id), 0)
+  // Whole fils, so 0.10 + 0.70 is exactly 0.80 and not 0.7999….
+  const toCents = (amount: number) => Math.round(amount * 100)
+  const chargeNow =
+    garmentIds.reduce((sum, id) => sum + toCents(chargeOf(id)), 0) / 100
   const reasonsFilled = garmentIds.every((id) => draftOf(id).reason.trim())
   const paymentValid =
     paidNow.valid &&
     (!paidNow.needsMethod || paymentType !== '') &&
-    paidNow.parsed <= chargeNow
+    toCents(paidNow.parsed) <= toCents(chargeNow)
 
   const handleConfirm = async () => {
     if (!order || !reasonsFilled || createRepair.isPending || !paymentValid)
@@ -257,6 +260,15 @@ export function LogRepairDialog({
                           { id: 'orderNumber', type: 'number', prefix: 'ORD-' },
                         ]}
                         filters={[
+                          // (name, mobile) is what makes a customer unique, so
+                          // both together pick out this customer and nobody
+                          // who merely shares the number.
+                          {
+                            id: 'customerName',
+                            value: order.customerName,
+                            variant: 'text',
+                            operator: 'eq',
+                          },
                           {
                             id: 'customerMobile',
                             value: order.customerMobile,
@@ -280,6 +292,8 @@ export function LogRepairDialog({
                           if (
                             row &&
                             row.id !== order.id &&
+                            row.customerName === order.customerName &&
+                            row.customerMobile === order.customerMobile &&
                             row.outcome === 'active' &&
                             !others.some((o) => o.id === row.id)
                           )
@@ -336,7 +350,7 @@ export function LogRepairDialog({
                     paymentType={paymentType}
                     onPaymentTypeChange={setPaymentType}
                   />
-                  {paidNow.parsed > chargeNow && (
+                  {toCents(paidNow.parsed) > toCents(chargeNow) && (
                     <p role="alert" className="text-xs text-destructive">
                       The customer cannot pay more than the total charge.
                     </p>

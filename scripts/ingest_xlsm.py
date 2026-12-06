@@ -912,8 +912,12 @@ def measurement_values_signature(customer_id: str, values: dict) -> tuple:
 def load_db_state(conn) -> dict:
     """Index existing customers, imports and exact measurements for an idempotent run."""
     with conn.cursor() as cur:
-        cur.execute("SELECT invoice_number FROM invoices")
-        invoice_numbers = {row[0] for row in cur.fetchall()}
+        cur.execute("SELECT invoice_number, kind FROM invoices")
+        invoice_rows = cur.fetchall()
+        invoice_numbers = {n for n, kind in invoice_rows if kind != "repair"}
+        # Numbers the app generated for repair invoices; a legacy receipt that
+        # lands on one must be reported, not mistaken for "already imported".
+        repair_invoice_numbers = {n for n, kind in invoice_rows if kind == "repair"}
         cur.execute("SELECT name, mobile_no, id FROM customers")
         customer_rows = [(str(n), str(m), str(i)) for n, m, i in cur.fetchall()]
         cur.execute("SELECT order_id, reported_on, reason FROM order_repairs")
@@ -970,6 +974,7 @@ def load_db_state(conn) -> dict:
             orders_by_invoice[int(inv_no)].append(str(order_id))
     return {
         "invoice_numbers": invoice_numbers,
+        "repair_invoice_numbers": repair_invoice_numbers,
         "customer_rows": customer_rows,
         "repairs": repairs,
         "stages": stages,
@@ -1405,6 +1410,11 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
         for inv in workbook["invoices"]:
             if inv["invoice_number"] in state["invoice_numbers"]:
                 report.count("invoices already present (skipped)")
+                continue
+            if inv["invoice_number"] in state.get("repair_invoice_numbers", ()):
+                report.anomaly(
+                    "invoices skipped (number already used by a repair invoice)",
+                    inv["invoice_number"])
                 continue
             inv_key = invoice_customer_key(workbook, inv, source_by_no)
             if inv_key is None or inv_key not in customer_ids:

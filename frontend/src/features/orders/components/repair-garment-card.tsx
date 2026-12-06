@@ -22,6 +22,8 @@ export const EMPTY_GARMENT: GarmentDraft = {
 interface GarmentCardProps {
   /** Loaded order; `undefined` while its detail is still being fetched. */
   order: OrderDetail | undefined
+  /** Set when the order's details could not be loaded. */
+  loadError?: { retry: () => void }
   title: string
   draft: GarmentDraft
   onChange: (patch: Partial<GarmentDraft>) => void
@@ -32,6 +34,7 @@ interface GarmentCardProps {
 /** One garment's repair details — identical for every garment in the visit. */
 export function RepairGarmentCard({
   order,
+  loadError,
   title,
   draft,
   onChange,
@@ -56,7 +59,14 @@ export function RepairGarmentCard({
           </Button>
         )}
       </div>
-      {!order ? (
+      {!order && loadError ? (
+        <div role="alert" className="space-y-2 text-sm text-destructive">
+          <p>Could not load this order. Remove it or try again.</p>
+          <Button type="button" variant="outline" onClick={loadError.retry}>
+            Retry
+          </Button>
+        </div>
+      ) : !order ? (
         <p role="status" className="text-sm text-muted-foreground">
           Loading order details...
         </p>
@@ -106,6 +116,12 @@ export function RepairGarmentCard({
 export function ExtraGarmentCard(
   props: Omit<GarmentCardProps, 'order'> & { orderId: string },
 ) {
-  const { data } = useOrder(props.orderId)
-  return <RepairGarmentCard {...props} order={data} />
+  const { data, isError, refetch } = useOrder(props.orderId)
+  return (
+    <RepairGarmentCard
+      {...props}
+      order={data}
+      loadError={isError ? { retry: () => void refetch() } : undefined}
+    />
+  )
 }
