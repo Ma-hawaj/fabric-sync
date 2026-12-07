@@ -14,6 +14,8 @@ pub(super) struct Failure {
     pub(super) message: String,
     pub(super) retry: bool,
     pub(super) uncertain: bool,
+    /// Meta answered 429: the request was refused before anything was sent.
+    pub(super) rate_limited: bool,
     retry_after: i64,
 }
 
@@ -266,6 +268,7 @@ fn failure(message: &str, retry: bool, uncertain: bool) -> Failure {
         message: message.chars().take(700).collect(),
         retry,
         uncertain,
+        rate_limited: false,
         retry_after: 0,
     }
 }
@@ -319,6 +322,7 @@ pub(super) async fn graph_response(
         message_request && !known_error,
     );
     error.retry_after = retry_after;
+    error.rate_limited = known_error && status.as_u16() == 429;
     Err(error)
 }
 
@@ -351,8 +355,12 @@ pub(super) fn next_status(current: &str, incoming: &str) -> Option<&'static str>
 }
 
 pub async fn receive_webhook(state: &AppState, body: &[u8]) -> Result<(), AppError> {
-    let payload: Value = serde_json::from_slice(body)
+    let mut payload: Value = serde_json::from_slice(body)
         .map_err(|_| AppError::BadRequest("Invalid webhook JSON.".into()))?;
+    // Postgres can store neither a NUL in TEXT nor a \u0000 escape anywhere in
+    // JSONB. Strip them after the signature check (which covers the raw body)
+    // so one stray NUL cannot fail this webhook on every retry.
+    strip_nul(&mut payload);
     // Decide eligibility at receipt, under the settings lock, *before* the
     // event is stored: once stored, the worker's `record` fallback may see it,
     // and it must find this message's row already there rather than claim it
@@ -363,6 +371,23 @@ pub async fn receive_webhook(state: &AppState, body: &[u8]) -> Result<(), AppErr
     super::auto_reply::enqueue(state, &payload).await?;
     repository::store_webhook(state.db(), &service::hash(body), payload.clone()).await?;
     process_webhooks(state).await
+}
+
+fn strip_nul(value: &mut Value) {
+    match value {
+        Value::String(text) if text.contains('\0') => text.retain(|c| c != '\0'),
+        Value::Array(items) => items.iter_mut().for_each(strip_nul),
+        Value::Object(map) => {
+            let keys: Vec<String> = map.keys().filter(|k| k.contains('\0')).cloned().collect();
+            for key in keys {
+                if let Some(item) = map.remove(&key) {
+                    map.insert(key.replace('\0', ""), item);
+                }
+            }
+            map.values_mut().for_each(strip_nul);
+        }
+        _ => {}
+    }
 }
 
 async fn process_webhooks(state: &AppState) -> Result<(), AppError> {

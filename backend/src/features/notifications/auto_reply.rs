@@ -148,10 +148,9 @@ fn incoming(phone: &str, value: &Value, message: &Value, now: DateTime<Utc>) -> 
         return None;
     }
     let id = message["id"].as_str()?.trim();
-    // Reject IDs the database could never store (NUL and other control
-    // characters): a message that fails to insert fails the whole webhook so
-    // Meta retries it, and one that can never insert would block it for good.
-    if id.is_empty() || id.len() > 512 || id.chars().any(char::is_control) {
+    // NULs (which Postgres cannot store) are stripped from the whole payload
+    // in `worker::receive_webhook` before it gets here.
+    if id.is_empty() || id.len() > 512 {
         return None;
     }
     let timestamp = message["timestamp"].as_str()?.parse::<i64>().ok()?;
@@ -296,12 +295,12 @@ pub async fn tick(state: &AppState) -> Result<(), AppError> {
                     ),
                 },
                 Err(error) => {
-                    // A rate limit or server error is Meta explicitly refusing
-                    // the request: nothing was sent, so the customer is not
-                    // held to the cooldown. The reply is still not resent
-                    // (at most one attempt per message); their next message
-                    // can get one.
-                    release = error.retry && !error.uncertain;
+                    // A 429 is Meta refusing the request before sending
+                    // anything, so the customer is not held to the cooldown.
+                    // A 5xx is not proof of that (Meta may already have queued
+                    // the message), so it keeps the cooldown. Either way the
+                    // reply is not resent (at most one attempt per message).
+                    release = error.rate_limited;
                     (
                         if error.uncertain {
                             "uncertain"

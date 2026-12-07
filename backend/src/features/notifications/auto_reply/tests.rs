@@ -33,6 +33,14 @@ async fn mock_server() -> (String, Mock) {
                             Json(json!({"error":{"message":"Rate limited"}})),
                         ),
                         2 => (StatusCode::OK, Json(json!({"messages":[]}))),
+                        3 => (
+                            StatusCode::INTERNAL_SERVER_ERROR,
+                            Json(json!({"error":{"message":"Something went wrong","code":131000}})),
+                        ),
+                        4 => (
+                            StatusCode::BAD_REQUEST,
+                            Json(json!({"error":{"message":"Invalid recipient","code":131026}})),
+                        ),
                         _ => {
                             let count = mock.messages.lock().unwrap().len();
                             (
@@ -302,18 +310,37 @@ async fn interrupted_claims_are_cancelled_before_dispatch_and_uncertain_after(po
 }
 
 #[sqlx::test]
-async fn message_ids_with_control_characters_are_ignored_not_fatal(pool: PgPool) {
-    let (state, _mock) = state(&pool).await;
+async fn webhooks_containing_nul_are_stored_and_still_reply(pool: PgPool) {
+    let (state, mock) = state(&pool).await;
     update(&state, input(true), "manager").await.unwrap();
-    // The ID is skipped rather than failing the insert (and so the webhook).
-    enqueue(&state, &event("wamid.bad\u{0}id", "97333112233"))
+    let mut body = event("wamid.nul\u{0}id", "97333112233");
+    body["entry"][0]["changes"][0]["value"]["messages"][0]["text"]["body"] = json!("hi\u{0}");
+    // serde_json writes each NUL as a \u0000 escape, as Meta would.
+    worker::receive_webhook(&state, &serde_json::to_vec(&body).unwrap())
         .await
         .unwrap();
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM whatsapp_auto_replies")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(count, 0);
+    tick(&state).await.unwrap();
+    assert_eq!(status(&pool, "wamid.nulid").await, "accepted");
+    assert_eq!(mock.messages.lock().unwrap().len(), 1);
+}
+
+#[sqlx::test]
+async fn server_errors_and_rejections_keep_the_cooldown(pool: PgPool) {
+    let (state, mock) = state(&pool).await;
+    update(&state, input(true), "manager").await.unwrap();
+    for (response, id, from) in [
+        (3, "wamid.server-error", "97333112233"),
+        (4, "wamid.rejected", "97333991122"),
+    ] {
+        mock.response.store(response, Ordering::SeqCst);
+        enqueue(&state, &event(id, from)).await.unwrap();
+        tick(&state).await.unwrap();
+        assert_eq!(status(&pool, id).await, "failed");
+        let again = format!("{id}.again");
+        enqueue(&state, &event(&again, from)).await.unwrap();
+        assert_eq!(status(&pool, &again).await, "suppressed");
+    }
+    assert_eq!(mock.messages.lock().unwrap().len(), 2);
 }
 
 #[sqlx::test]

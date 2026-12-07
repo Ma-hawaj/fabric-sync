@@ -332,8 +332,9 @@ Each automatic reply is submitted at most once. Timeouts, missing message IDs,
 and interrupted workers are marked **uncertain** and never retried automatically,
 because Meta may have received the message. Failed attempts also retain the
 cooldown, except when nothing can have been sent: the connection to Meta was
-never made (refused, DNS failure), or Meta refused the request with a rate limit
-or server error. Those attempts are marked **failed**, are not resent, and release
+never made (refused, DNS failure), or Meta refused it with a rate limit (429).
+A server error (5xx) keeps the cooldown, since Meta may already have accepted
+the message. Those attempts are marked **failed**, are not resent, and release
 the customer's cooldown so their next message gets a reply. A worker that stops
 after claiming a reply but before submitting it sent nothing; that reply is
 marked **cancelled**. Meta's later delivered, read, and failed
