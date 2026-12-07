@@ -105,8 +105,10 @@ export const getInventoryColumns = (
         <DataTableColumnHeader column={column} label="Price" />
       ),
       cell: ({ row }) => (
-        <div className="flex items-center gap-1.5 whitespace-nowrap tabular-nums">
-          <span>{familyPriceLabel(row.original)}</span>
+        <div className="flex flex-wrap items-center gap-1 tabular-nums">
+          <span className="whitespace-nowrap">
+            {familyPriceLabel(row.original)}
+          </span>
           {row.original.priceOverridden && (
             <Badge variant="outline">Own price</Badge>
           )}
