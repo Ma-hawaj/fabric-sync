@@ -48,19 +48,21 @@
   "card": "Card",
   "coupon": "Coupon"
 } -%}
+{#- Sales and repairs are numbered separately, so the prefix tells them apart. -#}
+{%- set reference = ('REP-' if invoice.kind == 'repair' else 'INV-') ~ invoice.invoiceNumber -%}
 <!doctype html>
 <html lang="en" dir="ltr">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Invoice INV-{{ invoice.invoiceNumber }}</title>
+    <title>Invoice {{ reference }}</title>
     <style>
       /* Typical invoices fit one A4; long invoices continue at readable size. */
       @page {
         size: A4;
         margin: 12mm;
         @bottom-left {
-          content: 'INV-{{ invoice.invoiceNumber }} · Page ' counter(page) ' / ' counter(pages);
+          content: '{{ reference }} · Page ' counter(page) ' / ' counter(pages);
           font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
           font-size: 8px;
           color: #626660;
@@ -308,7 +310,7 @@
               Tax Invoice
               {% endif %}
             </h2>
-            <div class="doc-number">INV-{{ invoice.invoiceNumber }}</div>
+            <div class="doc-number">{{ reference }}</div>
           </div>
 
           {% if company.addressEn or company.phone or company.email or company.crNumber or company.vatNumber %}
@@ -602,7 +604,7 @@
 
         <footer>
           Thank you for your business
-          <div>INV-{{ invoice.invoiceNumber }} · {{ invoice_date_time }}</div>
+          <div>{{ reference }} · {{ invoice_date_time }}</div>
         </footer>
       </div>
     </div>

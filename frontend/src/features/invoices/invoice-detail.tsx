@@ -1,3 +1,4 @@
+import { invoiceReference } from '@/features/invoices/lib/invoice-reference'
 import { NotificationDialog } from '@/features/notifications/notification-dialog'
 import { NotificationHistory } from '@/features/notifications/notification-history'
 import {
@@ -107,7 +108,7 @@ export function InvoiceDetailPage({ invoiceId }: { invoiceId: string }) {
           </div>
           <div>
             <h1 className="text-2xl font-semibold leading-tight tracking-tight">
-              Invoice INV-{detail.invoiceNumber}
+              Invoice {invoiceReference(detail.kind, detail.invoiceNumber)}
             </h1>
             <p className="text-muted-foreground">
               {new Date(invoice.date).toLocaleString()}

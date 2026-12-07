@@ -1,3 +1,4 @@
+import { invoiceReference } from '@/features/invoices/lib/invoice-reference'
 import { ReadinessBadge } from '@/features/notifications/readiness-controls'
 import { defineColumns } from '@/lib/define-columns'
 import { Link } from '@tanstack/react-router'
@@ -66,7 +67,7 @@ export const getInvoiceColumns = (
             variant="ghost"
             size="icon-sm"
             type="button"
-            aria-label={`${row.getIsExpanded() ? 'Hide' : 'Show'} orders for invoice INV-${row.original.invoiceNumber}`}
+            aria-label={`${row.getIsExpanded() ? 'Hide' : 'Show'} orders for invoice ${invoiceReference(row.original.kind, row.original.invoiceNumber)}`}
             aria-expanded={row.getIsExpanded()}
             aria-controls={`invoice-orders-${row.original.id}`}
             onClick={row.getToggleExpandedHandler()}
@@ -91,7 +92,10 @@ export const getInvoiceColumns = (
             params={{ invoiceId: row.original.id }}
             className="font-mono font-medium text-info hover:underline"
           >
-            INV-{row.getValue<number>('invoiceNumber')}
+            {invoiceReference(
+              row.original.kind,
+              row.getValue<number>('invoiceNumber'),
+            )}
           </Link>
         </div>
       ),

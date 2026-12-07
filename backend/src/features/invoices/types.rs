@@ -497,6 +497,13 @@ pub struct InvoiceParty {
     pub address: Option<String>,
 }
 
+/// The printed identity of an invoice. Sales and repairs are numbered
+/// separately, so the prefix is what tells `INV-5` and `REP-5` apart.
+pub fn reference(kind: &str, number: i64) -> String {
+    let prefix = if kind == "repair" { "REP" } else { "INV" };
+    format!("{prefix}-{number}")
+}
+
 /// What kind of line this is. Tailoring orders and `invoice_items` rows are
 /// two different tables with two different shapes, but a printed invoice lists
 /// them in one table, so they are flattened into a single line type here and

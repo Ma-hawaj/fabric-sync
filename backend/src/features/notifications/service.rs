@@ -71,7 +71,7 @@ pub(crate) async fn source(
     let config = state.notifications();
     let (recipients, exclusions) = phone::destinations(customers.clone(), &config.default_region);
     let html = invoices::document::render_snapshot(state, &detail).await?;
-    let reference = format!("INV-{}", detail.invoice_number);
+    let reference = invoices::types::reference(&detail.kind, detail.invoice_number);
     let balance = format!(
         "{} BHD",
         crate::document::format_amount(detail.totals.balance_due)
@@ -132,6 +132,7 @@ pub(crate) async fn source(
         snapshot: Snapshot {
             repair_id: None,
             invoice_number: Some(detail.invoice_number),
+            invoice_kind: Some(detail.kind.clone()),
             source_hash,
             revision,
             body,
@@ -199,6 +200,7 @@ async fn repair_source(
         snapshot: Snapshot {
             repair_id: Some(repair_id),
             invoice_number: Some(repair.invoice_number),
+            invoice_kind: None,
             source_hash,
             revision,
             body,
@@ -311,13 +313,16 @@ pub(crate) async fn artifact(
         invoice_id,
         &source.artifact_hash,
         &format!(
-            "INV-{}.pdf",
-            source
-                .snapshot
-                .invoice_number
-                .ok_or_else(|| AppError::BadRequest(
-                    "Only invoice notifications have a PDF document.".into()
-                ))?
+            "{}.pdf",
+            invoices::types::reference(
+                source.snapshot.invoice_kind.as_deref().unwrap_or("sale"),
+                source
+                    .snapshot
+                    .invoice_number
+                    .ok_or_else(|| AppError::BadRequest(
+                        "Only invoice notifications have a PDF document.".into()
+                    ))?,
+            )
         ),
         &hash(&bytes),
         &bytes,

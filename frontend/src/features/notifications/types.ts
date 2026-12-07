@@ -30,6 +30,7 @@ export interface NotificationDraft {
   snapshot: {
     repairId?: string | null
     invoiceNumber: number
+    invoiceKind?: 'sale' | 'repair'
     body: string
     language: string
     exclusions: {

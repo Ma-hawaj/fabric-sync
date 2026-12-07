@@ -610,7 +610,7 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
           <p className="font-medium">{repair.reason}</p>
           <p className="text-xs text-muted-foreground">
             Reported {repair.reportedOn}
-            {` — INV-${repair.invoiceNumber}`}
+            {` — REP-${repair.invoiceNumber}`}
             {repair.charge > 0 &&
               ` · ${currencyFormatter.format(repair.charge)}${
                 // The balance belongs to the shared invoice, not this garment.

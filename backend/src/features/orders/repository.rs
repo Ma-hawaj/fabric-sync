@@ -498,6 +498,10 @@ const REPAIR_SPEC: ListSpec = ListSpec {
             "customerMobile",
             ColumnDef::new("customer_mobile", ColumnKind::Text),
         ),
+        (
+            "repairInvoiceNumber",
+            ColumnDef::new("repair_invoice_number", ColumnKind::Number),
+        ),
         ("reason", ColumnDef::new("reason", ColumnKind::Text)),
         (
             "reportedOn",

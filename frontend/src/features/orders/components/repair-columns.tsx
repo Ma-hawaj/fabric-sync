@@ -89,6 +89,28 @@ export function getRepairColumns({
       },
     },
     {
+      accessorKey: 'repairInvoiceNumber',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} label="Repair no." />
+      ),
+      cell: ({ row }) => (
+        <Link
+          to="/invoices/$invoiceId"
+          params={{ invoiceId: row.original.repairInvoiceId }}
+          className="font-mono text-info hover:underline"
+        >
+          REP-{row.original.repairInvoiceNumber}
+        </Link>
+      ),
+      enableSorting: true,
+      enableColumnFilter: true,
+      meta: {
+        label: 'Repair no.',
+        placeholder: 'Filter repair no...',
+        variant: 'number',
+      },
+    },
+    {
       accessorKey: 'customerName',
       header: ({ column }) => (
         <DataTableColumnHeader column={column} label="Customer" />
@@ -236,7 +258,7 @@ export function getRepairColumns({
         repair.status === 'received'
           ? repair.balanceDue > 0
             ? `Collected · ${currencyFormatter.format(repair.balanceDue)} due`
-            : `Collected · INV-${repair.repairInvoiceNumber}`
+            : `Collected · REP-${repair.repairInvoiceNumber}`
           : repair.fixedMeasurementId
             ? 'Fix recorded'
             : '—',

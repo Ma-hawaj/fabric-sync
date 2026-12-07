@@ -2671,6 +2671,41 @@ mod repair_invoice_tests {
     }
 
     #[sqlx::test]
+    async fn repairs_and_sales_are_numbered_separately_without_gaps(db: PgPool) {
+        let (state, orders) = two_garments(&db).await;
+        let sale_before: i64 =
+            sqlx::query_scalar("SELECT last_number FROM invoice_number_counters WHERE kind='sale'")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        // A rolled-back insert gives its number back.
+        let mut tx = db.begin().await.unwrap();
+        sqlx::query("INSERT INTO invoices(kind, total_price, created_by, vat_rate, taxable_amount, vat_amount) VALUES('repair', 0, 'x', 0, 0, 0)")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.rollback().await.unwrap();
+        let mut numbers = Vec::new();
+        for order in orders {
+            let created = create_repairs(
+                &state,
+                from_value(json!({ "items": [{ "orderId": order, "reason": "Hem" }] })).unwrap(),
+                "test",
+            )
+            .await
+            .unwrap();
+            numbers.push(created.invoice_number);
+        }
+        assert_eq!(numbers, vec![1, 2]);
+        let sale_after: i64 =
+            sqlx::query_scalar("SELECT last_number FROM invoice_number_counters WHERE kind='sale'")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        assert_eq!(sale_before, sale_after);
+    }
+
+    #[sqlx::test]
     async fn several_garments_share_one_invoice_with_a_line_each(db: PgPool) {
         let (state, orders) = two_garments(&db).await;
         let created = create_repairs(

@@ -99,7 +99,7 @@ export function ReceiveRepairDialog({
             <div className="space-y-1.5 text-sm">
               <div className="flex justify-between">
                 <span className="text-muted-foreground">
-                  Invoice INV-{repair.repairInvoiceNumber} (VAT included)
+                  Invoice REP-{repair.repairInvoiceNumber} (VAT included)
                 </span>
                 <span>{currencyFormatter.format(repair.invoiceTotal)}</span>
               </div>

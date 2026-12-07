@@ -28,6 +28,9 @@ pub struct Snapshot {
     pub repair_id: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invoice_number: Option<i64>,
+    /// `repair` for a repair invoice, which is numbered in its own series.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invoice_kind: Option<String>,
     pub source_hash: String,
     pub revision: i64,
     pub body: String,

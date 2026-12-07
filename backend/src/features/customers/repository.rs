@@ -42,6 +42,7 @@ const SPEC: ListSpec = ListSpec {
                         SELECT
                             i.id AS "id",
                             i.invoice_number AS "invoiceNumber",
+                            i.kind AS "kind",
                             i.invoice_date AS "invoiceDate",
                             i.target_date AS "targetDate",
                             i.total_price::float8 AS "totalPrice",
