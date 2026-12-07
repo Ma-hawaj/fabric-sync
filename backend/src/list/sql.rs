@@ -119,7 +119,7 @@ fn predicate(
     binds: &mut Vec<BindValue>,
 ) -> Result<String, AppError> {
     let column = spec.column(&filter.id)?;
-    let name = quote(column.sql);
+    let name = quote(column.filter_sql.unwrap_or(column.sql));
 
     // Emptiness is the one comparison that never binds a value, and what counts
     // as empty depends on the column's shape.
@@ -418,6 +418,39 @@ mod tests {
         assert!(!built.sql.contains("WHERE"));
         assert!(built.sql.trim_end().ends_with("ORDER BY id DESC"));
         assert!(built.binds.is_empty());
+    }
+
+    #[test]
+    fn a_column_can_filter_on_one_output_and_sort_on_another() {
+        const SPLIT: ListSpec = ListSpec {
+            base_sql: "SELECT id, name, search_text FROM widgets",
+            columns: &[(
+                "name",
+                ColumnDef::new("name", ColumnKind::Text).filtered_on("search_text"),
+            )],
+            default_order: "id DESC",
+        };
+        let built = build(
+            &SPLIT,
+            &params(json!({
+                "sort": json!([{ "id": "name", "desc": false }]).to_string(),
+                "filters": json!([
+                    { "id": "name", "value": "zab", "variant": "text", "operator": "iLike" }
+                ])
+                .to_string(),
+            })),
+        )
+        .unwrap();
+        assert!(
+            built.sql.contains("WHERE base.\"search_text\" ILIKE"),
+            "{}",
+            built.sql
+        );
+        assert!(
+            built.sql.contains("ORDER BY base.\"name\" ASC"),
+            "{}",
+            built.sql
+        );
     }
 
     #[test]

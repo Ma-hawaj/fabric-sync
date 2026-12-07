@@ -66,6 +66,11 @@
   },
   {
     "method": "GET",
+    "path": "/material-groups",
+    "roles": ["sales", "production", "inventory"]
+  },
+  {
+    "method": "GET",
     "path": "/material-families",
     "roles": ["sales", "production", "inventory"]
   },

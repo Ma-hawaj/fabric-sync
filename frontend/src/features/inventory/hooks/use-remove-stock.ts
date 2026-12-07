@@ -33,6 +33,7 @@ export function useRemoveStock() {
     mutationFn: removeStock,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['materials'] })
+      void queryClient.invalidateQueries({ queryKey: ['material-groups'] })
     },
   })
 }

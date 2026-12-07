@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { apiGetMock } from '@/lib/list-fixtures'
 import { typeSearchText } from '@/lib/test-events'
 import { AddStockDialog } from './add-stock-dialog'
+import type { NewColourTarget } from './add-stock-dialog'
 import type { Material } from '../types/inventory'
 
 const FAMILIES = [
@@ -18,6 +19,12 @@ const FAMILIES = [
     totalQuantity: 120,
   },
 ]
+
+const COTTON_FAMILY: NewColourTarget = {
+  familyId: 'fam-1',
+  familyName: 'Cotton Poplin',
+  unit: 'meters',
+}
 
 const MATERIALS: Material[] = [
   {
@@ -63,7 +70,7 @@ vi.mock('@/lib/api', () => ({
   ApiError: class ApiError extends Error {},
 }))
 
-function renderDialog(material?: Material, colourOf?: Material) {
+function renderDialog(material?: Material, colourOf?: NewColourTarget) {
   const onOpenChange = vi.fn()
   apiPost.mockReset().mockResolvedValue({ data: MATERIALS[0] })
   apiGet.mockClear().mockImplementation(
@@ -237,7 +244,7 @@ describe('AddStockDialog', () => {
   })
 
   it('adds a colour that follows its family price unless given its own', async () => {
-    const { onOpenChange } = renderDialog(undefined, MATERIALS[0])
+    const { onOpenChange } = renderDialog(undefined, COTTON_FAMILY)
     expect(screen.getByRole('heading', { name: 'Add Colour' })).toBeTruthy()
     expect(screen.queryByRole('radio', { name: 'New Material' })).toBeNull()
     // The family price shows instead of the price fields.
@@ -264,7 +271,7 @@ describe('AddStockDialog', () => {
   })
 
   it('requires the colour’s own prices once own price is ticked', async () => {
-    renderDialog(undefined, MATERIALS[0])
+    renderDialog(undefined, COTTON_FAMILY)
     fireEvent.change(screen.getByLabelText('Name'), {
       target: { value: 'Cotton Poplin — Silk' },
     })

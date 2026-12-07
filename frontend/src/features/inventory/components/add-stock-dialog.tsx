@@ -24,7 +24,6 @@ import { AsyncCombobox } from '@/components/form/async-combobox'
 import { SegmentedOptions } from '@/components/form/segmented-options'
 import { StockEntryRow } from './stock-entry-row'
 import { ColourPriceFields } from './colour-price-fields'
-import { useAllMaterialFamilies } from '../hooks/use-material-families'
 import { useApplicableDefaultLocation } from '@/features/locations/hooks/use-default-location'
 import { UNITS } from '../data/inventory-options'
 import { useAddStock } from '../hooks/use-add-stock'
@@ -35,6 +34,13 @@ import {
 } from '../types/inventory-form'
 import type { StockEntryMode } from '../types/inventory-form'
 import type { Material } from '../types/inventory'
+
+/** The family a new colour joins, and the unit its colours are sold in. */
+export interface NewColourTarget {
+  familyId: string
+  familyName: string
+  unit: string | null
+}
 
 function materialOptionLabel(material: Material) {
   return material.sku ? `${material.name} (${material.sku})` : material.name
@@ -48,14 +54,14 @@ export function AddStockDialog({
 }: {
   open: boolean
   material?: Material | null
-  // Registers a new colour in this material's family: the family and unit
-  // are carried over and the colour follows the family's price by default.
-  colourOf?: Material | null
+  // Registers a new colour in this family: the family and its unit are
+  // carried over and the colour follows the family's price by default.
+  colourOf?: NewColourTarget | null
   onOpenChange: (open: boolean) => void
 }) {
   const title = colourOf ? 'Add Colour' : 'Add Stock'
   const description = colourOf
-    ? `Add a new colour to the ${colourOf.family ?? colourOf.name} family. It sells at the family price unless you give it its own.`
+    ? `Add a new colour to the ${colourOf.familyName} family. It sells at the family price unless you give it its own.`
     : material
       ? `Add stock for ${materialOptionLabel(material)} across one or more locations.`
       : 'Add stock to an existing material or register a new material, across one or more locations at once.'
@@ -69,7 +75,9 @@ export function AddStockDialog({
         {open && (
           <AddStockForm
             key={
-              colourOf ? `colour-${colourOf.id}` : (material?.id ?? 'new-stock')
+              colourOf
+                ? `colour-${colourOf.familyId}`
+                : (material?.id ?? 'new-stock')
             }
             material={colourOf ? null : material}
             colourOf={colourOf}
@@ -88,10 +96,9 @@ function AddStockForm({
 }: {
   onClose: () => void
   material?: Material | null
-  colourOf?: Material | null
+  colourOf?: NewColourTarget | null
 }) {
   const addStock = useAddStock()
-  const { data: families } = useAllMaterialFamilies()
 
   const form = useForm({
     defaultValues: {
@@ -99,8 +106,8 @@ function AddStockForm({
       materialId: material?.id ?? '',
       ...(colourOf && {
         mode: 'new' as const,
-        familyId: colourOf.familyId ?? '',
-        unit: colourOf.unit,
+        familyId: colourOf.familyId,
+        unit: colourOf.unit ?? 'meters',
       }),
     },
     validators: { onSubmit: inventoryFormSchema },
@@ -238,11 +245,7 @@ function AddStockForm({
         <form.Subscribe selector={(state) => state.values.mode}>
           {(mode) =>
             mode === 'new' && (
-              <ColourPriceFields
-                form={form}
-                families={families}
-                lockFamily={Boolean(colourOf)}
-              />
+              <ColourPriceFields form={form} lockFamily={Boolean(colourOf)} />
             )
           }
         </form.Subscribe>

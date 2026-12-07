@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { EditMaterialDialog } from './edit-material-dialog'
-import { allRowsKey, listResponse } from '@/lib/list-fixtures'
+import { apiGetMock } from '@/lib/list-fixtures'
 import type { Material } from '../types/inventory'
 
 const { patch, get } = vi.hoisted(() => ({ patch: vi.fn(), get: vi.fn() }))
@@ -37,7 +37,7 @@ const FAMILY = {
 
 function renderForm(edited: Material = material) {
   const client = new QueryClient()
-  client.setQueryData(allRowsKey('material-families'), listResponse([FAMILY]))
+  get.mockImplementation(apiGetMock({ '/material-families': [FAMILY] }))
   patch.mockReset()
   patch.mockResolvedValue({ data: material })
   const onOpenChange = vi.fn()
@@ -84,7 +84,12 @@ describe('edit material dialog', () => {
       priceOverridden: true,
       normalPrice: 25,
     })
-    expect(screen.getByText('14.00 · 20.00 · 22.00')).toBeTruthy()
+    expect(await screen.findByText('14.00 · 20.00 · 22.00')).toBeTruthy()
+    await waitFor(() =>
+      expect(screen.getByLabelText<HTMLInputElement>('Family').value).toBe(
+        'Zabrjad',
+      ),
+    )
     expect(screen.getByLabelText<HTMLInputElement>('Normal price').value).toBe(
       '25',
     )

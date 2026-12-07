@@ -7,7 +7,8 @@ use crate::{
 };
 
 use super::types::{
-    Material, MaterialPrices, StockEntryInput, TransferStockInput, UpdateMaterialInput,
+    Material, MaterialGroup, MaterialPrices, StockEntryInput, TransferStockInput,
+    UpdateMaterialInput,
 };
 
 // `total_quantity` and `location_names` mirror what the inventory table derives
@@ -82,6 +83,122 @@ const SPEC: ListSpec = ListSpec {
     ],
     default_order: "id ASC",
 };
+
+// The grouped inventory table: one row per fabric family plus one per material
+// outside any family, so paging counts families rather than colours. Stock is
+// summed per family and location. `search_text` carries the family name and
+// every colour's name and SKU, so a search for a colour finds its family;
+// the `name` column filters on it but still sorts on the name alone.
+const GROUP_SPEC: ListSpec = ListSpec {
+    base_sql: r#"
+        WITH stock AS (
+            SELECT COALESCE(m.family_id, m.id) AS group_id, b.id AS branch_id,
+                b.name AS branch_name, b.is_active, b.holds_stock,
+                sum(ms.quantity) AS quantity
+            FROM material_stock ms
+            JOIN materials m ON m.id = ms.material_id
+            JOIN branch b ON b.id = ms.branch_id
+            GROUP BY 1, 2, 3, 4, 5
+        ), group_stock AS (
+            SELECT group_id,
+                sum(quantity) AS total_quantity,
+                array_agg(branch_name ORDER BY branch_name) AS location_names,
+                json_agg(
+                    json_build_object(
+                        'locationId', branch_id,
+                        'location', branch_name,
+                        'quantity', quantity,
+                        'isActive', is_active,
+                        'holdsStock', holds_stock
+                    )
+                    ORDER BY branch_name
+                ) AS locations
+            FROM stock
+            GROUP BY group_id
+        ), colours AS (
+            SELECT family_id,
+                count(*) AS colour_count,
+                count(*) FILTER (WHERE normal_price IS NOT NULL) AS override_count,
+                CASE WHEN count(DISTINCT unit) = 1 THEN min(unit) END AS unit,
+                string_agg(concat_ws(' ', name, sku), ' ') AS colour_text
+            FROM materials
+            WHERE family_id IS NOT NULL
+            GROUP BY family_id
+        ), groups AS (
+            SELECT f.id, 'family' AS kind, f.name, NULL::text AS sku, c.unit,
+                f.id AS family_id, f.junior_price, f.normal_price, f.large_price,
+                COALESCE(c.colour_count, 0) AS colour_count,
+                COALESCE(c.override_count, 0) AS override_count,
+                concat_ws(' ', f.name, c.colour_text) AS search_text
+            FROM material_families f
+            LEFT JOIN colours c ON c.family_id = f.id
+            UNION ALL
+            SELECT m.id, 'material', m.name, m.sku, m.unit, NULL,
+                m.junior_price, m.normal_price, m.large_price, 0, 0,
+                concat_ws(' ', m.name, m.sku)
+            FROM materials m
+            WHERE m.family_id IS NULL
+        )
+        SELECT g.id, g.kind, g.name, g.sku, g.unit, g.family_id,
+            g.junior_price::float8 AS junior_price,
+            g.normal_price::float8 AS normal_price,
+            g.large_price::float8 AS large_price,
+            g.colour_count, g.override_count, g.search_text,
+            COALESCE(s.total_quantity, 0)::float8 AS total_quantity,
+            COALESCE(s.location_names, ARRAY[]::text[]) AS location_names,
+            COALESCE(s.locations, '[]') AS locations
+        FROM groups g
+        LEFT JOIN group_stock s ON s.group_id = g.id
+    "#,
+    columns: &[
+        ("id", ColumnDef::new("id", ColumnKind::Uuid)),
+        ("kind", ColumnDef::new("kind", ColumnKind::Text)),
+        (
+            "name",
+            ColumnDef::new("name", ColumnKind::Text).filtered_on("search_text"),
+        ),
+        (
+            "normalPrice",
+            ColumnDef::new("normal_price", ColumnKind::Number),
+        ),
+        (
+            "colourCount",
+            ColumnDef::new("colour_count", ColumnKind::Number),
+        ),
+        (
+            "totalQuantity",
+            ColumnDef::new("total_quantity", ColumnKind::Number),
+        ),
+        (
+            "locations",
+            ColumnDef::new("location_names", ColumnKind::TextArray),
+        ),
+    ],
+    default_order: "name ASC, id ASC",
+};
+
+pub async fn list_groups(
+    state: &AppState,
+    params: &ListParams,
+) -> Result<list::Page<MaterialGroup>, AppError> {
+    list::fetch_page(state.db(), &GROUP_SPEC, params).await
+}
+
+/// Every colour of the given families, through the same base query as the
+/// materials list so a colour reads identically in both. One query per page.
+pub async fn colours_of(state: &AppState, family_ids: &[Uuid]) -> Result<Vec<Material>, AppError> {
+    if family_ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let sql = format!(
+        "WITH base AS ({}) SELECT * FROM base WHERE family_id = ANY($1) ORDER BY name, id",
+        SPEC.base_sql
+    );
+    Ok(sqlx::query_as::<_, Material>(&sql)
+        .bind(family_ids)
+        .fetch_all(state.db())
+        .await?)
+}
 
 pub async fn list_materials(
     state: &AppState,

@@ -1,17 +1,28 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useListQuery } from '@/hooks/use-list-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import type { ListResponse } from '@/hooks/use-list-query'
 import { apiClient } from '@/lib/api'
 import type { MaterialFamilyFormValues } from '../lib/material-family-schema'
 import type { MaterialFamily } from '../types/material-family'
 
-const ALL = new URLSearchParams()
-
-/** Every family, unpaginated — backs the family pickers and the families dialog. */
-export function useAllMaterialFamilies() {
-  return useListQuery<MaterialFamily>({
-    endpoint: '/material-families',
-    queryKey: 'material-families',
-    searchParams: ALL,
+/**
+ * One family by id — the price a family colour follows, shown beside the
+ * family picker. There can be hundreds of families, so the picker itself
+ * searches the server rather than loading them all.
+ */
+export function useMaterialFamily(familyId: string) {
+  return useQuery({
+    queryKey: ['material-families', 'one', familyId],
+    enabled: Boolean(familyId),
+    queryFn: async (): Promise<MaterialFamily | null> => {
+      const filters = JSON.stringify([
+        { id: 'id', value: familyId, variant: 'text', operator: 'eq' },
+      ])
+      const response = await apiClient.get<ListResponse<MaterialFamily>>(
+        `/material-families?${new URLSearchParams({ filters })}`,
+      )
+      return response.data.data[0] ?? null
+    },
+    staleTime: 1000 * 60 * 5, // 5 minutes
   })
 }
 
@@ -50,6 +61,7 @@ export function useSaveMaterialFamily() {
       for (const key of [
         'material-families',
         'materials',
+        'material-groups',
         'inventory-material-picker',
         'invoice-order-material',
       ])

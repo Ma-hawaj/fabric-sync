@@ -9,8 +9,8 @@ use crate::{
 use super::{
     repository,
     types::{
-        AddStockInput, CreateMaterialInput, Material, MaterialPrices, PriceInput, StockEntryInput,
-        TransferStockInput, UpdateMaterialInput,
+        AddStockInput, CreateMaterialInput, Material, MaterialGroup, MaterialPrices, PriceInput,
+        StockEntryInput, TransferStockInput, UpdateMaterialInput,
     },
 };
 
@@ -19,6 +19,28 @@ pub async fn list_materials(
     params: &ListParams,
 ) -> Result<list::Page<Material>, AppError> {
     repository::list_materials(state, params).await
+}
+
+/// The grouped inventory table. Pages over families and ungrouped
+/// materials first, then loads the colours of just that page's families — the
+/// same paginate-then-enrich shape as `orders::service::list_orders`.
+pub async fn list_groups(
+    state: &AppState,
+    params: &ListParams,
+) -> Result<list::Page<MaterialGroup>, AppError> {
+    let mut page = repository::list_groups(state, params).await?;
+    let family_ids: Vec<Uuid> = page.data.iter().filter_map(|row| row.family_id).collect();
+    let mut colours = repository::colours_of(state, &family_ids).await?;
+    for row in &mut page.data {
+        if let Some(family_id) = row.family_id {
+            let (mine, rest): (Vec<_>, Vec<_>) = colours
+                .into_iter()
+                .partition(|colour| colour.family_id == Some(family_id));
+            row.colours = mine;
+            colours = rest;
+        }
+    }
+    Ok(page)
 }
 
 pub async fn get_material(state: &AppState, material_id: Uuid) -> Result<Material, AppError> {
@@ -306,6 +328,130 @@ mod tests {
             let error = validate_removal(&entries(&[3.0, quantity])).unwrap_err();
             assert!(matches!(error, AppError::BadRequest(_)), "{quantity}");
         }
+    }
+}
+
+#[cfg(test)]
+mod group_tests {
+    use super::*;
+    use crate::list::{parse, RawListParams};
+    use serde_json::json;
+    use sqlx::PgPool;
+
+    fn params(value: serde_json::Value) -> ListParams {
+        let raw: RawListParams = serde_json::from_value(value).unwrap();
+        parse(raw).unwrap()
+    }
+
+    #[sqlx::test]
+    async fn families_page_as_one_row_with_their_colours_nested(pool: PgPool) {
+        let state = crate::test_support::state(pool.clone(), None, None).await;
+        let family: Uuid = sqlx::query_scalar(
+            "INSERT INTO material_families(name,junior_price,normal_price,large_price) VALUES('Zabrjad',14,20,22) RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let store: Uuid =
+            sqlx::query_scalar("INSERT INTO branch(name) VALUES('Store') RETURNING id")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let shop: Uuid = sqlx::query_scalar("INSERT INTO branch(name) VALUES('Shop') RETURNING id")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        for (name, sku, family, own, stock) in [
+            (
+                "Zabrjad 1",
+                "GS-1",
+                Some(family),
+                None,
+                vec![(store, 4.0), (shop, 1.0)],
+            ),
+            (
+                "Zabrjad 2",
+                "GS-2",
+                Some(family),
+                Some(30.0),
+                vec![(store, 6.5)],
+            ),
+            ("Linen", "LN", None, Some(9.0), vec![(shop, 2.0)]),
+        ] {
+            let id: Uuid = sqlx::query_scalar(
+                "INSERT INTO materials(name,sku,family_id,junior_price,normal_price,large_price) VALUES($1,$2,$3,$4,$4,$4) RETURNING id",
+            )
+            .bind(name)
+            .bind(sku)
+            .bind(family)
+            .bind(own)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            for (branch, quantity) in stock {
+                sqlx::query(
+                    "INSERT INTO material_stock(material_id,branch_id,quantity) VALUES($1,$2,$3)",
+                )
+                .bind(id)
+                .bind(branch)
+                .bind(quantity)
+                .execute(&pool)
+                .await
+                .unwrap();
+            }
+        }
+
+        let page = list_groups(&state, &params(json!({ "perPage": 10 })))
+            .await
+            .unwrap();
+        assert_eq!(page.total, 2, "one family row plus one ungrouped material");
+        let linen = &page.data[0];
+        assert_eq!(
+            (linen.kind.as_str(), linen.name.as_str()),
+            ("material", "Linen")
+        );
+        assert!(linen.colours.is_empty());
+        let zabrjad = &page.data[1];
+        assert_eq!(zabrjad.kind, "family");
+        assert_eq!(zabrjad.family_id, Some(family));
+        assert_eq!((zabrjad.colour_count, zabrjad.override_count), (2, 1));
+        assert_eq!(zabrjad.normal_price, Some(20.0));
+        assert_eq!(zabrjad.total_quantity, 11.5);
+        let per_location: Vec<_> = zabrjad
+            .locations
+            .iter()
+            .map(|l| (l.location.as_str(), l.quantity))
+            .collect();
+        assert_eq!(per_location, vec![("Shop", 1.0), ("Store", 10.5)]);
+        let colours: Vec<_> = zabrjad
+            .colours
+            .iter()
+            .map(|c| (c.name.as_str(), c.normal_price, c.price_overridden))
+            .collect();
+        assert_eq!(
+            colours,
+            vec![
+                ("Zabrjad 1", Some(20.0), false),
+                ("Zabrjad 2", Some(30.0), true)
+            ]
+        );
+
+        // A colour's SKU finds its family; the search runs on the family row.
+        let found = list_groups(
+            &state,
+            &params(json!({
+                "perPage": 10,
+                "filters": json!([
+                    { "id": "name", "value": "gs-2", "variant": "text", "operator": "iLike" }
+                ])
+                .to_string(),
+            })),
+        )
+        .await
+        .unwrap();
+        assert_eq!(found.total, 1);
+        assert_eq!(found.data[0].name, "Zabrjad");
+        assert_eq!(found.data[0].colours.len(), 2);
     }
 }
 

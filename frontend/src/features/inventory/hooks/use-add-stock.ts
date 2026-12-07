@@ -46,6 +46,7 @@ export function useAddStock() {
       // each holds an envelope rather than a bare array, so there is no
       // single list to splice into. Prefix matching refreshes them all.
       void queryClient.invalidateQueries({ queryKey: ['materials'] })
+      void queryClient.invalidateQueries({ queryKey: ['material-groups'] })
       // A new colour changes its family's colour count and stock.
       void queryClient.invalidateQueries({ queryKey: ['material-families'] })
     },

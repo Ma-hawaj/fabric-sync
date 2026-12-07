@@ -39,6 +39,37 @@ pub struct Material {
     pub locations: Vec<MaterialLocationStock>,
 }
 
+/// One row of the grouped inventory table: a fabric family (its colours
+/// nested under it) or a material that belongs to no family.
+#[derive(Clone, Debug, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialGroup {
+    pub id: Uuid,
+    /// `family` or `material`.
+    pub kind: String,
+    pub name: String,
+    /// A material's SKU; `None` on a family.
+    pub sku: Option<String>,
+    /// A family's unit only when all its colours share one.
+    pub unit: Option<String>,
+    /// The family's own id on a family row; `None` on a material row.
+    pub family_id: Option<Uuid>,
+    /// A family's price, or an ungrouped material's own.
+    pub junior_price: Option<f64>,
+    pub normal_price: Option<f64>,
+    pub large_price: Option<f64>,
+    pub colour_count: i64,
+    pub override_count: i64,
+    /// Stock across every colour (or the material), at every location.
+    pub total_quantity: f64,
+    /// Per location, summed across the family's colours.
+    #[sqlx(json)]
+    pub locations: Vec<MaterialLocationStock>,
+    /// The family's colours, filled in after paging; empty on a material row.
+    #[sqlx(skip)]
+    pub colours: Vec<Material>,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StockEntryInput {

@@ -21,7 +21,6 @@ import {
   materialEditValues,
 } from '../lib/material-edit-schema'
 import { useUpdateMaterial } from '../hooks/use-update-material'
-import { useAllMaterialFamilies } from '../hooks/use-material-families'
 import { ColourPriceFields } from './colour-price-fields'
 import type { Material } from '../types/inventory'
 
@@ -64,7 +63,6 @@ function EditMaterialForm({
   onClose: () => void
 }) {
   const mutation = useUpdateMaterial()
-  const { data: families } = useAllMaterialFamilies()
   const form = useForm({
     defaultValues: materialEditValues(material),
     validators: { onSubmit: materialEditSchema },
@@ -108,7 +106,7 @@ function EditMaterialForm({
         label="Unit"
         options={Array.from(new Set([...UNITS, material.unit]))}
       />
-      <ColourPriceFields form={form} families={families} />
+      <ColourPriceFields form={form} />
       <p className="text-xs text-muted-foreground">
         Junior below {JUNIOR_BELOW_METRES} m; normal {JUNIOR_BELOW_METRES}–
         {LARGE_ABOVE_METRES} m inclusive; large above {LARGE_ABOVE_METRES} m.

@@ -25,6 +25,7 @@ export function useUpdateMaterial() {
     onSuccess: () => {
       for (const key of [
         'materials',
+        'material-groups',
         'material-families',
         'invoice-order-material',
         'orders',
