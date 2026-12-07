@@ -141,8 +141,6 @@ pub async fn claim(
     }
     sqlx::query("UPDATE whatsapp_auto_replies SET status='submitting', attempted_at=clock_timestamp(), dispatch_started_at=NULL WHERE inbound_message_id=$1 AND status='queued'")
         .bind(&id).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO whatsapp_auto_reply_contacts(phone_number_id,customer_key,last_attempt_at) VALUES($1,$2,clock_timestamp()) ON CONFLICT(phone_number_id,customer_key) DO UPDATE SET last_attempt_at=EXCLUDED.last_attempt_at")
-        .bind(&phone).bind(&customer).execute(&mut *tx).await?;
     // Committing the claim is the on/off cutoff. The approved settings are
     // frozen for this one in-flight request; disabling cancels every queued one.
     tx.commit().await?;
@@ -155,8 +153,13 @@ pub async fn claim(
     }))
 }
 
+// The cooldown starts with the submission itself, not the earlier claim, so a
+// delay between the two cannot shorten it. Both writes are one statement: a
+// started submission always carries its cooldown. A reservation that never
+// starts sends nothing and records none; its submitting row still blocks
+// another reply to the same customer until it resolves.
 pub async fn mark_dispatch_started(db: &PgPool, id: &str) -> Result<bool, AppError> {
-    Ok(sqlx::query("UPDATE whatsapp_auto_replies SET dispatch_started_at=clock_timestamp() WHERE inbound_message_id=$1 AND status='submitting' AND dispatch_started_at IS NULL")
+    Ok(sqlx::query("WITH started AS (UPDATE whatsapp_auto_replies SET dispatch_started_at=clock_timestamp() WHERE inbound_message_id=$1 AND status='submitting' AND dispatch_started_at IS NULL RETURNING phone_number_id, customer_key, dispatch_started_at) INSERT INTO whatsapp_auto_reply_contacts(phone_number_id,customer_key,last_attempt_at) SELECT phone_number_id, customer_key, dispatch_started_at FROM started ON CONFLICT(phone_number_id,customer_key) DO UPDATE SET last_attempt_at=EXCLUDED.last_attempt_at")
         .bind(id).execute(db).await?.rows_affected() == 1)
 }
 

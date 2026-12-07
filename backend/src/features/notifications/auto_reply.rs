@@ -160,7 +160,9 @@ fn incoming(phone: &str, value: &Value, message: &Value, now: DateTime<Utc>) -> 
         .filter(|s| (8..=15).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_digit()));
     let user_id = message["from_user_id"].as_str().filter(|s| {
         !s.is_empty()
-            && s.len() <= 128
+            // Meta's BSUID: a two-letter country prefix and a period, then up
+            // to 128 alphanumeric characters.
+            && s.len() <= 131
             && s.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"._:-".contains(&b))
     });
@@ -207,8 +209,14 @@ pub async fn enqueue(state: &AppState, payload: &Value) -> Result<(), AppError> 
     Ok(())
 }
 
+/// Replies sent per worker pass. The pass must return so approved
+/// notifications in the same worker loop keep running while inbound messages
+/// keep arriving; at one pass every three seconds this still exceeds the
+/// highest per-minute limit, which `claim` enforces across workers.
+const MAX_REPLIES_PER_PASS: usize = 10;
+
 pub async fn tick(state: &AppState) -> Result<(), AppError> {
-    loop {
+    for _ in 0..MAX_REPLIES_PER_PASS {
         let config = state.notifications();
         let Some(job) = repository::claim(
             state.db(),
@@ -272,6 +280,7 @@ pub async fn tick(state: &AppState) -> Result<(), AppError> {
         }
         repository::finish(state.db(), &job.id, status, id.as_deref(), error.as_deref()).await?;
     }
+    Ok(())
 }
 
 #[cfg(test)]

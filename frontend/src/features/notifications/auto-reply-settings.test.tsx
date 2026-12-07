@@ -34,6 +34,7 @@ async function open(values: Partial<AutoReplySettings> = {}) {
   expect(apiClient.get).not.toHaveBeenCalled()
   fireEvent.click(screen.getByRole('button', { name: 'Automatic reply' }))
   await screen.findByRole('checkbox', { name: 'Enable automatic replies' })
+  return client
 }
 
 beforeEach(() => vi.clearAllMocks())
@@ -108,6 +109,43 @@ describe('automatic reply settings', () => {
       ),
     )
     expect(apiClient.put).not.toHaveBeenCalled()
+  })
+
+  it('keeps unsaved edits through a background refetch', async () => {
+    const client = await open({ message: 'Contact our shop.' })
+    fireEvent.change(screen.getByLabelText('Reply message'), {
+      target: { value: 'Unsaved draft.' },
+    })
+    let finish = (_: unknown) => {}
+    vi.mocked(apiClient.get).mockReturnValue(
+      new Promise((resolve) => (finish = resolve)),
+    )
+    const refetch = client.refetchQueries({ queryKey: ['whatsapp-auto-reply'] })
+    await waitFor(() => expect(apiClient.get).toHaveBeenCalledTimes(2))
+    expect(screen.queryByText('Loading settings…')).toBeNull()
+    finish({ data: { ...settings, message: 'Contact our shop.' } })
+    await refetch
+    expect(screen.getByLabelText('Reply message').value).toBe('Unsaved draft.')
+  })
+
+  it('locks saving while turning off is pending', async () => {
+    await open({ enabled: true, message: 'Contact our shop.' })
+    let finish = (_: unknown) => {}
+    vi.mocked(apiClient.post).mockReturnValue(
+      new Promise((resolve) => (finish = resolve)),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Turn off now' }))
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: 'Save settings' })
+          .hasAttribute('disabled'),
+      ).toBe(true),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    expect(apiClient.put).not.toHaveBeenCalled()
+    finish({ data: { ...settings, message: 'Contact our shop.' } })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
   it('validates link destinations and the shorter text limit with a button', () => {

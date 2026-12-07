@@ -25,7 +25,6 @@ import type {
 
 export function AutoReplySettingsButton() {
   const [open, setOpen] = useState(false)
-  const query = useAutoReply(open)
   return (
     <>
       <Button variant="outline" onClick={() => setOpen(true)}>
@@ -40,25 +39,30 @@ export function AutoReplySettingsButton() {
               shop’s main contact number.
             </DialogDescription>
           </DialogHeader>
-          {(query.isPending || query.isFetching) && <p>Loading settings…</p>}
-          {query.isError && (
-            <div role="alert" className="space-y-2">
-              <p>Automatic reply settings could not be loaded.</p>
-              <Button variant="outline" onClick={() => void query.refetch()}>
-                Try again
-              </Button>
-            </div>
-          )}
-          {query.data && !query.isFetching && !query.isError && (
-            <AutoReplyForm
-              settings={query.data}
-              onClose={() => setOpen(false)}
-            />
-          )}
+          {open && <AutoReplyDialogBody onClose={() => setOpen(false)} />}
         </DialogContent>
       </Dialog>
     </>
   )
+}
+
+// Mounted only while the dialog is open, so each opening starts from a fresh
+// read. Once that read lands the form stays mounted: a background refetch
+// (reconnect, a mutation's cache write) must not discard unsaved edits.
+function AutoReplyDialogBody({ onClose }: { onClose: () => void }) {
+  const query = useAutoReply(true)
+  const loaded = query.data !== undefined && query.isFetchedAfterMount
+  if (loaded) return <AutoReplyForm settings={query.data} onClose={onClose} />
+  if (query.isError)
+    return (
+      <div role="alert" className="space-y-2">
+        <p>Automatic reply settings could not be loaded.</p>
+        <Button variant="outline" onClick={() => void query.refetch()}>
+          Try again
+        </Button>
+      </div>
+    )
+  return <p>Loading settings…</p>
 }
 
 function AutoReplyForm({
@@ -71,6 +75,9 @@ function AutoReplyForm({
   const mutation = useUpdateAutoReply()
   const disable = useDisableAutoReply()
   const [problem, setProblem] = useState('')
+  // Either request in flight locks both: a Save sent while "Turn off now" is
+  // pending could otherwise commit after it and switch replies back on.
+  const busy = mutation.isPending || disable.isPending
   const { enabled, message, cooldownHours, maxPerMinute } = settings
   const button = settings.button ?? null
   async function save(value: AutoReplyUpdate) {
@@ -109,7 +116,7 @@ function AutoReplyForm({
           replies. You can save the reply text while delivery is unavailable.
         </p>
       )}
-      <fieldset disabled={mutation.isPending} className="space-y-4">
+      <fieldset disabled={busy} className="space-y-4">
         <form.Field name="enabled">
           {(field) => (
             <label className="flex items-center gap-2 text-sm">
@@ -206,7 +213,7 @@ function AutoReplyForm({
           <Button
             type="button"
             variant="destructive"
-            disabled={mutation.isPending}
+            disabled={busy}
             onClick={async () => {
               setProblem('')
               try {
@@ -227,11 +234,11 @@ function AutoReplyForm({
           type="button"
           variant="outline"
           onClick={onClose}
-          disabled={mutation.isPending}
+          disabled={busy}
         >
           Cancel
         </Button>
-        <Button type="submit" disabled={mutation.isPending}>
+        <Button type="submit" disabled={busy}>
           {mutation.isPending ? 'Saving…' : 'Save settings'}
         </Button>
       </DialogFooter>

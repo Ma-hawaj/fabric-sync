@@ -428,3 +428,82 @@ async fn rejects_invalid_button_labels_urls_and_oversized_interactive_messages(p
     plain.message = "a".repeat(4096);
     assert!(update(&state, plain, "manager").await.is_ok());
 }
+
+#[sqlx::test]
+async fn full_length_business_scoped_user_ids_receive_replies(pool: PgPool) {
+    let (state, mock) = state(&pool).await;
+    update(&state, input(true), "manager").await.unwrap();
+    let bsuid = format!("US.{}", "a1".repeat(64));
+    assert_eq!(bsuid.len(), 131);
+    let mut body = event("wamid.long-bsuid", "");
+    body["entry"][0]["changes"][0]["value"]["messages"][0]["from_user_id"] = json!(bsuid);
+    enqueue(&state, &body).await.unwrap();
+    tick(&state).await.unwrap();
+    assert_eq!(mock.messages.lock().unwrap()[0]["recipient"], bsuid);
+    let mut body = event("wamid.too-long-bsuid", "");
+    body["entry"][0]["changes"][0]["value"]["messages"][0]["from_user_id"] =
+        json!(format!("{bsuid}b"));
+    enqueue(&state, &body).await.unwrap();
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM whatsapp_auto_replies WHERE inbound_message_id='wamid.too-long-bsuid'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[sqlx::test]
+async fn cooldown_starts_when_submission_starts_not_at_claim(pool: PgPool) {
+    let (state, _mock) = state(&pool).await;
+    update(&state, input(true), "manager").await.unwrap();
+    enqueue(&state, &event("wamid.delayed", "97333112233"))
+        .await
+        .unwrap();
+    let job = repository::claim(&pool, Some("test-phone"), true)
+        .await
+        .unwrap()
+        .unwrap();
+    let cooldowns: i64 = sqlx::query_scalar("SELECT count(*) FROM whatsapp_auto_reply_contacts")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(cooldowns, 0);
+    assert!(repository::mark_dispatch_started(&pool, &job.id)
+        .await
+        .unwrap());
+    let (started, cooldown): (DateTime<Utc>, DateTime<Utc>) = sqlx::query_as(
+        "SELECT r.dispatch_started_at, c.last_attempt_at FROM whatsapp_auto_replies r JOIN whatsapp_auto_reply_contacts c USING (phone_number_id, customer_key) WHERE r.inbound_message_id='wamid.delayed'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(started, cooldown);
+    // A second start is fenced and does not move the cooldown.
+    assert!(!repository::mark_dispatch_started(&pool, &job.id)
+        .await
+        .unwrap());
+}
+
+#[sqlx::test]
+async fn each_worker_pass_sends_a_bounded_number_of_replies(pool: PgPool) {
+    let (state, mock) = state(&pool).await;
+    let mut settings = input(true);
+    settings.max_per_minute = 60;
+    update(&state, settings, "manager").await.unwrap();
+    for n in 0..(MAX_REPLIES_PER_PASS + 3) {
+        enqueue(
+            &state,
+            &event(&format!("wamid.burst.{n}"), &format!("973331{n:05}")),
+        )
+        .await
+        .unwrap();
+    }
+    tick(&state).await.unwrap();
+    assert_eq!(mock.messages.lock().unwrap().len(), MAX_REPLIES_PER_PASS);
+    tick(&state).await.unwrap();
+    assert_eq!(
+        mock.messages.lock().unwrap().len(),
+        MAX_REPLIES_PER_PASS + 3
+    );
+}
