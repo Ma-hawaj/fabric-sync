@@ -23,7 +23,13 @@ export function parsePaidAmount(amount: string) {
   const parsed = amount === '' ? 0 : Number(amount)
   return {
     parsed,
-    valid: amount === '' || (!Number.isNaN(parsed) && parsed >= 0),
+    // At most two decimals: the ledger keeps cents, so a finer amount would be
+    // checked at one value and stored at another.
+    valid:
+      amount === '' ||
+      (!Number.isNaN(parsed) &&
+        parsed >= 0 &&
+        Math.abs(parsed * 100 - Math.round(parsed * 100)) < 1e-6),
     needsMethod: parsed > 0,
   }
 }
@@ -56,12 +62,16 @@ export function RepairPaymentFields({
         <Input
           id={`${idPrefix}-amount`}
           inputMode="decimal"
-          placeholder="0.000"
+          placeholder="0.00"
           value={amount}
           onChange={(e) => onAmountChange(e.target.value)}
         />
         <FieldError
-          errors={!valid ? [{ message: 'Enter a valid amount.' }] : []}
+          errors={
+            !valid
+              ? [{ message: 'Enter an amount with at most two decimals.' }]
+              : []
+          }
         />
       </Field>
 

@@ -2591,7 +2591,11 @@ pub async fn reprice_repair_line(
     }
     // A settled invoice is final: raising the price would reopen a balance on a
     // document the customer already paid in full.
-    if settled.amount_paid > 0.0 && round2(settled.amount_paid) >= round2(settled.net_total) {
+    let price_changes = round2(repository::repair_line_total(tx, item_id).await?) != charge;
+    if price_changes
+        && settled.amount_paid > 0.0
+        && round2(settled.amount_paid) >= round2(settled.net_total)
+    {
         return Err(AppError::BadRequest(
             "this repair invoice is already paid, so its price can no longer change".into(),
         ));

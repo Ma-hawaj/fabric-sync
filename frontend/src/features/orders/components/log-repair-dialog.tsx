@@ -231,7 +231,27 @@ export function LogRepairDialog({
                     title={`ORD-${order.orderNumber} · ${order.material}`}
                     draft={draftOf(order.id)}
                     onChange={(patch) => patchDraft(order.id, patch)}
-                    onRemove={onClearOrder}
+                    onRemove={
+                      onClearOrder &&
+                      (() => {
+                        // Changing the first garment resets the whole booking.
+                        const started =
+                          others.length > 0 ||
+                          paid !== '' ||
+                          updateMeasurement ||
+                          Object.values(drafts).some(
+                            (d) => d.reason || d.charge || d.notes,
+                          )
+                        if (
+                          !started ||
+                          window.confirm(
+                            'Change the first garment? Everything entered so far will be cleared.',
+                          )
+                        )
+                          onClearOrder()
+                      })
+                    }
+                    removeLabel="Change garment"
                     disabled={createRepair.isPending}
                   />
                   {others.map((other) => (

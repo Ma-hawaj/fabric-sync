@@ -28,6 +28,8 @@ interface GarmentCardProps {
   draft: GarmentDraft
   onChange: (patch: Partial<GarmentDraft>) => void
   onRemove?: () => void
+  /** The remove button's label; the first garment is "changed", not removed. */
+  removeLabel?: string
   disabled?: boolean
 }
 
@@ -39,6 +41,7 @@ export function RepairGarmentCard({
   draft,
   onChange,
   onRemove,
+  removeLabel = 'Remove',
   disabled,
 }: GarmentCardProps) {
   const id = (name: string) => `repair-${order?.id ?? title}-${name}`
@@ -55,7 +58,7 @@ export function RepairGarmentCard({
             onClick={onRemove}
             disabled={disabled}
           >
-            Remove
+            {removeLabel}
           </Button>
         )}
       </div>

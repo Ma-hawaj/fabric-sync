@@ -194,9 +194,16 @@ fn repair_received_time(status: RepairStatus, now: DateTime<Utc>) -> Option<Date
 }
 
 fn validate_receive_amount(amount: f64, payment_type: Option<PaymentType>) -> Result<(), AppError> {
-    if amount < 0.0 {
+    if !amount.is_finite() || amount < 0.0 {
         return Err(AppError::BadRequest(
             "a repair payment cannot be negative".to_string(),
+        ));
+    }
+    // The ledger stores whole fils-of-a-dinar cents (NUMERIC(10,2)); an amount
+    // with finer precision would be validated at one value and stored at another.
+    if (amount * 100.0 - (amount * 100.0).round()).abs() > 1e-6 {
+        return Err(AppError::BadRequest(
+            "a repair payment can have at most two decimal places".to_string(),
         ));
     }
     if amount > 0.0 && payment_type.is_none() {
@@ -2588,6 +2595,47 @@ mod repair_invoice_tests {
         .await;
         assert!(matches!(raised, Err(AppError::BadRequest(_))));
         assert_eq!(status(&db, repair.invoice_id).await.0, 11.0);
+    }
+
+    #[sqlx::test]
+    async fn a_paid_repair_still_accepts_a_reason_only_correction(db: PgPool) {
+        let (state, order_id, repair_id, repair) = open_repair(&db, 11.0).await;
+        update_repair(
+            &state,
+            order_id,
+            repair_id,
+            from_value(json!({ "status": "completed" })).unwrap(),
+            "test",
+        )
+        .await
+        .unwrap();
+        receive_repair(
+            &state,
+            order_id,
+            repair_id,
+            11.0,
+            Some(PaymentType::Cash),
+            "test",
+        )
+        .await
+        .unwrap();
+        update_repair(
+            &state,
+            order_id,
+            repair_id,
+            from_value(json!({ "reason": "Shortened sleeves" })).unwrap(),
+            "test",
+        )
+        .await
+        .unwrap();
+        assert_eq!(status(&db, repair.invoice_id).await.0, 11.0);
+    }
+
+    #[test]
+    fn payments_finer_than_a_cent_are_rejected() {
+        assert!(validate_receive_amount(1.0, Some(PaymentType::Cash)).is_ok());
+        assert!(validate_receive_amount(10.55, Some(PaymentType::Cash)).is_ok());
+        assert!(validate_receive_amount(1.005, Some(PaymentType::Cash)).is_err());
     }
 
     #[sqlx::test]
