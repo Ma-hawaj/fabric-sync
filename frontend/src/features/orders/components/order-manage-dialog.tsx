@@ -114,7 +114,7 @@ function OrderManageSession({
                 onOpenChange={setCollectOpen}
               />
             </PermissionGuard>
-            <PermissionGuard method="POST" path="/orders/:id/repairs">
+            <PermissionGuard method="POST" path="/repairs">
               <LogRepairDialog
                 order={repairOpen && !closed ? order : null}
                 onOpenChange={setRepairOpen}

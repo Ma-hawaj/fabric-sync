@@ -1,0 +1,46 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT m.customer_id,\n               o.order_number AS \"order_number!\",\n               i.branch_id,\n               i.issuing_branch_id,\n               i.collection_method\n        FROM orders o\n        JOIN measurements m ON m.id = o.measurement_id\n        JOIN invoices i ON i.id = o.invoice_id\n        WHERE o.id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "customer_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "order_number!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "issuing_branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "collection_method",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "99c6ec2260a1dbf52b247ab3cd50a78fdd1af378851c484c8976b6ab13e981db"
+}

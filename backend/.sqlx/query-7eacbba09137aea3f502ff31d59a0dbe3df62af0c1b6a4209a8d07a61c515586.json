@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO invoice_returns (invoice_id, request_id, request_hash, reason, amount, created_by, kind)\n        VALUES ($1, $2, $3, 'Repair cancelled', $4::float8, $5, 'cancellation')\n        RETURNING id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bytea",
+        "Float8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7eacbba09137aea3f502ff31d59a0dbe3df62af0c1b6a4209a8d07a61c515586"
+}

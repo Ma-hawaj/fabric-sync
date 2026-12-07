@@ -34,6 +34,7 @@ import { useSetAssignee } from '../hooks/use-set-assignee'
 import { useSetOrderStage } from '../hooks/use-set-order-stage'
 import { useUpdateOrder } from '../hooks/use-update-order'
 import { useUpdateRepair } from '../hooks/use-update-repair'
+import { printInvoiceDocument } from '@/features/invoices/lib/print-invoice'
 import { printRepairDocument } from '../lib/print-repair'
 import { ReceiveRepairDialog } from './receive-repair-dialog'
 import { NotificationDialog } from '@/features/notifications/notification-dialog'
@@ -492,10 +493,16 @@ function RepairsSection({
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Repairs</h3>
-        <PermissionGuard method="POST" path="/orders/:id/repairs">
+        <PermissionGuard method="POST" path="/repairs">
           <Button
             size="sm"
             variant="outline"
+            disabled={order.status !== 'collected'}
+            title={
+              order.status === 'collected'
+                ? undefined
+                : 'A repair can be opened once the customer has collected the order.'
+            }
             onClick={() => onLogRepair(order)}
           >
             Log Repair
@@ -535,17 +542,20 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
     orderNumber: order.orderNumber,
     invoiceId: order.invoiceId,
     invoiceNumber: order.invoiceNumber,
+    repairInvoiceId: item.invoiceId,
+    repairInvoiceNumber: item.invoiceNumber,
     customerName: order.customerName,
     customerMobile: order.customerMobile,
     material: order.material,
     reason: item.reason,
     reportedOn: item.reportedOn,
     charge: item.charge,
+    invoiceTotal: item.invoiceTotal,
+    balanceDue: item.balanceDue,
+    paymentStatus: item.paymentStatus,
     status: item.status,
     completedAt: item.completedAt,
     receivedAt: item.receivedAt,
-    receivedAmount: item.receivedAmount,
-    receivedPaymentType: item.receivedPaymentType,
     fixedMeasurementId: item.fixedMeasurementId,
     notes: item.notes,
   })
@@ -569,15 +579,27 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
     if (status === 'completed' && canNotify) setNotify(true)
   }
 
-  const handlePrint = () => {
+  const handlePrintSlip = () => {
     setIsPrinting(true)
     const pending = printRepairDocument(order.id, repair.id).finally(() =>
       setIsPrinting(false),
     )
     toast.promise(pending, {
-      loading: 'Preparing the repair receipt...',
-      success: 'Receipt ready — choose "Save as PDF" to download it.',
-      error: 'Could not prepare this receipt. Please try again.',
+      loading: 'Preparing the repair slip...',
+      success: 'Slip ready — choose "Save as PDF" to download it.',
+      error: 'Could not prepare this slip. Please try again.',
+    })
+  }
+
+  const handlePrint = () => {
+    setIsPrinting(true)
+    const pending = printInvoiceDocument(repair.invoiceId).finally(() =>
+      setIsPrinting(false),
+    )
+    toast.promise(pending, {
+      loading: 'Preparing the repair invoice...',
+      success: 'Invoice ready — choose "Save as PDF" to download it.',
+      error: 'Could not prepare this invoice. Please try again.',
     })
   }
 
@@ -588,8 +610,14 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
           <p className="font-medium">{repair.reason}</p>
           <p className="text-xs text-muted-foreground">
             Reported {repair.reportedOn}
+            {` — REP-${repair.invoiceNumber}`}
             {repair.charge > 0 &&
-              ` — ${currencyFormatter.format(repair.charge)}`}
+              ` · ${currencyFormatter.format(repair.charge)}${
+                // The balance belongs to the shared invoice, not this garment.
+                repair.balanceDue > 0 && repair.balanceDue < repair.invoiceTotal
+                  ? ` (${currencyFormatter.format(repair.balanceDue)} due on invoice)`
+                  : ''
+              }`}
           </p>
           {repair.status === 'received' && (
             <p className="text-xs text-muted-foreground">
@@ -597,8 +625,6 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
               {repair.receivedAt
                 ? ` ${new Date(repair.receivedAt).toLocaleDateString()}`
                 : ''}
-              {repair.receivedAmount > 0 &&
-                ` — ${currencyFormatter.format(repair.receivedAmount)}${repair.receivedPaymentType ? ` (${repair.receivedPaymentType})` : ''}`}
             </p>
           )}
           {repair.fixedMeasurementId && (
@@ -675,14 +701,25 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
             </Button>
           </PermissionGuard>
         )}
+        <PermissionGuard method="GET" path="/invoices/:id/document">
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-8 w-auto px-2"
+            disabled={isPrinting}
+            onClick={handlePrint}
+          >
+            Print invoice
+          </Button>
+        </PermissionGuard>
         <Button
           size="sm"
           variant="ghost"
           className="h-8 w-auto px-2"
           disabled={isPrinting}
-          onClick={handlePrint}
+          onClick={handlePrintSlip}
         >
-          Receipt
+          Print slip
         </Button>
       </div>
 

@@ -231,7 +231,7 @@
   },
   {
     "method": "POST",
-    "path": "/orders/:id/repairs",
+    "path": "/repairs",
     "roles": ["sales"]
   },
   {

@@ -59,6 +59,7 @@ export interface Customer {
 // Dates arrive as ISO strings and are parsed to Dates.
 export interface CustomerInvoiceSummary {
   id: string
+  kind?: 'sale' | 'repair'
   invoiceNumber: number
   invoiceDate: Date
   targetDate: Date | null

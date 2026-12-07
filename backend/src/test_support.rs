@@ -97,3 +97,49 @@ pub async fn invoice(
 pub async fn finish_stages(db: &PgPool, order: Uuid, pickup: Uuid) {
     sqlx::query("INSERT INTO order_stage_progress(order_id,stage_id,status,location_id) SELECT $1,id,'done',CASE WHEN requires_delivery THEN $2 ELSE NULL END FROM order_stages WHERE is_active").bind(order).bind(pickup).execute(db).await.unwrap();
 }
+
+/// A repair with its own invoice, as the service would issue it, for tests
+/// that need a repair row without going through the HTTP-shaped flow. The
+/// charge is VAT-inclusive, like every price.
+pub async fn repair(db: &PgPool, order_id: Uuid, reason: &str, charge: f64, status: &str) -> Uuid {
+    let invoice: Uuid = sqlx::query_scalar(
+        "INSERT INTO invoices(kind,total_price,vat_rate,taxable_amount,vat_amount,customer_id,branch_id,issuing_branch_id,collection_method)
+         SELECT 'repair',$2::numeric,0.10,round($2::numeric/1.10,2),$2::numeric-round($2::numeric/1.10,2),
+                m.customer_id,i.branch_id,i.issuing_branch_id,i.collection_method
+         FROM orders o JOIN measurements m ON m.id=o.measurement_id JOIN invoices i ON i.id=o.invoice_id
+         WHERE o.id=$1 RETURNING id",
+    )
+    .bind(order_id)
+    .bind(charge)
+    .fetch_one(db)
+    .await
+    .unwrap();
+    let item: Uuid = sqlx::query_scalar("INSERT INTO invoice_items(invoice_id,kind,description,quantity,unit_price,line_total) VALUES($1,'repair',$2,1,$3::numeric,$3::numeric) RETURNING id")
+        .bind(invoice)
+        .bind(format!("Repair — {reason}"))
+        .bind(charge)
+        .fetch_one(db)
+        .await
+        .unwrap();
+    sqlx::query_scalar(
+        "INSERT INTO order_repairs(order_id,invoice_id,invoice_item_id,reason,status,completed_at)
+         VALUES($1,$2,$3,$4,$5,CASE WHEN $5 IN ('completed','received') THEN now() END) RETURNING id",
+    )
+    .bind(order_id)
+    .bind(invoice)
+    .bind(item)
+    .bind(reason)
+    .bind(status)
+    .fetch_one(db)
+    .await
+    .unwrap()
+}
+
+/// Marks an order as handed over, the precondition for opening a repair on it.
+pub async fn collect(db: &PgPool, order_id: Uuid) {
+    sqlx::query("UPDATE orders SET status='collected',collected_at=now() WHERE id=$1")
+        .bind(order_id)
+        .execute(db)
+        .await
+        .unwrap();
+}

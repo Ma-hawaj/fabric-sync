@@ -7,11 +7,10 @@
 
 use minijinja::{context, Environment};
 use serde::Serialize;
-use std::collections::BTreeMap;
 
 use crate::{
     config::InvoiceBranding,
-    document::{format_amount, format_datetime, format_measurement, CURRENCY},
+    document::{format_datetime, format_measurement},
     error::AppError,
     features::customers::types::Measurement,
     state::AppState,
@@ -235,19 +234,10 @@ pub async fn render_repair_document(
     let env = environment(branding)?;
     let template = env.get_template(TEMPLATE_NAME)?;
 
-    let mut amounts = BTreeMap::new();
-    amounts.insert("charge".to_string(), format_amount(repair.charge));
-    amounts.insert(
-        "receivedAmount".to_string(),
-        format_amount(repair.received_amount),
-    );
-
     Ok(template.render(context! {
         repair => minijinja::Value::from_serialize(&repair),
         order => minijinja::Value::from_serialize(&detail),
         company => minijinja::Value::from_serialize(branding),
-        currency => CURRENCY,
-        amounts => minijinja::Value::from_serialize(&amounts),
         reported_on => repair.reported_on.to_string(),
         completed_at => repair
             .completed_at

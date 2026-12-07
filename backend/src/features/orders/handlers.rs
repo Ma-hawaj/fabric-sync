@@ -15,9 +15,9 @@ use crate::{
 use super::{
     document, repair_document, service,
     types::{
-        AssignStageInput, CollectOrderInput, CreateRepairInput, OrderDetail, OrderListItem,
-        ReceiveRepairInput, RepairListItem, RepairMeasurementFixInput, SetStageInput,
-        UpdateOrderInput, UpdateRepairInput,
+        AssignStageInput, CollectOrderInput, CreateRepairsInput, CreatedRepairs, OrderDetail,
+        OrderListItem, ReceiveRepairInput, RepairListItem, RepairMeasurementFixInput,
+        SetStageInput, UpdateOrderInput, UpdateRepairInput,
     },
 };
 
@@ -48,6 +48,16 @@ pub async fn order_document(
     Ok(Html(
         document::render_order_document(&state, order_id).await?,
     ))
+}
+
+/// The signed-in staff member's id. Money and invoices are never written under
+/// a made-up or blank name.
+fn staff_actor(user: &AuthenticatedUser) -> Result<&str, AppError> {
+    user.subject()
+        .filter(|subject| !subject.trim().is_empty())
+        .ok_or_else(|| {
+            AppError::Unauthorized("a user identity is required to record this change".into())
+        })
 }
 
 pub async fn collect_order(
@@ -98,13 +108,14 @@ pub async fn set_assignee(
     ))
 }
 
-pub async fn create_repair(
+/// Books in everything one customer brought back, on a single invoice.
+pub async fn create_repairs(
     State(state): State<AppState>,
-    Extension(_user): Extension<AuthenticatedUser>,
-    Path(order_id): Path<Uuid>,
-    Json(input): Json<CreateRepairInput>,
-) -> Result<Json<OrderListItem>, AppError> {
-    Ok(Json(service::create_repair(&state, order_id, input).await?))
+    Extension(user): Extension<AuthenticatedUser>,
+    Json(input): Json<CreateRepairsInput>,
+) -> Result<Json<CreatedRepairs>, AppError> {
+    let actor = staff_actor(&user)?;
+    Ok(Json(service::create_repairs(&state, input, actor).await?))
 }
 
 pub async fn update_repair(
@@ -114,8 +125,9 @@ pub async fn update_repair(
     Json(input): Json<UpdateRepairInput>,
 ) -> Result<Json<OrderListItem>, AppError> {
     crate::authorization::authorize_repair_update(user.roles(), &input)?;
+    let actor = staff_actor(&user)?;
     Ok(Json(
-        service::update_repair(&state, order_id, repair_id, input).await?,
+        service::update_repair(&state, order_id, repair_id, input, actor).await?,
     ))
 }
 
@@ -164,10 +176,11 @@ pub async fn list_all_repairs(
 
 pub async fn receive_repair(
     State(state): State<AppState>,
-    Extension(_user): Extension<AuthenticatedUser>,
+    Extension(user): Extension<AuthenticatedUser>,
     Path((order_id, repair_id)): Path<(Uuid, Uuid)>,
     Json(input): Json<ReceiveRepairInput>,
 ) -> Result<Json<OrderListItem>, AppError> {
+    let actor = staff_actor(&user)?;
     Ok(Json(
         service::receive_repair(
             &state,
@@ -175,6 +188,7 @@ pub async fn receive_repair(
             repair_id,
             input.amount,
             input.payment_type,
+            actor,
         )
         .await?,
     ))
@@ -191,9 +205,9 @@ pub async fn set_repair_measurement(
     ))
 }
 
-/// The printable repair slip, as HTML. Same pattern as the order document:
-/// fetched through `apiClient` and printed from an iframe, so it can carry an
-/// Authorization header.
+/// The printable repair slip for the workshop, as HTML: what is being fixed and
+/// which measurements changed. The customer's money document is the repair
+/// invoice, printed through the invoice document endpoint.
 pub async fn repair_document(
     State(state): State<AppState>,
     Extension(_user): Extension<AuthenticatedUser>,

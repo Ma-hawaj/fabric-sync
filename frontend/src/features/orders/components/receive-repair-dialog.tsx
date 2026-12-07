@@ -10,31 +10,15 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { Field, FieldError } from '@/components/ui/field'
 import { CURRENCY } from '@/lib/currency'
 import { useReceiveRepair } from '../hooks/use-receive-repair'
+import { parsePaidAmount, RepairPaymentFields } from './repair-payment-fields'
 import type { PaymentType, RepairListItem } from '../types/orders'
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
   style: 'currency',
   currency: CURRENCY,
 })
-
-const paymentTypeOptions: { value: PaymentType; label: string }[] = [
-  { value: 'benefit', label: 'Benefit' },
-  { value: 'cash', label: 'Cash' },
-  { value: 'card', label: 'Card' },
-  { value: 'coupon', label: 'Coupon' },
-]
 
 interface ReceiveRepairDialogProps {
   repair: RepairListItem | null
@@ -49,17 +33,19 @@ export function ReceiveRepairDialog({
   const [amount, setAmount] = useState('')
   const [paymentType, setPaymentType] = useState<PaymentType | ''>('')
 
-  // Prefill with the quoted charge — staff collecting for the repair usually
-  // take exactly that, and a free rework just confirms with zero.
+  // Prefill with what is still owed on the repair invoice (VAT included) —
+  // staff collecting for the repair usually take exactly that, and a free
+  // rework just confirms with zero.
   React.useEffect(() => {
-    setAmount(repair && repair.charge > 0 ? String(repair.charge) : '')
+    setAmount(repair && repair.balanceDue > 0 ? String(repair.balanceDue) : '')
     setPaymentType('')
   }, [repair?.id])
 
-  const parsedAmount = amount === '' ? 0 : Number(amount)
-  const amountValid =
-    amount === '' || (!Number.isNaN(parsedAmount) && parsedAmount >= 0)
-  const needsMethod = parsedAmount > 0
+  const {
+    parsed: parsedAmount,
+    valid: amountValid,
+    needsMethod,
+  } = parsePaidAmount(amount)
 
   const canConfirm =
     repair &&
@@ -112,52 +98,29 @@ export function ReceiveRepairDialog({
 
             <div className="space-y-1.5 text-sm">
               <div className="flex justify-between">
-                <span className="text-muted-foreground">Quoted charge</span>
-                <span>{currencyFormatter.format(repair.charge)}</span>
+                <span className="text-muted-foreground">
+                  Invoice REP-{repair.repairInvoiceNumber} (VAT included)
+                </span>
+                <span>{currencyFormatter.format(repair.invoiceTotal)}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-muted-foreground">Balance due</span>
+                <span>{currencyFormatter.format(repair.balanceDue)}</span>
               </div>
             </div>
 
-            <Field data-invalid={!amountValid}>
-              <Label htmlFor="repair-amount">Collected Now ({CURRENCY})</Label>
-              <Input
-                id="repair-amount"
-                inputMode="decimal"
-                placeholder="0.000"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-              />
-              <FieldError
-                errors={
-                  !amountValid ? [{ message: 'Enter a valid amount.' }] : []
-                }
-              />
-            </Field>
-
-            {needsMethod && (
-              <div className="space-y-1">
-                <Label htmlFor="repair-payment-type">Payment Method</Label>
-                <Select
-                  items={paymentTypeOptions}
-                  value={paymentType}
-                  onValueChange={(value: PaymentType) => setPaymentType(value)}
-                >
-                  <SelectTrigger id="repair-payment-type" className="w-full">
-                    <SelectValue placeholder="Select payment method..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {paymentTypeOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
+            <RepairPaymentFields
+              idPrefix="repair"
+              label="Collected Now"
+              amount={amount}
+              onAmountChange={setAmount}
+              paymentType={paymentType}
+              onPaymentTypeChange={setPaymentType}
+            />
 
             <p className="text-sm text-muted-foreground">
-              The money is recorded on this repair only — the invoice total is
-              untouched.
+              Recorded as a payment on the repair invoice. Leave the amount
+              empty to hand the garment over and collect the balance later.
             </p>
 
             <DialogFooter>

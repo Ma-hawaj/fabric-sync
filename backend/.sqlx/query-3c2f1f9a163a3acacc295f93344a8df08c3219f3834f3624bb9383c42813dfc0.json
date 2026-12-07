@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE order_repairs\n        SET reason = COALESCE($2, reason),\n            status = COALESCE($3, status),\n            notes = COALESCE($4, notes),\n            completed_at = CASE WHEN $3::text IS NULL THEN completed_at ELSE $5 END\n        WHERE id = $1\n        RETURNING id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "3c2f1f9a163a3acacc295f93344a8df08c3219f3834f3624bb9383c42813dfc0"
+}
