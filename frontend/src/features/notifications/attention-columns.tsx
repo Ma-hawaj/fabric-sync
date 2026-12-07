@@ -208,7 +208,7 @@ export function getAttentionColumns({
           item.eligible &&
           !needsDeliveryCheck(item)
         return (
-          <div className="flex items-center gap-1">
+          <div className="flex items-center justify-between gap-1">
             <Button
               variant="outline"
               size="sm"
