@@ -4,6 +4,7 @@ pub mod gift_cards;
 pub mod health;
 pub mod invoices;
 pub mod locations;
+pub mod material_families;
 pub mod materials;
 pub mod notifications;
 pub mod order_stages;

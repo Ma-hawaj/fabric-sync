@@ -66,6 +66,21 @@
   },
   {
     "method": "GET",
+    "path": "/material-families",
+    "roles": ["sales", "production", "inventory"]
+  },
+  {
+    "method": "POST",
+    "path": "/material-families",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "PATCH",
+    "path": "/material-families/:id",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "GET",
     "path": "/products",
     "roles": ["sales", "inventory"]
   },

@@ -21,9 +21,11 @@ export interface InventoryFormValues {
   name: string
   sku: string
   unit: string
-  // Fabric family grouping this material's colour variants; blank means
-  // ungrouped, matching the backend's NULL.
-  family: string
+  // Fabric family this colour joins; blank means ungrouped, matching the
+  // backend's NULL. A family colour follows the family's price unless
+  // `ownPrice` is set.
+  familyId: string
+  ownPrice: boolean
 
   juniorPrice: NumberInput
   normalPrice: NumberInput
@@ -64,7 +66,8 @@ export function createEmptyInventoryForm(): InventoryFormValues {
     name: '',
     sku: '',
     unit: 'meters',
-    family: '',
+    familyId: '',
+    ownPrice: false,
     juniorPrice: '',
     normalPrice: '',
     largePrice: '',

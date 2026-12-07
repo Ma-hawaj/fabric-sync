@@ -17,11 +17,14 @@ Mapping decisions worth knowing:
    non-numeric colour the code already ends with is not appended twice
    (``SEMI BLACK`` + ``BLACK`` stays ``SEMI BLACK`` — numeric coincidences
    such as code ``801`` + colour ``1`` always append, giving ``801-1``).
- * ``materials.family`` is the whitespace-collapsed Name (``Zabrjad``), so
-   the inventory table can cluster a fabric's colours behind one filter.
-   ``unit`` is ``'meters'``. ``PRICE INC. VAT`` populates garment prices:
-   ``normal_price`` and ``large_price`` use the sheet price, and
-   ``junior_price`` is 70% of that price rounded up to whole BHD.
+ * Each colour joins a ``material_families`` row named after the
+   whitespace-collapsed Name (``Zabrjad``), created when missing. The family
+   carries the garment price; a colour stores its own price only when it
+   differs from its family's (an override). ``unit`` is ``'meters'``.
+   ``PRICE INC. VAT`` populates garment prices: ``normal_price`` and
+   ``large_price`` use the sheet price, and ``junior_price`` is 70% of that
+   price rounded up to whole BHD. A new family takes the price of the first
+   colour imported into it.
    ``Yard`` is ignored (25 yards = 22.86 meters is already baked into the
    ``MATERS`` figure) and so are the two ``Stock`` piece-count columns —
    piece counts have no schema home; meters are what ``material_stock`` tracks.
@@ -32,7 +35,7 @@ Mapping decisions worth knowing:
    and pickup capabilities are not inferred from inventory.
  * Re-runs add again: ``materials`` has no UNIQUE key, so an existing
    (name, sku) row is reused but its stock grows a second time (its family
-   and prices are backfilled when still NULL). Use ``--mode set`` to overwrite the
+   is backfilled when missing, and its price when it has none to follow). Use ``--mode set`` to overwrite the
    branch quantity instead, or ingest once into a fresh database. The whole
    write happens in one transaction and rolls back on error.
 
@@ -251,16 +254,60 @@ def choose_branch(conn, branch_arg: str | None,
     return select_branch(conn, branch_arg, "holds_stock", DEFAULT_BRANCH, report)
 
 
+PRICE_FIELDS = ("junior_price", "normal_price", "large_price")
+
+
+def group_prices(group: dict) -> tuple | None:
+    prices = tuple(group.get(field) for field in PRICE_FIELDS)
+    return prices if all(p is not None for p in prices) else None
+
+
+def ensure_family(cur, name: str, prices: tuple | None,
+                  report: Report) -> tuple[object, tuple | None]:
+    """Return (family id, family prices), creating the family when missing.
+
+    A new family takes ``prices``; an existing unpriced family is given them.
+    """
+    cur.execute(
+        "INSERT INTO material_families "
+        "(name, junior_price, normal_price, large_price) "
+        "VALUES (%s, %s, %s, %s) ON CONFLICT (name) DO NOTHING RETURNING id",
+        (name, *(prices or (None, None, None))),
+    )
+    if cur.fetchone() is not None:
+        report.count("material families created")
+    if prices is not None:
+        cur.execute(
+            "UPDATE material_families SET junior_price = %s, normal_price = %s, "
+            "large_price = %s WHERE name = %s AND normal_price IS NULL",
+            (*prices, name),
+        )
+    cur.execute(
+        "SELECT id, junior_price, normal_price, large_price "
+        "FROM material_families WHERE name = %s",
+        (name,),
+    )
+    family_id, *family_prices = cur.fetchone()
+    family_prices = tuple(family_prices)
+    return family_id, (family_prices if family_prices[1] is not None else None)
+
+
 def perform_insert(conn, groups: dict, branch_id: object, branch_label: str,
                    report: Report, mode: str) -> None:
     require_branch(conn, branch_id, "holds_stock")
     with conn.cursor() as cur:
         for (name, sku), group in sorted(groups.items(),
                                          key=lambda kv: (kv[0][0], kv[0][1] or "")):
+            prices = group_prices(group)
+            family_id, family_prices = ensure_family(
+                cur, group["family"], prices, report)
+            # A colour priced like its family follows the family; only a
+            # different price is stored on the colour, as an override.
+            own = prices if prices is not None and prices != family_prices else None
             # materials.name is not unique, so match with LIMIT 1 rather
             # than ON CONFLICT (same precedent as ingest_xlsm.py).
             cur.execute(
-                "SELECT id, family FROM materials WHERE name = %s "
+                "SELECT id, family_id FROM materials WHERE name = %s "
                 "AND sku IS NOT DISTINCT FROM %s LIMIT 1",
                 (name, sku),
             )
@@ -268,43 +315,33 @@ def perform_insert(conn, groups: dict, branch_id: object, branch_label: str,
             if row is None:
                 cur.execute(
                     "INSERT INTO materials "
-                    "(name, sku, unit, family, junior_price, normal_price, large_price) "
+                    "(name, sku, unit, family_id, junior_price, normal_price, large_price) "
                     "VALUES (%s, %s, 'meters', %s, %s, %s, %s) RETURNING id",
-                    (
-                        name,
-                        sku,
-                        group["family"],
-                        group["junior_price"],
-                        group["normal_price"],
-                        group["large_price"],
-                    ),
+                    (name, sku, family_id, *(own or (None, None, None))),
                 )
                 material_id = cur.fetchone()[0]
                 report.count("materials created")
             else:
-                material_id, family = row
-                if family is None:
+                material_id, existing_family = row
+                if existing_family is None:
                     cur.execute(
-                        "UPDATE materials SET family = %s WHERE id = %s",
-                        (group["family"], material_id),
+                        "UPDATE materials SET family_id = %s WHERE id = %s",
+                        (family_id, material_id),
                     )
                     report.count("materials backfilled with family")
-                cur.execute(
-                    "UPDATE materials SET "
-                    "junior_price = COALESCE(junior_price, %s), "
-                    "normal_price = COALESCE(normal_price, %s), "
-                    "large_price = COALESCE(large_price, %s) "
-                    "WHERE id = %s "
-                    "AND (junior_price IS NULL OR normal_price IS NULL OR large_price IS NULL)",
-                    (
-                        group["junior_price"],
-                        group["normal_price"],
-                        group["large_price"],
-                        material_id,
-                    ),
-                )
-                if cur.rowcount:
-                    report.count("materials backfilled with prices")
+                # Only a colour with no price at all — none of its own and no
+                # family price to follow — is given the sheet's.
+                if own is not None:
+                    cur.execute(
+                        "UPDATE materials m SET "
+                        "junior_price = %s, normal_price = %s, large_price = %s "
+                        "WHERE m.id = %s AND m.normal_price IS NULL "
+                        "AND NOT EXISTS (SELECT 1 FROM material_families f "
+                        "WHERE f.id = m.family_id AND f.normal_price IS NOT NULL)",
+                        (*own, material_id),
+                    )
+                    if cur.rowcount:
+                        report.count("materials backfilled with prices")
                 report.count("materials reused")
             if mode == "set":
                 cur.execute(

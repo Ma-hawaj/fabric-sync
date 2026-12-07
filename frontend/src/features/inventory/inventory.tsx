@@ -1,6 +1,6 @@
 import { PermissionGuard } from '@/components/permission-guard'
 import { useMemo, useState } from 'react'
-import { PlusIcon } from 'lucide-react'
+import { LayersIcon, PlusIcon } from 'lucide-react'
 import { useDataTable } from '@/hooks/use-data-table'
 import { Button } from '@/components/ui/button'
 import { DataTable } from '@/components/data-table/data-table'
@@ -11,15 +11,21 @@ import { AddStockDialog } from './components/add-stock-dialog'
 import { EditMaterialDialog } from './components/edit-material-dialog'
 import { TransferStockDialog } from './components/transfer-stock-dialog'
 import { RemoveStockDialog } from './components/remove-stock-dialog'
+import { MaterialFamiliesDialog } from './components/material-families-dialog'
 import { useAllLocations } from '@/features/locations/hooks/use-locations'
 import { useListParams } from '@/hooks/use-list-params'
 import { useInventory } from './hooks/use-inventory'
+import { useAllMaterialFamilies } from './hooks/use-material-families'
 import type { Material } from './types/inventory'
 
 export function InventoryPage() {
   // Unfiltered on purpose: this facet lists where stock already sits, so a
   // since-deactivated location should stay selectable here.
   const { data: locations } = useAllLocations()
+  // Declared filter options for the Family column, and the family pickers.
+  const { data: families } = useAllMaterialFamilies()
+  const [familiesOpen, setFamiliesOpen] = useState(false)
+  const [addColourOf, setAddColourOf] = useState<Material | null>(null)
   const [addStockOpen, setAddStockOpen] = useState(false)
   const [addStockMaterial, setAddStockMaterial] = useState<Material | null>(
     null,
@@ -43,11 +49,18 @@ export function InventoryPage() {
         setEditMaterial,
         setTransferMaterial,
         (material) => {
+          setAddColourOf(null)
           setAddStockMaterial(material)
           setAddStockOpen(true)
         },
+        families,
+        (material) => {
+          setAddStockMaterial(null)
+          setAddColourOf(material)
+          setAddStockOpen(true)
+        },
       ),
-    [locations],
+    [locations, families],
   )
 
   const { searchParams } = useListParams({ columns })
@@ -85,17 +98,24 @@ export function InventoryPage() {
             Material availability across all locations.
           </p>
         </div>
-        <PermissionGuard method="POST" path="/materials">
-          <Button
-            onClick={() => {
-              setAddStockMaterial(null)
-              setAddStockOpen(true)
-            }}
-          >
-            <PlusIcon className="h-4 w-4" />
-            Add Stock
+        <div className="flex gap-2">
+          <Button variant="outline" onClick={() => setFamiliesOpen(true)}>
+            <LayersIcon className="h-4 w-4" />
+            Families
           </Button>
-        </PermissionGuard>
+          <PermissionGuard method="POST" path="/materials">
+            <Button
+              onClick={() => {
+                setAddStockMaterial(null)
+                setAddColourOf(null)
+                setAddStockOpen(true)
+              }}
+            >
+              <PlusIcon className="h-4 w-4" />
+              Add Stock
+            </Button>
+          </PermissionGuard>
+        </div>
       </div>
 
       <DataTable isLoading={isLoading} isFetching={isFetching} table={table}>
@@ -106,6 +126,12 @@ export function InventoryPage() {
         open={addStockOpen}
         onOpenChange={setAddStockOpen}
         material={addStockMaterial}
+        colourOf={addColourOf}
+      />
+
+      <MaterialFamiliesDialog
+        open={familiesOpen}
+        onOpenChange={setFamiliesOpen}
       />
 
       <InventoryDetailsSheet

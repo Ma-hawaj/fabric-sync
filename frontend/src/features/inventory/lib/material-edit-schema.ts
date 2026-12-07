@@ -1,22 +1,33 @@
 import { z } from 'zod'
-import { moneyInputSchema } from '@/lib/money'
 import type { Material } from '../types/inventory'
+import { colourPriceIssues } from './colour-pricing'
 
-export const materialEditSchema = z.object({
-  name: z.string().trim().min(1, 'Enter a material name.'),
-  sku: z.string(),
-  family: z.string(),
-  unit: z.string().trim().min(1, 'Pick a unit.'),
-  juniorPrice: moneyInputSchema,
-  normalPrice: moneyInputSchema,
-  largePrice: moneyInputSchema,
-})
+const priceInputSchema = z.union([z.number(), z.literal('')])
 
+export const materialEditSchema = z
+  .object({
+    name: z.string().trim().min(1, 'Enter a material name.'),
+    sku: z.string(),
+    familyId: z.string(),
+    ownPrice: z.boolean(),
+    unit: z.string().trim().min(1, 'Pick a unit.'),
+    juniorPrice: priceInputSchema,
+    normalPrice: priceInputSchema,
+    largePrice: priceInputSchema,
+  })
+  .superRefine((value, ctx) => {
+    for (const issue of colourPriceIssues(value))
+      ctx.addIssue({ code: 'custom', ...issue })
+  })
+
+// The price fields start at the effective price, so ticking "own price" on a
+// colour that follows its family begins from the family's figures.
 export function materialEditValues(material: Material) {
   return {
     name: material.name,
     sku: material.sku ?? '',
-    family: material.family ?? '',
+    familyId: material.familyId ?? '',
+    ownPrice: material.priceOverridden,
     unit: material.unit,
     juniorPrice: material.juniorPrice ?? ('' as const),
     normalPrice: material.normalPrice ?? ('' as const),

@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { isMoney } from '@/lib/money'
+import { colourPriceIssues } from './colour-pricing'
 
 // A blank string means "not entered yet" — mirrors NumberInput in
 // types/inventory-form.ts.
@@ -39,8 +39,9 @@ export const inventoryFormSchema = z
     name: z.string(),
     sku: z.string(),
     unit: z.string(),
-    // Optional free text — blank stays blank and is sent as null.
-    family: z.string(),
+    // Optional — blank stays ungrouped and is sent as null.
+    familyId: z.string(),
+    ownPrice: z.boolean(),
     juniorPrice: z.union([z.number(), z.literal('')]),
     normalPrice: z.union([z.number(), z.literal('')]),
     largePrice: z.union([z.number(), z.literal('')]),
@@ -64,19 +65,8 @@ export const inventoryFormSchema = z
     }
 
     if (value.mode === 'new') {
-      for (const field of [
-        'juniorPrice',
-        'normalPrice',
-        'largePrice',
-      ] as const) {
-        if (!isMoney(value[field]))
-          ctx.addIssue({
-            code: 'custom',
-            message:
-              'Enter a nonnegative price with at most two decimal places.',
-            path: [field],
-          })
-      }
+      for (const issue of colourPriceIssues(value))
+        ctx.addIssue({ code: 'custom', ...issue })
     }
 
     const seenLocations = new Set<string>()

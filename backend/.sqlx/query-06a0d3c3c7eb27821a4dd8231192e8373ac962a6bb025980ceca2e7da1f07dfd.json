@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE material_families\n        SET name = COALESCE($2, name),\n            junior_price = COALESCE($3::float8, junior_price),\n            normal_price = COALESCE($4::float8, normal_price),\n            large_price = COALESCE($5::float8, large_price)\n        WHERE id = $1\n        RETURNING normal_price IS NOT NULL AS \"priced!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "priced!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Float8",
+        "Float8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "06a0d3c3c7eb27821a4dd8231192e8373ac962a6bb025980ceca2e7da1f07dfd"
+}

@@ -5,12 +5,15 @@ import {
   MinusIcon,
   PencilIcon,
   ArrowRightLeftIcon,
+  PaletteIcon,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
 import { RowActions } from '@/components/data-table/row-actions'
 import type { Location } from '@/features/locations/types/location'
 import type { Material } from '../types/inventory'
+import type { MaterialFamily } from '../types/material-family'
+import { familyPriceLabel } from './colour-price-fields'
 
 function totalQuantity(material: Material) {
   return material.locations.reduce((sum, l) => sum + l.quantity, 0)
@@ -23,6 +26,8 @@ export const getInventoryColumns = (
   onEdit: (material: Material) => void,
   onTransfer: (material: Material) => void,
   onAddStock: (material: Material) => void,
+  families: MaterialFamily[],
+  onAddColour: (material: Material) => void,
 ) =>
   defineColumns<Material>()([
     {
@@ -68,7 +73,8 @@ export const getInventoryColumns = (
     },
     {
       // Fabric family shared by a fabric's colour variants — filtering here
-      // (e.g. "Zabrjad") clusters every colour of one fabric together.
+      // (e.g. "Zabrjad") clusters every colour of one fabric together. The
+      // options are declared from the families list, not the page on screen.
       accessorKey: 'family',
       header: ({ column }) => (
         <DataTableColumnHeader column={column} label="Family" />
@@ -83,8 +89,32 @@ export const getInventoryColumns = (
       meta: {
         label: 'Family',
         placeholder: 'Filter family...',
-        variant: 'text',
+        variant: 'multiSelect',
+        options: families.map((family) => ({
+          label: family.name,
+          value: family.name,
+        })),
       },
+    },
+    {
+      // Sorted by the normal price; shows all three tiers. A family colour
+      // with its own price is flagged, since it no longer moves with the
+      // family's price.
+      accessorKey: 'normalPrice',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} label="Price" />
+      ),
+      cell: ({ row }) => (
+        <div className="flex items-center gap-1.5 whitespace-nowrap tabular-nums">
+          <span>{familyPriceLabel(row.original)}</span>
+          {row.original.priceOverridden && (
+            <Badge variant="outline">Own price</Badge>
+          )}
+        </div>
+      ),
+      enableSorting: true,
+      enableColumnFilter: false,
+      meta: { label: 'Price' },
     },
     {
       id: 'locations',
@@ -156,6 +186,17 @@ export const getInventoryColumns = (
               icon: PlusIcon,
               onClick: () => onAddStock(row.original),
             },
+            // Only a family colour has a family to add a sibling to.
+            ...(row.original.familyId
+              ? [
+                  {
+                    label: 'Add Colour',
+                    permission: { method: 'POST', path: '/materials' },
+                    icon: PaletteIcon,
+                    onClick: () => onAddColour(row.original),
+                  },
+                ]
+              : []),
             {
               label: 'Move Stock',
               permission: { method: 'PATCH', path: '/materials/:id' },

@@ -9,9 +9,8 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { NumberField, SelectField, TextField } from '@/components/form/fields'
+import { SelectField, TextField } from '@/components/form/fields'
 import { ApiError } from '@/lib/api'
-import { CURRENCY } from '@/lib/currency'
 import {
   JUNIOR_BELOW_METRES,
   LARGE_ABOVE_METRES,
@@ -22,6 +21,8 @@ import {
   materialEditValues,
 } from '../lib/material-edit-schema'
 import { useUpdateMaterial } from '../hooks/use-update-material'
+import { useAllMaterialFamilies } from '../hooks/use-material-families'
+import { ColourPriceFields } from './colour-price-fields'
 import type { Material } from '../types/inventory'
 
 export function EditMaterialDialog({
@@ -63,6 +64,7 @@ function EditMaterialForm({
   onClose: () => void
 }) {
   const mutation = useUpdateMaterial()
+  const { data: families } = useAllMaterialFamilies()
   const form = useForm({
     defaultValues: materialEditValues(material),
     validators: { onSubmit: materialEditSchema },
@@ -100,27 +102,17 @@ function EditMaterialForm({
         <TextField form={form} name="name" label="Name" />
         <TextField form={form} name="sku" label="SKU" />
       </div>
-      <TextField form={form} name="family" label="Family" />
       <SelectField
         form={form}
         name="unit"
         label="Unit"
         options={Array.from(new Set([...UNITS, material.unit]))}
       />
-      <div className="space-y-3">
-        <p className="text-sm font-medium">
-          Garment prices incl. VAT ({CURRENCY})
-        </p>
-        <p className="text-xs text-muted-foreground">
-          Junior below {JUNIOR_BELOW_METRES} m; normal {JUNIOR_BELOW_METRES}–
-          {LARGE_ABOVE_METRES} m inclusive; large above {LARGE_ABOVE_METRES} m.
-        </p>
-        <div className="grid gap-3 sm:grid-cols-3">
-          <NumberField form={form} name="juniorPrice" label="Junior price" />
-          <NumberField form={form} name="normalPrice" label="Normal price" />
-          <NumberField form={form} name="largePrice" label="Large price" />
-        </div>
-      </div>
+      <ColourPriceFields form={form} families={families} />
+      <p className="text-xs text-muted-foreground">
+        Junior below {JUNIOR_BELOW_METRES} m; normal {JUNIOR_BELOW_METRES}–
+        {LARGE_ABOVE_METRES} m inclusive; large above {LARGE_ABOVE_METRES} m.
+      </p>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>
           Cancel

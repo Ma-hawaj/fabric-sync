@@ -643,6 +643,27 @@ class DatabaseIntegrationTests(unittest.TestCase):
             cur.execute("SELECT holds_stock,produces_orders FROM branch WHERE id=%s", (workshop,))
             self.assertEqual(cur.fetchone(), (False, True))
 
+    def test_stock_import_prices_the_family_and_overrides_only_odd_colours(self):
+        warehouse = self.new_branch("Warehouse", stock=True)
+
+        def colour(name, normal):
+            return {"family": "Zabrjad", "meters": Decimal("5.00"),
+                    "junior_price": Decimal("14.00"), "normal_price": Decimal(normal),
+                    "large_price": Decimal(normal)}
+
+        groups = {("Zabrjad 1", "GS-1"): colour("Zabrjad 1", "20.00"),
+                  ("Zabrjad 2", "GS-2"): colour("Zabrjad 2", "20.00"),
+                  ("Zabrjad 3", "GS-3"): colour("Zabrjad 3", "25.00")}
+        storage.perform_insert(self.conn, groups, warehouse, "Warehouse", storage.Report(), "set")
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT name, normal_price FROM material_families")
+            self.assertEqual(cur.fetchall(), [("Zabrjad", Decimal("20.00"))])
+            cur.execute("SELECT m.name, m.normal_price, f.name FROM materials m "
+                        "JOIN material_families f ON f.id = m.family_id ORDER BY m.name")
+            self.assertEqual(cur.fetchall(), [("Zabrjad 1", None, "Zabrjad"),
+                                              ("Zabrjad 2", None, "Zabrjad"),
+                                              ("Zabrjad 3", Decimal("25.00"), "Zabrjad")])
+
     def test_workbook_insert_payments_repairs_and_idempotent_rerun(self):
         """Workbook insert payments repairs and idempotent rerun."""
         fixture = ReadWorkbookTests()

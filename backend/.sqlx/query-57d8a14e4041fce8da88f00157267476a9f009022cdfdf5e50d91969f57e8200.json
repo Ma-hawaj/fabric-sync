@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE materials\n            SET junior_price = NULL, normal_price = NULL, large_price = NULL\n            WHERE family_id = $1 AND normal_price IS NOT NULL\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "57d8a14e4041fce8da88f00157267476a9f009022cdfdf5e50d91969f57e8200"
+}

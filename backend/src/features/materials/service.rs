@@ -9,7 +9,7 @@ use crate::{
 use super::{
     repository,
     types::{
-        AddStockInput, CreateMaterialInput, Material, MaterialPrices, StockEntryInput,
+        AddStockInput, CreateMaterialInput, Material, MaterialPrices, PriceInput, StockEntryInput,
         TransferStockInput, UpdateMaterialInput,
     },
 };
@@ -31,14 +31,14 @@ pub async fn create_material(
     state: &AppState,
     input: CreateMaterialInput,
 ) -> Result<Material, AppError> {
-    validate_prices(&input.prices)?;
+    let prices = colour_prices(input.family_id, &input.prices)?;
     let material_id = repository::create_material(
         state,
         &input.name,
         input.sku.as_deref(),
         &input.unit,
-        input.family.as_deref(),
-        &input.prices,
+        input.family_id,
+        prices.as_ref(),
         &input.entries,
     )
     .await?;
@@ -50,11 +50,41 @@ pub async fn create_material(
         .expect("material was just created"))
 }
 
-fn validate_prices(prices: &MaterialPrices) -> Result<(), AppError> {
-    for value in [prices.junior_price, prices.normal_price, prices.large_price] {
-        crate::features::pricing::service::validate_amount(value)?;
+/// Turns the three optional wire prices into all-or-nothing tier prices,
+/// validating each amount. Shared with `material_families`, whose prices
+/// follow the same rules.
+pub(crate) fn prices_from_input(input: &PriceInput) -> Result<Option<MaterialPrices>, AppError> {
+    match (input.junior_price, input.normal_price, input.large_price) {
+        (None, None, None) => Ok(None),
+        (Some(junior_price), Some(normal_price), Some(large_price)) => {
+            for value in [junior_price, normal_price, large_price] {
+                crate::features::pricing::service::validate_amount(value)?;
+            }
+            Ok(Some(MaterialPrices {
+                junior_price,
+                normal_price,
+                large_price,
+            }))
+        }
+        _ => Err(AppError::BadRequest(
+            "enter the junior, normal and large prices together".into(),
+        )),
     }
-    Ok(())
+}
+
+/// A colour in a family may leave its prices out and follow the family's;
+/// an ungrouped material has nothing to fall back on, so it must price itself.
+fn colour_prices(
+    family_id: Option<Uuid>,
+    input: &PriceInput,
+) -> Result<Option<MaterialPrices>, AppError> {
+    let prices = prices_from_input(input)?;
+    if prices.is_none() && family_id.is_none() {
+        return Err(AppError::BadRequest(
+            "enter prices, or pick a family for this material to take its price from".into(),
+        ));
+    }
+    Ok(prices)
 }
 
 pub async fn update_material(
@@ -62,7 +92,7 @@ pub async fn update_material(
     id: Uuid,
     mut input: UpdateMaterialInput,
 ) -> Result<Material, AppError> {
-    validate_prices(&input.prices)?;
+    let prices = colour_prices(input.family_id, &input.prices)?;
     input.name = input.name.trim().to_string();
     input.unit = input.unit.trim().to_string();
     if input.name.is_empty() || input.unit.is_empty() {
@@ -74,11 +104,7 @@ pub async fn update_material(
         .sku
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty());
-    input.family = input
-        .family
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
-    if !repository::update_material(state, id, &input).await? {
+    if !repository::update_material(state, id, &input, prices.as_ref()).await? {
         return Err(AppError::NotFound(format!("material {id} not found")));
     }
     get_material(state, id).await
@@ -214,6 +240,54 @@ pub async fn remove_stock(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn price_input(prices: [Option<f64>; 3]) -> PriceInput {
+        PriceInput {
+            junior_price: prices[0],
+            normal_price: prices[1],
+            large_price: prices[2],
+        }
+    }
+
+    #[test]
+    fn prices_are_all_or_nothing_and_validated() {
+        assert_eq!(prices_from_input(&price_input([None; 3])).unwrap(), None);
+        assert_eq!(
+            prices_from_input(&price_input([Some(10.0), Some(20.0), Some(30.5)])).unwrap(),
+            Some(MaterialPrices {
+                junior_price: 10.0,
+                normal_price: 20.0,
+                large_price: 30.5,
+            })
+        );
+        for partial in [
+            [Some(1.0), None, None],
+            [None, Some(1.0), Some(1.0)],
+            [Some(-1.0), Some(1.0), Some(1.0)],
+            [Some(1.001), Some(1.0), Some(1.0)],
+        ] {
+            assert!(
+                prices_from_input(&price_input(partial)).is_err(),
+                "{partial:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn only_a_family_colour_may_leave_its_price_to_the_family() {
+        let family = Some(Uuid::new_v4());
+        assert_eq!(
+            colour_prices(family, &price_input([None; 3])).unwrap(),
+            None
+        );
+        assert!(matches!(
+            colour_prices(None, &price_input([None; 3])),
+            Err(AppError::BadRequest(_))
+        ));
+        assert!(colour_prices(None, &price_input([Some(1.0); 3]))
+            .unwrap()
+            .is_some());
+    }
 
     fn entries(quantities: &[f64]) -> Vec<StockEntryInput> {
         quantities

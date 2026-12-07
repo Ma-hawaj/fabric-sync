@@ -13,6 +13,12 @@ use super::types::{
 // `total_quantity` and `location_names` mirror what the inventory table derives
 // per row in the browser. They are computed by the same `GROUP BY` that builds
 // the JSON, so filtering and sorting on them costs nothing extra.
+//
+// Prices are the effective ones: a colour's own price wins, otherwise its
+// family's (both are all-or-nothing, so coalescing column by column never
+// mixes the two). `price_overridden` tells a family colour with its own price
+// apart from one following the family. Keep `effective_prices` below in
+// step with this rule.
 const SPEC: ListSpec = ListSpec {
     base_sql: r#"
         SELECT
@@ -20,10 +26,12 @@ const SPEC: ListSpec = ListSpec {
             m.name,
             m.sku,
             m.unit,
-            m.family,
-            m.junior_price::float8 AS junior_price,
-            m.normal_price::float8 AS normal_price,
-            m.large_price::float8 AS large_price,
+            m.family_id,
+            f.name AS family,
+            COALESCE(m.junior_price, f.junior_price)::float8 AS junior_price,
+            COALESCE(m.normal_price, f.normal_price)::float8 AS normal_price,
+            COALESCE(m.large_price, f.large_price)::float8 AS large_price,
+            (m.family_id IS NOT NULL AND m.normal_price IS NOT NULL) AS price_overridden,
             COALESCE(sum(ms.quantity), 0)::float8 AS total_quantity,
             COALESCE(
                 array_agg(b.name ORDER BY b.name) FILTER (WHERE ms.id IS NOT NULL),
@@ -43,16 +51,26 @@ const SPEC: ListSpec = ListSpec {
                 '[]'
             ) AS locations
         FROM materials m
+        LEFT JOIN material_families f ON f.id = m.family_id
         LEFT JOIN material_stock ms ON ms.material_id = m.id
         LEFT JOIN branch b ON b.id = ms.branch_id
-        GROUP BY m.id, m.name, m.sku, m.unit, m.family
+        GROUP BY m.id, f.id
     "#,
     columns: &[
         ("id", ColumnDef::new("id", ColumnKind::Uuid)),
         ("name", ColumnDef::new("name", ColumnKind::Text)),
         ("sku", ColumnDef::new("sku", ColumnKind::Text)),
         ("unit", ColumnDef::new("unit", ColumnKind::Text)),
+        ("familyId", ColumnDef::new("family_id", ColumnKind::Uuid)),
         ("family", ColumnDef::new("family", ColumnKind::Text)),
+        (
+            "normalPrice",
+            ColumnDef::new("normal_price", ColumnKind::Number),
+        ),
+        (
+            "priceOverridden",
+            ColumnDef::new("price_overridden", ColumnKind::Bool),
+        ),
         (
             "totalQuantity",
             ColumnDef::new("total_quantity", ColumnKind::Number),
@@ -108,25 +126,25 @@ pub async fn create_material(
     name: &str,
     sku: Option<&str>,
     unit: &str,
-    family: Option<&str>,
-    prices: &MaterialPrices,
+    family_id: Option<Uuid>,
+    prices: Option<&MaterialPrices>,
     entries: &[StockEntryInput],
 ) -> Result<Uuid, sqlx::Error> {
     let mut tx = state.db().begin().await?;
 
     let material_id = sqlx::query_scalar!(
         r#"
-        INSERT INTO materials (name, sku, unit, family, junior_price, normal_price, large_price)
+        INSERT INTO materials (name, sku, unit, family_id, junior_price, normal_price, large_price)
         VALUES ($1, $2, $3, $4, $5::float8, $6::float8, $7::float8)
         RETURNING id
         "#,
         name,
         sku,
         unit,
-        family,
-        prices.junior_price,
-        prices.normal_price,
-        prices.large_price,
+        family_id,
+        prices.map(|p| p.junior_price),
+        prices.map(|p| p.normal_price),
+        prices.map(|p| p.large_price),
     )
     .fetch_one(&mut *tx)
     .await?;
@@ -142,12 +160,47 @@ pub async fn update_material(
     state: &AppState,
     id: Uuid,
     input: &UpdateMaterialInput,
+    prices: Option<&MaterialPrices>,
 ) -> Result<bool, sqlx::Error> {
     Ok(sqlx::query!(
-        "UPDATE materials SET name = $2, sku = $3, unit = $4, family = $5, junior_price = $6::float8, normal_price = $7::float8, large_price = $8::float8 WHERE id = $1",
-        id, input.name, input.sku, input.unit, input.family,
-        input.prices.junior_price, input.prices.normal_price, input.prices.large_price
+        "UPDATE materials SET name = $2, sku = $3, unit = $4, family_id = $5, junior_price = $6::float8, normal_price = $7::float8, large_price = $8::float8 WHERE id = $1",
+        id, input.name, input.sku, input.unit, input.family_id,
+        prices.map(|p| p.junior_price), prices.map(|p| p.normal_price), prices.map(|p| p.large_price)
     ).execute(state.db()).await?.rows_affected() > 0)
+}
+
+/// Effective junior/normal/large prices for a set of materials, resolved the
+/// same way the list query does (the colour's own price, else its family's).
+/// Order pricing reads through this so it can never disagree with what the
+/// inventory page shows. A material with neither maps to `None`.
+pub async fn effective_prices(
+    tx: &mut sqlx::PgTransaction<'_>,
+    material_ids: &[Uuid],
+) -> Result<std::collections::HashMap<Uuid, Option<(f64, f64, f64)>>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"SELECT m.id,
+            COALESCE(m.junior_price, f.junior_price)::float8 AS junior_price,
+            COALESCE(m.normal_price, f.normal_price)::float8 AS normal_price,
+            COALESCE(m.large_price, f.large_price)::float8 AS large_price
+        FROM materials m
+        LEFT JOIN material_families f ON f.id = m.family_id
+        WHERE m.id = ANY($1)"#,
+        material_ids,
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|row| {
+            (
+                row.id,
+                row.junior_price
+                    .zip(row.normal_price)
+                    .zip(row.large_price)
+                    .map(|((j, n), l)| (j, n, l)),
+            )
+        })
+        .collect())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -456,6 +509,60 @@ mod tests {
         assert_eq!(quantity(&pool, material, to).await, 5.0);
     }
     #[sqlx::test]
+    async fn order_pricing_reads_a_colours_own_price_else_its_familys(pool: PgPool) {
+        let family: Uuid = sqlx::query_scalar(
+            "INSERT INTO material_families(name,junior_price,normal_price,large_price) VALUES('Zabrjad',14,20,22) RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let mut ids = Vec::new();
+        for (name, family, own) in [
+            ("Zabrjad 1", Some(family), None),
+            ("Zabrjad 2", Some(family), Some(30.0)),
+            ("Plain", None, Some(9.0)),
+            ("Unpriced", None, None),
+        ] {
+            ids.push(
+                sqlx::query_scalar::<_, Uuid>(
+                    "INSERT INTO materials(name,family_id,junior_price,normal_price,large_price) VALUES($1,$2,$3,$3,$3) RETURNING id",
+                )
+                .bind(name)
+                .bind(family)
+                .bind(own)
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            );
+        }
+        let mut tx = pool.begin().await.unwrap();
+        let prices = effective_prices(&mut tx, &ids).await.unwrap();
+        assert_eq!(prices[&ids[0]], Some((14.0, 20.0, 22.0)));
+        assert_eq!(prices[&ids[1]], Some((30.0, 30.0, 30.0)));
+        assert_eq!(prices[&ids[2]], Some((9.0, 9.0, 9.0)));
+        assert_eq!(prices[&ids[3]], None);
+
+        let state = crate::test_support::state(pool.clone(), None, None).await;
+        let listed = get_material(&state, ids[0]).await.unwrap().unwrap();
+        assert_eq!(listed.family.as_deref(), Some("Zabrjad"));
+        assert_eq!(listed.normal_price, Some(20.0));
+        assert!(!listed.price_overridden);
+        assert!(
+            get_material(&state, ids[1])
+                .await
+                .unwrap()
+                .unwrap()
+                .price_overridden
+        );
+        assert!(
+            !get_material(&state, ids[2])
+                .await
+                .unwrap()
+                .unwrap()
+                .price_overridden
+        );
+    }
+    #[sqlx::test]
     async fn edit_saves_metadata_and_prices_together_without_affecting_stock(pool: PgPool) {
         let (material, from, _) = fixture(&pool).await;
         let state = crate::test_support::state(pool.clone(), None, None).await;
@@ -463,14 +570,17 @@ mod tests {
             name: "Linen".into(),
             sku: Some("LN".into()),
             unit: "yards".into(),
-            family: None,
-            prices: MaterialPrices {
-                junior_price: 10.0,
-                normal_price: 20.0,
-                large_price: 30.0,
-            },
+            family_id: None,
+            prices: Default::default(),
         };
-        assert!(update_material(&state, material, &input).await.unwrap());
+        let prices = MaterialPrices {
+            junior_price: 10.0,
+            normal_price: 20.0,
+            large_price: 30.0,
+        };
+        assert!(update_material(&state, material, &input, Some(&prices))
+            .await
+            .unwrap());
         let saved = get_material(&state, material).await.unwrap().unwrap();
         assert_eq!(saved.name, "Linen");
         assert_eq!(saved.sku.as_deref(), Some("LN"));

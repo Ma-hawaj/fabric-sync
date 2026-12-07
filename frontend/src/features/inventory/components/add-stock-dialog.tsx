@@ -19,10 +19,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { NumberField, TextField } from '@/components/form/fields'
+import { TextField } from '@/components/form/fields'
 import { AsyncCombobox } from '@/components/form/async-combobox'
 import { SegmentedOptions } from '@/components/form/segmented-options'
 import { StockEntryRow } from './stock-entry-row'
+import { ColourPriceFields } from './colour-price-fields'
+import { useAllMaterialFamilies } from '../hooks/use-material-families'
 import { useApplicableDefaultLocation } from '@/features/locations/hooks/use-default-location'
 import { UNITS } from '../data/inventory-options'
 import { useAddStock } from '../hooks/use-add-stock'
@@ -42,26 +44,35 @@ export function AddStockDialog({
   open,
   onOpenChange,
   material,
+  colourOf,
 }: {
   open: boolean
   material?: Material | null
+  // Registers a new colour in this material's family: the family and unit
+  // are carried over and the colour follows the family's price by default.
+  colourOf?: Material | null
   onOpenChange: (open: boolean) => void
 }) {
+  const title = colourOf ? 'Add Colour' : 'Add Stock'
+  const description = colourOf
+    ? `Add a new colour to the ${colourOf.family ?? colourOf.name} family. It sells at the family price unless you give it its own.`
+    : material
+      ? `Add stock for ${materialOptionLabel(material)} across one or more locations.`
+      : 'Add stock to an existing material or register a new material, across one or more locations at once.'
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Add Stock</DialogTitle>
-          <DialogDescription>
-            {material
-              ? `Add stock for ${materialOptionLabel(material)} across one or more locations.`
-              : 'Add stock to an existing material or register a new material, across one or more locations at once.'}
-          </DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         {open && (
           <AddStockForm
-            key={material?.id ?? 'new-stock'}
-            material={material}
+            key={
+              colourOf ? `colour-${colourOf.id}` : (material?.id ?? 'new-stock')
+            }
+            material={colourOf ? null : material}
+            colourOf={colourOf}
             onClose={() => onOpenChange(false)}
           />
         )}
@@ -73,16 +84,24 @@ export function AddStockDialog({
 function AddStockForm({
   onClose,
   material,
+  colourOf,
 }: {
   onClose: () => void
   material?: Material | null
+  colourOf?: Material | null
 }) {
   const addStock = useAddStock()
+  const { data: families } = useAllMaterialFamilies()
 
   const form = useForm({
     defaultValues: {
       ...createEmptyInventoryForm(),
       materialId: material?.id ?? '',
+      ...(colourOf && {
+        mode: 'new' as const,
+        familyId: colourOf.familyId ?? '',
+        unit: colourOf.unit,
+      }),
     },
     validators: { onSubmit: inventoryFormSchema },
     onSubmit: async ({ value }) => {
@@ -127,7 +146,7 @@ function AddStockForm({
       className="space-y-4"
     >
       <div className="space-y-4">
-        {!material && (
+        {!material && !colourOf && (
           <form.Field name="mode">
             {(modeField) => (
               <SegmentedOptions
@@ -185,8 +204,6 @@ function AddStockForm({
                     <TextField form={form} name="sku" label="SKU" />
                   </div>
 
-                  <TextField form={form} name="family" label="Family" />
-
                   <form.Field name="unit">
                     {(field) => (
                       <Field data-invalid={field.state.meta.errors.length > 0}>
@@ -221,23 +238,11 @@ function AddStockForm({
         <form.Subscribe selector={(state) => state.values.mode}>
           {(mode) =>
             mode === 'new' && (
-              <div className="grid gap-4 sm:grid-cols-3">
-                <NumberField
-                  form={form}
-                  name="juniorPrice"
-                  label="Junior price incl. VAT"
-                />
-                <NumberField
-                  form={form}
-                  name="normalPrice"
-                  label="Normal price incl. VAT"
-                />
-                <NumberField
-                  form={form}
-                  name="largePrice"
-                  label="Large price incl. VAT"
-                />
-              </div>
+              <ColourPriceFields
+                form={form}
+                families={families}
+                lockFamily={Boolean(colourOf)}
+              />
             )
           }
         </form.Subscribe>

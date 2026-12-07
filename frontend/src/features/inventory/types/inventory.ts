@@ -11,10 +11,14 @@ export interface Material {
   sku: string | null
   unit: string
   // Fabric family shared by a fabric's colour variants ("Zabrjad 1" and
-  // "Zabrjad 2" are both family "Zabrjad"); null on pre-existing rows.
+  // "Zabrjad 2" are both family "Zabrjad"); null for an ungrouped material.
+  familyId: string | null
   family: string | null
+  // Effective prices: the colour's own when it has one, else its family's.
   juniorPrice: number | null
   normalPrice: number | null
   largePrice: number | null
+  // A family colour priced on its own rather than following the family.
+  priceOverridden: boolean
   locations: MaterialLocationStock[]
 }

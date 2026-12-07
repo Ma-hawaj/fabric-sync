@@ -21,12 +21,20 @@ pub struct Material {
     pub name: String,
     pub sku: Option<String>,
     pub unit: String,
-    // Fabric family shared by a fabric's colour variants ("Zabrjad 1" and
-    // "Zabrjad 2" are both family "Zabrjad"); NULL on pre-existing rows.
+    /// The fabric family this colour belongs to ("Zabrjad 1" and "Zabrjad 2"
+    /// are both family "Zabrjad"); `None` for an ungrouped material.
+    pub family_id: Option<Uuid>,
+    /// The family's name, joined in for display and filtering.
     pub family: Option<String>,
+    /// Effective prices: the colour's own price when it has one, otherwise
+    /// its family's. `None` when neither is configured.
     pub junior_price: Option<f64>,
     pub normal_price: Option<f64>,
     pub large_price: Option<f64>,
+    /// True when a family colour carries its own price instead of following
+    /// the family's. Always false for an ungrouped material, whose prices are
+    /// its own by definition.
+    pub price_overridden: bool,
     #[sqlx(json)]
     pub locations: Vec<MaterialLocationStock>,
 }
@@ -44,16 +52,27 @@ pub struct CreateMaterialInput {
     pub name: String,
     pub sku: Option<String>,
     pub unit: String,
-    // Fabric family grouping this material's colour variants; absent on
-    // older clients, which simply create ungrouped materials.
-    pub family: Option<String>,
+    /// The family this colour joins; absent creates an ungrouped material.
+    pub family_id: Option<Uuid>,
+    /// The colour's own prices. Optional when `family_id` is set — omitted,
+    /// the colour follows its family's price — and required otherwise.
     #[serde(flatten)]
-    pub prices: MaterialPrices,
+    pub prices: PriceInput,
     #[serde(default)]
     pub entries: Vec<StockEntryInput>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+/// Three optional tier prices as they arrive on the wire. All three or none:
+/// `service::prices_from_input` turns this into an `Option<MaterialPrices>`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PriceInput {
+    pub junior_price: Option<f64>,
+    pub normal_price: Option<f64>,
+    pub large_price: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MaterialPrices {
     pub junior_price: f64,
@@ -73,9 +92,11 @@ pub struct UpdateMaterialInput {
     pub name: String,
     pub sku: Option<String>,
     pub unit: String,
-    pub family: Option<String>,
+    pub family_id: Option<Uuid>,
+    /// `None` clears a family colour's override so it follows the family
+    /// again; an ungrouped material must always send prices.
     #[serde(flatten)]
-    pub prices: MaterialPrices,
+    pub prices: PriceInput,
 }
 
 #[derive(Clone, Debug, Deserialize)]
