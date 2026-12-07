@@ -94,18 +94,8 @@ pub async fn update(
             ));
         }
     }
-    // Only switching replies on needs working delivery; while they are already
-    // on, staff can still edit the text (the worker sends nothing until
-    // delivery is back).
-    if input.enabled
-        && !state.notifications().can_send()
-        && !repository::settings(state.db()).await?.enabled
-    {
-        return Err(AppError::Unavailable(
-            "Configure and enable WhatsApp delivery before enabling automatic replies.".into(),
-        ));
-    }
-    let mut settings = repository::update(state.db(), &input, actor).await?;
+    let mut settings =
+        repository::update(state.db(), &input, actor, state.notifications().can_send()).await?;
     settings.delivery_configured = state.notifications().can_send();
     Ok(settings)
 }
@@ -203,9 +193,12 @@ fn incoming(phone: &str, value: &Value, message: &Value, now: DateTime<Utc>) -> 
 }
 
 /// Receipt path: decide eligibility now, under the settings lock.
+///
+/// Every message is attempted; the first error is returned afterwards, so the
+/// webhook is answered with an error and Meta retries it (the insert is
+/// idempotent, so messages that did succeed are not queued twice).
 pub async fn enqueue(state: &AppState, payload: &Value) -> Result<(), AppError> {
-    store(state, payload, state.notifications().can_send()).await;
-    Ok(())
+    store(state, payload, state.notifications().can_send()).await
 }
 
 /// Crash-recovery fallback for stored webhooks whose receipt-path insert may
@@ -213,14 +206,14 @@ pub async fn enqueue(state: &AppState, payload: &Value) -> Result<(), AppError> 
 /// be replayed: the settings in force when they arrived are unknown, and a
 /// reply must never be decided under settings that changed afterwards.
 pub async fn record(state: &AppState, payload: &Value) -> Result<(), AppError> {
-    store(state, payload, false).await;
-    Ok(())
+    store(state, payload, false).await
 }
 
-async fn store(state: &AppState, payload: &Value, may_queue: bool) {
+async fn store(state: &AppState, payload: &Value, may_queue: bool) -> Result<(), AppError> {
     let Some(phone) = state.notifications().phone_number_id.as_deref() else {
-        return;
+        return Ok(());
     };
+    let mut first_error = None;
     for entry in payload["entry"].as_array().into_iter().flatten() {
         for change in entry["changes"].as_array().into_iter().flatten() {
             if change["field"].as_str() != Some("messages") {
@@ -235,10 +228,12 @@ async fn store(state: &AppState, payload: &Value, may_queue: bool) {
                 // webhook from being queued.
                 if let Err(error) = repository::enqueue(state.db(), &incoming, may_queue).await {
                     tracing::warn!(error=?error, inbound_message_id=%incoming.id, "WhatsApp inbound message could not be stored");
+                    first_error.get_or_insert(error);
                 }
             }
         }
     }
+    first_error.map_or(Ok(()), Err)
 }
 
 /// Replies sent per worker pass. Automatic replies run in their own worker

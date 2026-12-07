@@ -40,7 +40,8 @@ CREATE TABLE whatsapp_auto_replies (
     received_at TIMESTAMPTZ NOT NULL,
     created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     status TEXT NOT NULL DEFAULT 'suppressed' CHECK (status IN (
-        'suppressed', 'queued', 'submitting', 'accepted', 'failed', 'uncertain', 'cancelled'
+        'suppressed', 'queued', 'submitting', 'accepted', 'delivered', 'read', 'failed',
+        'uncertain', 'cancelled'
     )),
     attempted_at TIMESTAMPTZ,
     dispatch_started_at TIMESTAMPTZ,

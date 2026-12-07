@@ -18,14 +18,28 @@ async fn lock_settings(conn: &mut PgConnection) -> Result<Settings, AppError> {
         .fetch_one(conn).await?)
 }
 
-pub async fn update(db: &PgPool, input: &Update, actor: &str) -> Result<Settings, AppError> {
+pub async fn update(
+    db: &PgPool,
+    input: &Update,
+    actor: &str,
+    can_send: bool,
+) -> Result<Settings, AppError> {
     let mut tx = db.begin().await?;
-    lock_settings(&mut tx).await?;
+    let current = lock_settings(&mut tx).await?;
+    // Only switching replies on needs working delivery; while they are already
+    // on, staff can still edit the text (the worker sends nothing until
+    // delivery is back). Checked on the locked row, so a concurrent disable
+    // cannot slip in between the check and the write.
+    if input.enabled && !current.enabled && !can_send {
+        return Err(AppError::Unavailable(
+            "Configure and enable WhatsApp delivery before enabling automatic replies.".into(),
+        ));
+    }
     let settings = sqlx::query_as::<_, Settings>("UPDATE whatsapp_auto_reply_settings SET enabled=$1, message=$2, cooldown_hours=$3, max_per_minute=$4, updated_by=$5, button=$6 RETURNING enabled, message, cooldown_hours, max_per_minute, button")
         .bind(input.enabled).bind(&input.message).bind(input.cooldown_hours)
         .bind(input.max_per_minute).bind(actor).bind(input.button.as_ref().map(sqlx::types::Json)).fetch_one(&mut *tx).await?;
     if !input.enabled {
-        sqlx::query("UPDATE whatsapp_auto_replies SET status='cancelled' WHERE status='queued'")
+        sqlx::query("UPDATE whatsapp_auto_replies SET status='cancelled' WHERE status='queued' OR (status='submitting' AND dispatch_started_at IS NULL)")
             .execute(&mut *tx)
             .await?;
     }
@@ -42,7 +56,7 @@ pub async fn disable(db: &PgPool, actor: &str) -> Result<Settings, AppError> {
     .bind(actor)
     .fetch_one(&mut *tx)
     .await?;
-    sqlx::query("UPDATE whatsapp_auto_replies SET status='cancelled' WHERE status='queued'")
+    sqlx::query("UPDATE whatsapp_auto_replies SET status='cancelled' WHERE status='queued' OR (status='submitting' AND dispatch_started_at IS NULL)")
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
@@ -200,13 +214,32 @@ pub async fn finish(
     Ok(())
 }
 
-pub async fn known_message(conn: &mut PgConnection, id: &str) -> Result<bool, AppError> {
-    Ok(sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM whatsapp_auto_replies WHERE provider_message_id=$1)",
+/// Applies a Meta delivery status to the automatic reply it belongs to, if
+/// any. Returns whether the provider message ID was an automatic reply.
+pub async fn delivery_status(
+    conn: &mut PgConnection,
+    provider_id: &str,
+    incoming: &str,
+    error: Option<&str>,
+) -> Result<bool, AppError> {
+    let current: Option<String> = sqlx::query_scalar(
+        "SELECT status FROM whatsapp_auto_replies WHERE provider_message_id=$1 FOR UPDATE",
     )
-    .bind(id)
-    .fetch_one(conn)
-    .await?)
+    .bind(provider_id)
+    .fetch_optional(&mut *conn)
+    .await?;
+    let Some(current) = current else {
+        return Ok(false);
+    };
+    if let Some(next) = super::worker::next_status(&current, incoming) {
+        sqlx::query("UPDATE whatsapp_auto_replies SET status=$2, error_message=CASE WHEN $2='failed' THEN $3 ELSE error_message END WHERE provider_message_id=$1")
+            .bind(provider_id)
+            .bind(next)
+            .bind(error)
+            .execute(conn)
+            .await?;
+    }
+    Ok(true)
 }
 
 pub async fn cleanup(conn: &mut PgConnection, retention_days: i32) -> Result<(), AppError> {

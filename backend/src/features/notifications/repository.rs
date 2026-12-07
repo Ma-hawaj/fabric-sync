@@ -1053,11 +1053,12 @@ pub async fn store_webhook(
 
 pub async fn pending_webhooks(
     db: &PgPool,
-) -> Result<Vec<(i64, sqlx::types::Json<serde_json::Value>)>, AppError> {
+) -> Result<Vec<(i64, sqlx::types::Json<serde_json::Value>, bool)>, AppError> {
     Ok(sqlx::query_as(
         r#"
         SELECT id,
-               payload
+               payload,
+               last_checked_at IS NULL AS first_check
           FROM whatsapp_webhook_events
          WHERE NOT processed
          ORDER BY last_checked_at NULLS FIRST,

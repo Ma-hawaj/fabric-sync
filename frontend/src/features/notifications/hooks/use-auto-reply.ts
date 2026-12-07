@@ -14,6 +14,9 @@ export function useAutoReply(open: boolean) {
       (await apiClient.get<AutoReplySettings>('/notifications/auto-reply'))
         .data,
     enabled: open,
+    // Deliberately 0, not the house 5 minutes: the dialog waits for a read made
+    // after it opens (`isFetchedAfterMount`), so another manager's change is
+    // never edited over from a stale copy.
     staleTime: 0,
     refetchOnWindowFocus: false,
   })

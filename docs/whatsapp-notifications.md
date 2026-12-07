@@ -312,7 +312,10 @@ webhook field, which carries incoming messages and delivery statuses.
 Replies run in a durable queue outside the webhook request. Message IDs prevent
 duplicates even if Meta retries the same message in a different webhook envelope.
 Per-customer cooldowns and the rolling one-minute cap count submission attempts,
-including failed or uncertain attempts, and survive restarts and multiple workers.
+including failed or uncertain attempts (except a request that never connected to
+Meta, below), and survive restarts and multiple workers. A customer is keyed on
+their phone number when Meta sends one, with their business-scoped user ID kept
+as an alias, so either identifier finds the same cooldown.
 Only one reply per customer can wait or submit at once. Excess customers wait
 behind the overall limit; excess messages from the same customer are suppressed.
 Increasing a cooldown also applies to waiting replies.
@@ -328,7 +331,12 @@ remembered and are not replayed when re-enabled.
 Each automatic reply is submitted at most once. Timeouts, missing message IDs,
 and interrupted workers are marked **uncertain** and never retried automatically,
 because Meta may have received the message. Failed attempts also retain the
-cooldown. Failures are logged without message contents. Queue/attempt records
+cooldown, except when the connection to Meta was never made (refused, DNS
+failure): nothing can have been sent, so the attempt is marked **failed** and the
+customer's cooldown is released. Meta's later delivered, read, and failed
+statuses are recorded on the reply. Turning replies off cancels waiting replies
+and any reply claimed but not yet submitted. Failures are logged without message
+contents. Queue/attempt records
 are kept for `WHATSAPP_WEBHOOK_RETENTION_DAYS` (at least eight days); inactive
 cooldown records expire after eight days. This feature redirects replies; it
 does not provide an inbox or forward customer messages to the shop's main number.

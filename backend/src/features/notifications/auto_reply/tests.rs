@@ -677,6 +677,88 @@ async fn one_failing_message_does_not_stop_the_rest_of_a_webhook(pool: PgPool) {
         .execute(&pool)
         .await
         .unwrap();
-    enqueue(&state, &body).await.unwrap();
+    // The error is still reported (so Meta retries), but only after every
+    // other message has been tried.
+    assert!(enqueue(&state, &body).await.is_err());
     assert_eq!(status(&pool, "wamid.good").await, "queued");
+}
+
+#[sqlx::test]
+async fn a_failed_receipt_insert_is_not_acknowledged_so_meta_retries(pool: PgPool) {
+    let (state, mock) = state(&pool).await;
+    update(&state, input(true), "manager").await.unwrap();
+    sqlx::query("ALTER TABLE whatsapp_auto_replies ADD CONSTRAINT test_reject CHECK (inbound_message_id <> 'wamid.retry')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let body = serde_json::to_vec(&event("wamid.retry", "97333112233")).unwrap();
+    assert!(worker::receive_webhook(&state, &body).await.is_err());
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM whatsapp_webhook_events")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, 0);
+    // The database recovers and Meta retries the same webhook.
+    sqlx::query("ALTER TABLE whatsapp_auto_replies DROP CONSTRAINT test_reject")
+        .execute(&pool)
+        .await
+        .unwrap();
+    worker::receive_webhook(&state, &body).await.unwrap();
+    tick(&state).await.unwrap();
+    assert_eq!(status(&pool, "wamid.retry").await, "accepted");
+    assert_eq!(mock.messages.lock().unwrap().len(), 1);
+}
+
+#[sqlx::test]
+async fn turning_off_cancels_a_claimed_reply_that_has_not_started(pool: PgPool) {
+    let (state, _mock) = state(&pool).await;
+    update(&state, input(true), "manager").await.unwrap();
+    enqueue(&state, &event("wamid.claimed", "97333112233"))
+        .await
+        .unwrap();
+    let job = repository::claim(&pool, Some("test-phone"), true)
+        .await
+        .unwrap()
+        .unwrap();
+    disable(&state, "manager").await.unwrap();
+    assert!(!repository::mark_dispatch_started(&pool, &job.id)
+        .await
+        .unwrap());
+    assert_eq!(status(&pool, "wamid.claimed").await, "cancelled");
+}
+
+#[sqlx::test]
+async fn meta_delivery_statuses_are_recorded_on_automatic_replies(pool: PgPool) {
+    let (state, _mock) = state(&pool).await;
+    update(&state, input(true), "manager").await.unwrap();
+    enqueue(&state, &event("wamid.tracked", "97333112233"))
+        .await
+        .unwrap();
+    tick(&state).await.unwrap();
+    let status_event = |status: &str| {
+        serde_json::to_vec(&json!({"entry":[{"changes":[{"field":"messages","value":{
+            "statuses":[{"id":"wamid.reply.1","status":status,"errors":[{"code":131026}]}]
+        }}]}]}))
+        .unwrap()
+    };
+    worker::receive_webhook(&state, &status_event("delivered"))
+        .await
+        .unwrap();
+    assert_eq!(status(&pool, "wamid.tracked").await, "delivered");
+    worker::receive_webhook(&state, &status_event("failed"))
+        .await
+        .unwrap();
+    // A late failure never downgrades a confirmed delivery.
+    assert_eq!(status(&pool, "wamid.tracked").await, "delivered");
+
+    enqueue(&state, &event("wamid.undeliverable", "97333991122"))
+        .await
+        .unwrap();
+    tick(&state).await.unwrap();
+    let failed = serde_json::to_vec(&json!({"entry":[{"changes":[{"field":"messages","value":{
+        "statuses":[{"id":"wamid.reply.2","status":"failed","errors":[{"code":131026}]}]
+    }}]}]}))
+    .unwrap();
+    worker::receive_webhook(&state, &failed).await.unwrap();
+    assert_eq!(status(&pool, "wamid.undeliverable").await, "failed");
 }

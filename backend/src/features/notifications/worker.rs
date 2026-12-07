@@ -340,7 +340,7 @@ pub fn valid_signature(secret: &str, body: &[u8], signature: &str) -> bool {
     mac.verify_slice(&bytes).is_ok()
 }
 
-fn next_status(current: &str, incoming: &str) -> Option<&'static str> {
+pub(super) fn next_status(current: &str, incoming: &str) -> Option<&'static str> {
     match incoming {
         "read" => Some("read"),
         "delivered" if current != "read" => Some("delivered"),
@@ -356,12 +356,11 @@ pub async fn receive_webhook(state: &AppState, body: &[u8]) -> Result<(), AppErr
     // Decide eligibility at receipt, under the settings lock, *before* the
     // event is stored: once stored, the worker's `record` fallback may see it,
     // and it must find this message's row already there rather than claim it
-    // first as suppressed. A crash in between stores nothing, so Meta retries
-    // and this idempotent insert simply runs again. Failures are logged, not
-    // returned, so delivery statuses never depend on the auto-reply tables.
-    if let Err(error) = super::auto_reply::enqueue(state, &payload).await {
-        tracing::warn!(error=?error, "WhatsApp automatic reply could not be queued");
-    }
+    // first as suppressed. If this fails (or the process crashes) nothing is
+    // stored and the webhook is not acknowledged, so Meta retries it and this
+    // idempotent insert runs again. Delivery statuses in the same webhook are
+    // handled on that retry too.
+    super::auto_reply::enqueue(state, &payload).await?;
     repository::store_webhook(state.db(), &service::hash(body), payload.clone()).await?;
     process_webhooks(state).await
 }
@@ -369,12 +368,16 @@ pub async fn receive_webhook(state: &AppState, body: &[u8]) -> Result<(), AppErr
 async fn process_webhooks(state: &AppState) -> Result<(), AppError> {
     let db = state.db();
     let events = repository::pending_webhooks(db).await?;
-    for (id, sqlx::types::Json(payload)) in events {
-        // Crash-recovery fallback: record (never queue) any message whose
-        // receipt-path insert is missing, so it can never be replayed later.
-        // Errors are logged so status handling below still runs.
-        if let Err(error) = super::auto_reply::record(state, &payload).await {
-            tracing::warn!(error=?error, "WhatsApp inbound message could not be recorded");
+    for (id, sqlx::types::Json(payload), first_check) in events {
+        // Fallback: record (never queue) any message whose receipt-path insert
+        // is missing, so it can never be replayed later. Only on an event's
+        // first check: a retained, unmatched status webhook must not take the
+        // settings lock again on every pass. Errors are logged so status
+        // handling below still runs.
+        if first_check {
+            if let Err(error) = super::auto_reply::record(state, &payload).await {
+                tracing::warn!(error=?error, "WhatsApp inbound message could not be recorded");
+            }
         }
         let mut matched = true;
         for entry in payload["entry"].as_array().into_iter().flatten() {
@@ -397,8 +400,13 @@ async fn process_webhooks(state: &AppState) -> Result<(), AppError> {
                             repository::delivery_status(&mut tx, recipient, next, error.as_deref())
                                 .await?;
                         }
-                    } else if !super::auto_reply_repository::known_message(&mut tx, message_id)
-                        .await?
+                    } else if !super::auto_reply_repository::delivery_status(
+                        &mut tx,
+                        message_id,
+                        incoming,
+                        Some(&status["errors"].to_string()),
+                    )
+                    .await?
                     {
                         matched = false;
                     }
