@@ -1261,6 +1261,12 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
         require_branch(conn, production_branch_id, "produces_orders")
     legacy_numbers, reserved_max = legacy_customer_numbers(workbook, report)
     with conn.cursor() as cur:
+        # The app locks sale invoices (by id) before measurement counters,
+        # repair rows and the repair number counter. Taking them all first
+        # makes a booking made during an import wait instead of deadlocking.
+        cur.execute(
+            "SELECT id FROM invoices WHERE kind = 'sale' ORDER BY id FOR UPDATE"
+        )
         consolidate_existing_measurements(cur, state, report)
         measurement_ids = state.setdefault("measurement_ids", {})
         # Legacy fabric is unknown by default; a placeholder is opt-in.
@@ -1625,12 +1631,6 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
         # Repairs still use the workbook lookup: number -> receipt(s) listing
         # it in this workbook -> orders on those receipts (created above or
         # already in the DB from an earlier run).
-        # Same lock order as the app's repair booking (sale invoices by id,
-        # then the repair number counter). Without it a booking made during an
-        # import can deadlock with it and roll the whole workbook back.
-        cur.execute(
-            "SELECT id FROM invoices WHERE kind = 'sale' ORDER BY id FOR UPDATE"
-        )
         meas_to_invoices = workbook["meas_to_invoices"]
         repair_status = {"done": "completed", "ready": "in_progress"}
         repair_rows = []
