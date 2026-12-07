@@ -110,6 +110,7 @@ pub(super) struct Incoming {
     pub id: String,
     pub phone_number_id: String,
     pub customer_key: String,
+    pub alias_key: Option<String>,
     pub destination: String,
     pub destination_field: &'static str,
     pub received_at: DateTime<Utc>,
@@ -169,7 +170,7 @@ fn incoming(phone: &str, value: &Value, message: &Value, now: DateTime<Utc>) -> 
     if from.is_some_and(|from| {
         value["metadata"]["display_phone_number"]
             .as_str()
-            .is_some_and(|own| own.trim_start_matches('+') == from)
+            .is_some_and(|own| own.chars().filter(char::is_ascii_digit).eq(from.chars()))
     }) {
         return None;
     }
@@ -181,14 +182,30 @@ fn incoming(phone: &str, value: &Value, message: &Value, now: DateTime<Utc>) -> 
     Some(Incoming {
         id: id.into(),
         phone_number_id: phone.into(),
-        customer_key: user_id.unwrap_or(destination).into(),
+        // The phone number is the stable key whenever Meta sends it; the user
+        // id rides along as an alias so either one finds the cooldown.
+        customer_key: destination.into(),
+        alias_key: user_id.filter(|id| *id != destination).map(Into::into),
         destination: destination.into(),
         destination_field,
         received_at,
     })
 }
 
+/// Receipt path: decide eligibility now, under the settings lock.
 pub async fn enqueue(state: &AppState, payload: &Value) -> Result<(), AppError> {
+    store(state, payload, state.notifications().can_send()).await
+}
+
+/// Crash-recovery fallback for stored webhooks whose receipt-path insert may
+/// be missing. It only records the messages (as suppressed) so they can never
+/// be replayed: the settings in force when they arrived are unknown, and a
+/// reply must never be decided under settings that changed afterwards.
+pub async fn record(state: &AppState, payload: &Value) -> Result<(), AppError> {
+    store(state, payload, false).await
+}
+
+async fn store(state: &AppState, payload: &Value, may_queue: bool) -> Result<(), AppError> {
     let Some(phone) = state.notifications().phone_number_id.as_deref() else {
         return Ok(());
     };
@@ -200,8 +217,7 @@ pub async fn enqueue(state: &AppState, payload: &Value) -> Result<(), AppError> 
             let value = &change["value"];
             for message in value["messages"].as_array().into_iter().flatten() {
                 if let Some(incoming) = incoming(phone, value, message, Utc::now()) {
-                    repository::enqueue(state.db(), &incoming, state.notifications().can_send())
-                        .await?;
+                    repository::enqueue(state.db(), &incoming, may_queue).await?;
                 }
             }
         }
@@ -209,13 +225,17 @@ pub async fn enqueue(state: &AppState, payload: &Value) -> Result<(), AppError> 
     Ok(())
 }
 
-/// Replies sent per worker pass. The pass must return so approved
-/// notifications in the same worker loop keep running while inbound messages
-/// keep arriving; at one pass every three seconds this still exceeds the
-/// highest per-minute limit, which `claim` enforces across workers.
+/// Replies sent per worker pass. Automatic replies run in their own worker
+/// loop (see `worker::start`), so a slow Graph API never holds up approved
+/// notifications; the cap still returns control regularly so expiry and lease
+/// recovery in `claim` keep running. `claim` enforces the per-minute limit
+/// across workers.
 const MAX_REPLIES_PER_PASS: usize = 10;
 
 pub async fn tick(state: &AppState) -> Result<(), AppError> {
+    // Build the client before anything is claimed: a failure here must not
+    // leave a customer in cooldown for a request that was never sent.
+    let client = service::http_client()?;
     for _ in 0..MAX_REPLIES_PER_PASS {
         let config = state.notifications();
         let Some(job) = repository::claim(
@@ -230,7 +250,6 @@ pub async fn tick(state: &AppState) -> Result<(), AppError> {
         if !repository::mark_dispatch_started(state.db(), &job.id).await? {
             continue;
         }
-        let client = service::http_client()?;
         let mut body = if let Some(button) = &job.button {
             json!({"messaging_product":"whatsapp", "type":"interactive", "interactive":{
                 "type":"cta_url", "body":{"text":job.message},

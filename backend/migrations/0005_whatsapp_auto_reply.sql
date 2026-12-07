@@ -31,6 +31,10 @@ CREATE TABLE whatsapp_auto_replies (
     inbound_message_id TEXT PRIMARY KEY,
     phone_number_id TEXT NOT NULL,
     customer_key TEXT NOT NULL,
+    -- The customer's other identifier (their business-scoped user id when
+    -- customer_key is the phone number). Cooldowns are recorded and checked
+    -- under both, so one person is never treated as two.
+    alias_key TEXT,
     destination TEXT NOT NULL,
     destination_field TEXT NOT NULL CHECK (destination_field IN ('to', 'recipient')),
     received_at TIMESTAMPTZ NOT NULL,

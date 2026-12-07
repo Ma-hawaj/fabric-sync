@@ -29,7 +29,7 @@ export function useUpdateAutoReply() {
           input,
         )
       ).data,
-    onSuccess: (settings) => client.setQueryData(queryKey, settings),
+    onSuccess: () => void client.invalidateQueries({ queryKey }),
   })
 }
 
@@ -42,6 +42,6 @@ export function useDisableAutoReply() {
           '/notifications/auto-reply/disable',
         )
       ).data,
-    onSuccess: (settings) => client.setQueryData(queryKey, settings),
+    onSuccess: () => void client.invalidateQueries({ queryKey }),
   })
 }

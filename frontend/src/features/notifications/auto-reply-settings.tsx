@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { toast } from 'sonner'
+import { ApiError } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { NumberField, TextareaField, TextField } from '@/components/form/fields'
@@ -80,19 +81,35 @@ function AutoReplyForm({
   const busy = mutation.isPending || disable.isPending
   const { enabled, message, cooldownHours, maxPerMinute } = settings
   const button = settings.button ?? null
-  async function save(value: AutoReplyUpdate) {
+  // Shared submit shape: toast.promise reports the outcome, a failed save
+  // keeps the dialog open, and the inline alert repeats the reason.
+  async function submit(
+    pending: Promise<AutoReplySettings>,
+    success: string,
+  ): Promise<void> {
     setProblem('')
+    toast.promise(pending, {
+      loading: 'Saving automatic reply settings…',
+      success,
+      error: (error) => failureMessage(error),
+    })
     try {
-      await mutation.mutateAsync(value)
-      toast.success(
-        value.enabled
-          ? 'Automatic reply settings saved.'
-          : 'Automatic replies turned off.',
-      )
-      onClose()
-    } catch {
-      setProblem('Could not save automatic reply settings. Please try again.')
+      await pending
+    } catch (error) {
+      setProblem(failureMessage(error))
+      return
     }
+    onClose()
+  }
+  function save(value: AutoReplyUpdate) {
+    return submit(
+      mutation.mutateAsync(value),
+      settings.enabled && !value.enabled
+        ? 'Automatic replies turned off.'
+        : !settings.enabled && value.enabled
+          ? 'Automatic replies turned on.'
+          : 'Automatic reply settings saved.',
+    )
   }
   const form = useForm({
     defaultValues: { enabled, message, cooldownHours, maxPerMinute, button },
@@ -214,18 +231,12 @@ function AutoReplyForm({
             type="button"
             variant="destructive"
             disabled={busy}
-            onClick={async () => {
-              setProblem('')
-              try {
-                await disable.mutateAsync()
-                toast.success('Automatic replies turned off.')
-                onClose()
-              } catch {
-                setProblem(
-                  'Could not save automatic reply settings. Please try again.',
-                )
-              }
-            }}
+            onClick={() =>
+              void submit(
+                disable.mutateAsync(),
+                'Automatic replies turned off.',
+              )
+            }
           >
             Turn off now
           </Button>
@@ -244,4 +255,16 @@ function AutoReplyForm({
       </DialogFooter>
     </form>
   )
+}
+
+// The backend's 400 and 503 messages say exactly what to fix (an invalid
+// field, or WhatsApp delivery not configured), so show them as written.
+function failureMessage(error: unknown): string {
+  if (
+    error instanceof ApiError &&
+    (error.status === 400 || error.status === 503) &&
+    error.message
+  )
+    return error.message
+  return 'Could not save automatic reply settings. Please try again.'
 }

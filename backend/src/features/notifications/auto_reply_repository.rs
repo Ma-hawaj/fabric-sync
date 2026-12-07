@@ -1,4 +1,3 @@
-use chrono::{DateTime, Utc};
 use sqlx::{PgConnection, PgPool};
 
 use super::auto_reply::{Incoming, Job, Settings, Update};
@@ -50,32 +49,38 @@ pub async fn disable(db: &PgPool, actor: &str) -> Result<Settings, AppError> {
     Ok(settings)
 }
 
+/// Whether either of the customer's identifiers is still cooling down.
 async fn cooling_down(
     conn: &mut PgConnection,
     phone: &str,
     customer: &str,
+    alias: Option<&str>,
     hours: i32,
 ) -> Result<bool, AppError> {
-    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM whatsapp_auto_reply_contacts WHERE phone_number_id=$1 AND customer_key=$2 AND last_attempt_at > clock_timestamp()-make_interval(hours=>$3))")
-        .bind(phone).bind(customer).bind(hours).fetch_one(conn).await?)
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM whatsapp_auto_reply_contacts WHERE phone_number_id=$1 AND customer_key IN ($2, $3) AND last_attempt_at > clock_timestamp()-make_interval(hours=>$4))")
+        .bind(phone).bind(customer).bind(alias).bind(hours).fetch_one(conn).await?)
 }
 
-pub async fn enqueue(db: &PgPool, incoming: &Incoming, can_send: bool) -> Result<(), AppError> {
+/// Records an inbound message, queueing a reply only when `may_queue` and the
+/// current settings allow one.
+pub async fn enqueue(db: &PgPool, incoming: &Incoming, may_queue: bool) -> Result<(), AppError> {
     let mut tx = db.begin().await?;
     let settings = lock_settings(&mut tx).await?;
     // Remember suppressed messages too: enabling later must never replay them.
-    let inserted = sqlx::query("INSERT INTO whatsapp_auto_replies(inbound_message_id,phone_number_id,customer_key,destination,destination_field,received_at) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING")
+    let inserted = sqlx::query("INSERT INTO whatsapp_auto_replies(inbound_message_id,phone_number_id,customer_key,alias_key,destination,destination_field,received_at) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING")
         .bind(&incoming.id).bind(&incoming.phone_number_id).bind(&incoming.customer_key)
-        .bind(&incoming.destination).bind(incoming.destination_field).bind(incoming.received_at)
+        .bind(&incoming.alias_key).bind(&incoming.destination).bind(incoming.destination_field).bind(incoming.received_at)
         .execute(&mut *tx).await?.rows_affected() == 1;
-    if inserted && settings.enabled && can_send {
-        let pending: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM whatsapp_auto_replies WHERE phone_number_id=$1 AND customer_key=$2 AND status IN ('queued','submitting'))")
-            .bind(&incoming.phone_number_id).bind(&incoming.customer_key).fetch_one(&mut *tx).await?;
+    if inserted && settings.enabled && may_queue {
+        let pending: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM whatsapp_auto_replies WHERE phone_number_id=$1 AND status IN ('queued','submitting') AND (customer_key IN ($2, $3) OR alias_key IN ($2, $3)))")
+            .bind(&incoming.phone_number_id).bind(&incoming.customer_key).bind(&incoming.alias_key)
+            .fetch_one(&mut *tx).await?;
         if !pending
             && !cooling_down(
                 &mut tx,
                 &incoming.phone_number_id,
                 &incoming.customer_key,
+                incoming.alias_key.as_deref(),
                 settings.cooldown_hours,
             )
             .await?
@@ -122,23 +127,34 @@ pub async fn claim(
         tx.commit().await?;
         return Ok(None);
     }
-    let candidate: Option<(String, String, String, String, String, DateTime<Utc>)> = sqlx::query_as("SELECT inbound_message_id,phone_number_id,customer_key,destination,destination_field,received_at FROM whatsapp_auto_replies WHERE status='queued' AND phone_number_id=$1 ORDER BY created_at,inbound_message_id LIMIT 1 FOR UPDATE")
-        .bind(phone_number)
-        .fetch_optional(&mut *tx).await?;
-    let Some((id, phone, customer, destination, destination_field, _)) = candidate else {
-        tx.commit().await?;
-        return Ok(None);
-    };
-    if cooling_down(&mut tx, &phone, &customer, settings.cooldown_hours).await? {
+    // A candidate still in cooldown (say, after the cooldown was raised) is
+    // suppressed and the next one is tried, so it cannot stall the queue.
+    let (id, destination, destination_field) = loop {
+        let candidate: Option<(String, String, String, Option<String>, String, String)> = sqlx::query_as("SELECT inbound_message_id,phone_number_id,customer_key,alias_key,destination,destination_field FROM whatsapp_auto_replies WHERE status='queued' AND phone_number_id=$1 ORDER BY created_at,inbound_message_id LIMIT 1 FOR UPDATE")
+            .bind(phone_number)
+            .fetch_optional(&mut *tx).await?;
+        let Some((id, phone, customer, alias, destination, destination_field)) = candidate else {
+            tx.commit().await?;
+            return Ok(None);
+        };
+        if !cooling_down(
+            &mut tx,
+            &phone,
+            &customer,
+            alias.as_deref(),
+            settings.cooldown_hours,
+        )
+        .await?
+        {
+            break (id, destination, destination_field);
+        }
         sqlx::query(
             "UPDATE whatsapp_auto_replies SET status='suppressed' WHERE inbound_message_id=$1",
         )
         .bind(id)
         .execute(&mut *tx)
         .await?;
-        tx.commit().await?;
-        return Ok(None);
-    }
+    };
     sqlx::query("UPDATE whatsapp_auto_replies SET status='submitting', attempted_at=clock_timestamp(), dispatch_started_at=NULL WHERE inbound_message_id=$1 AND status='queued'")
         .bind(&id).execute(&mut *tx).await?;
     // Committing the claim is the on/off cutoff. The approved settings are
@@ -159,8 +175,8 @@ pub async fn claim(
 // starts sends nothing and records none; its submitting row still blocks
 // another reply to the same customer until it resolves.
 pub async fn mark_dispatch_started(db: &PgPool, id: &str) -> Result<bool, AppError> {
-    Ok(sqlx::query("WITH started AS (UPDATE whatsapp_auto_replies SET dispatch_started_at=clock_timestamp() WHERE inbound_message_id=$1 AND status='submitting' AND dispatch_started_at IS NULL RETURNING phone_number_id, customer_key, dispatch_started_at) INSERT INTO whatsapp_auto_reply_contacts(phone_number_id,customer_key,last_attempt_at) SELECT phone_number_id, customer_key, dispatch_started_at FROM started ON CONFLICT(phone_number_id,customer_key) DO UPDATE SET last_attempt_at=EXCLUDED.last_attempt_at")
-        .bind(id).execute(db).await?.rows_affected() == 1)
+    Ok(sqlx::query_scalar("WITH started AS (UPDATE whatsapp_auto_replies SET dispatch_started_at=clock_timestamp() WHERE inbound_message_id=$1 AND status='submitting' AND dispatch_started_at IS NULL RETURNING phone_number_id, customer_key, alias_key, dispatch_started_at), contacts AS (INSERT INTO whatsapp_auto_reply_contacts(phone_number_id,customer_key,last_attempt_at) SELECT phone_number_id, key, dispatch_started_at FROM started CROSS JOIN LATERAL unnest(ARRAY[customer_key, alias_key]) AS key WHERE key IS NOT NULL ON CONFLICT(phone_number_id,customer_key) DO UPDATE SET last_attempt_at=EXCLUDED.last_attempt_at) SELECT count(*) FROM started")
+        .bind(id).fetch_one(db).await.map(|n: i64| n == 1)?)
 }
 
 pub async fn finish(

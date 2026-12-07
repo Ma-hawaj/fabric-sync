@@ -1,14 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { apiClient } from '@/lib/api'
+import { ApiError, apiClient } from '@/lib/api'
 import { AutoReplySettingsButton } from './auto-reply-settings'
 import { autoReplySchema } from './lib/auto-reply-schema'
 import type { AutoReplySettings } from './lib/auto-reply-schema'
 
-vi.mock('@/lib/api', () => ({
-  apiClient: { get: vi.fn(), put: vi.fn(), post: vi.fn() },
-}))
+vi.mock('@/lib/api', async (importOriginal) => {
+  const actual: Record<string, unknown> = await importOriginal()
+  return {
+    ApiError: actual.ApiError,
+    apiClient: { get: vi.fn(), put: vi.fn(), post: vi.fn() },
+  }
+})
 
 const settings: AutoReplySettings = {
   enabled: false,
@@ -247,6 +251,18 @@ describe('automatic reply settings', () => {
     vi.mocked(apiClient.put).mockRejectedValue(new Error('Unavailable'))
     fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
     await screen.findByRole('alert')
+    expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+
+  it('shows the server reason when delivery is unavailable', async () => {
+    await open({ enabled: true, message: 'Contact our shop.' })
+    vi.mocked(apiClient.put).mockRejectedValue(
+      new ApiError('Configure and enable WhatsApp delivery first.', 503),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }))
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /configure and enable whatsapp delivery/i,
+    )
     expect(screen.getByRole('dialog')).toBeTruthy()
   })
 

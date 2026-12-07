@@ -18,6 +18,18 @@ pub(super) struct Failure {
 }
 
 pub fn start(state: AppState) {
+    // Automatic replies get their own loop: a slow or hanging Graph API there
+    // must never delay lease recovery or approved notifications here.
+    let replies = state.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(3));
+        loop {
+            interval.tick().await;
+            if let Err(error) = super::auto_reply::tick(&replies).await {
+                tracing::error!(error=?error, "WhatsApp automatic reply worker failed");
+            }
+        }
+    });
     tokio::spawn(async move {
         let mut maintenance = tokio::time::Instant::now();
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(3));
@@ -28,9 +40,6 @@ pub fn start(state: AppState) {
                     tracing::warn!(error=?error, "notification cleanup failed");
                 }
                 maintenance = tokio::time::Instant::now() + std::time::Duration::from_secs(3600);
-            }
-            if let Err(error) = super::auto_reply::tick(&state).await {
-                tracing::error!(error=?error, "WhatsApp automatic reply worker failed");
             }
             if let Err(error) = tick(&state).await {
                 tracing::error!(error=?error,"notification worker failed");
@@ -346,8 +355,12 @@ pub async fn receive_webhook(state: &AppState, body: &[u8]) -> Result<(), AppErr
         .map_err(|_| AppError::BadRequest("Invalid webhook JSON.".into()))?;
     repository::store_webhook(state.db(), &service::hash(body), payload.clone()).await?;
     // Decide eligibility at receipt under the settings lock; later setting
-    // changes cannot make this message queueable.
-    super::auto_reply::enqueue(state, &payload).await?;
+    // changes cannot make this message queueable. A failure here is logged,
+    // not returned: the event is stored, and delivery statuses for approved
+    // notifications must not depend on the automatic-reply tables.
+    if let Err(error) = super::auto_reply::enqueue(state, &payload).await {
+        tracing::warn!(error=?error, "WhatsApp automatic reply could not be queued");
+    }
     process_webhooks(state).await
 }
 
@@ -355,8 +368,12 @@ async fn process_webhooks(state: &AppState) -> Result<(), AppError> {
     let db = state.db();
     let events = repository::pending_webhooks(db).await?;
     for (id, sqlx::types::Json(payload)) in events {
-        // Idempotent fallback for crash recovery; receipt path is authoritative.
-        super::auto_reply::enqueue(state, &payload).await?;
+        // Crash-recovery fallback: record (never queue) any message whose
+        // receipt-path insert is missing, so it can never be replayed later.
+        // Errors are logged so status handling below still runs.
+        if let Err(error) = super::auto_reply::record(state, &payload).await {
+            tracing::warn!(error=?error, "WhatsApp inbound message could not be recorded");
+        }
         let mut matched = true;
         for entry in payload["entry"].as_array().into_iter().flatten() {
             for change in entry["changes"].as_array().into_iter().flatten() {

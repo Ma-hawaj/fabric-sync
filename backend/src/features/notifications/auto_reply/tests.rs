@@ -507,3 +507,96 @@ async fn each_worker_pass_sends_a_bounded_number_of_replies(pool: PgPool) {
         MAX_REPLIES_PER_PASS + 3
     );
 }
+
+#[sqlx::test]
+async fn a_customer_seen_by_phone_and_by_user_id_shares_one_cooldown(pool: PgPool) {
+    let (state, mock) = state(&pool).await;
+    update(&state, input(true), "manager").await.unwrap();
+    // First message carries both identifiers; the reply records both keys.
+    let mut body = event("wamid.both", "97333112233");
+    body["entry"][0]["changes"][0]["value"]["messages"][0]["from_user_id"] = json!("BH.abc");
+    enqueue(&state, &body).await.unwrap();
+    tick(&state).await.unwrap();
+    // Phone only, then user id only: both are the same person in cooldown.
+    enqueue(&state, &event("wamid.phone-only", "97333112233"))
+        .await
+        .unwrap();
+    let mut body = event("wamid.id-only", "");
+    body["entry"][0]["changes"][0]["value"]["messages"][0]["from_user_id"] = json!("BH.abc");
+    enqueue(&state, &body).await.unwrap();
+    tick(&state).await.unwrap();
+    assert_eq!(mock.messages.lock().unwrap().len(), 1);
+    assert_eq!(status(&pool, "wamid.phone-only").await, "suppressed");
+    assert_eq!(status(&pool, "wamid.id-only").await, "suppressed");
+
+    // Phone-only first, then both: keyed on the phone, so still cooling down.
+    enqueue(&state, &event("wamid.p1", "97333991122"))
+        .await
+        .unwrap();
+    tick(&state).await.unwrap();
+    let mut body = event("wamid.p2", "97333991122");
+    body["entry"][0]["changes"][0]["value"]["messages"][0]["from_user_id"] = json!("BH.xyz");
+    enqueue(&state, &body).await.unwrap();
+    tick(&state).await.unwrap();
+    assert_eq!(mock.messages.lock().unwrap().len(), 2);
+    assert_eq!(status(&pool, "wamid.p2").await, "suppressed");
+}
+
+#[sqlx::test]
+async fn formatted_display_numbers_still_recognise_echoes(pool: PgPool) {
+    let (state, _mock) = state(&pool).await;
+    update(&state, input(true), "manager").await.unwrap();
+    let mut body = event("wamid.echo", "97333112233");
+    body["entry"][0]["changes"][0]["value"]["metadata"]["display_phone_number"] =
+        json!("+973 3311-2233");
+    enqueue(&state, &body).await.unwrap();
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM whatsapp_auto_replies WHERE inbound_message_id='wamid.echo'",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 0);
+}
+
+#[sqlx::test]
+async fn crash_recovery_never_queues_under_settings_changed_after_receipt(pool: PgPool) {
+    let (state, mock) = state(&pool).await;
+    // Stored while replies were off, with the receipt-path insert lost.
+    let body = event("wamid.lost", "97333112233");
+    crate::features::notifications::repository::store_webhook(&pool, "lost-hash", body.clone())
+        .await
+        .unwrap();
+    update(&state, input(true), "manager").await.unwrap();
+    // Any later webhook runs the stored-event fallback.
+    worker::receive_webhook(
+        &state,
+        &serde_json::to_vec(&json!({"entry":[{"changes":[]}]})).unwrap(),
+    )
+    .await
+    .unwrap();
+    tick(&state).await.unwrap();
+    assert!(mock.messages.lock().unwrap().is_empty());
+    assert_eq!(status(&pool, "wamid.lost").await, "suppressed");
+}
+
+#[sqlx::test]
+async fn a_cooling_down_candidate_does_not_stall_other_customers(pool: PgPool) {
+    let (state, mock) = state(&pool).await;
+    update(&state, input(true), "manager").await.unwrap();
+    enqueue(&state, &event("wamid.cool", "97333112233"))
+        .await
+        .unwrap();
+    enqueue(&state, &event("wamid.other", "97333991122"))
+        .await
+        .unwrap();
+    // The oldest waiting customer enters cooldown before their reply goes out.
+    sqlx::query("INSERT INTO whatsapp_auto_reply_contacts VALUES('test-phone','97333112233',clock_timestamp())")
+        .execute(&pool)
+        .await
+        .unwrap();
+    tick(&state).await.unwrap();
+    assert_eq!(status(&pool, "wamid.cool").await, "suppressed");
+    assert_eq!(status(&pool, "wamid.other").await, "accepted");
+    assert_eq!(mock.messages.lock().unwrap().len(), 1);
+}
