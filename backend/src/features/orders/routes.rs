@@ -31,7 +31,6 @@ pub fn router() -> Router<AppState> {
             "/repairs",
             get(handlers::list_all_repairs).post(handlers::create_repairs),
         )
-        .route("/orders/:id/repairs", post(handlers::create_repair))
         .route(
             "/orders/:id/repairs/:repairId",
             patch(handlers::update_repair),

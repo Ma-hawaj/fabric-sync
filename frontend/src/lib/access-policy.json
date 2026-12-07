@@ -236,11 +236,6 @@
   },
   {
     "method": "POST",
-    "path": "/orders/:id/repairs",
-    "roles": ["sales"]
-  },
-  {
-    "method": "POST",
     "path": "/orders/:id/repairs/:repairId/receive",
     "roles": ["sales"]
   },

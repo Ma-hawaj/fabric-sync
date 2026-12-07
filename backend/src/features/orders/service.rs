@@ -16,10 +16,10 @@ use crate::features::invoices::service::RepairLineInput;
 use super::{
     repository,
     types::{
-        AssignStageInput, AssignmentRow, CreateRepairInput, CreateRepairItemInput,
-        CreateRepairsInput, CreatedRepairs, OrderDetail, OrderListItem, OrderRepair, OrderRow,
-        OrderStageEntry, PaymentType, ProgressRow, RepairListItem, RepairRow, RepairStatus,
-        SetStageInput, StageRow, StageStatus, UpdateOrderInput, UpdateRepairInput,
+        AssignStageInput, AssignmentRow, CreateRepairsInput, CreatedRepairs, OrderDetail,
+        OrderListItem, OrderRepair, OrderRow, OrderStageEntry, PaymentType, ProgressRow,
+        RepairListItem, RepairRow, RepairStatus, SetStageInput, StageRow, StageStatus,
+        UpdateOrderInput, UpdateRepairInput,
     },
 };
 
@@ -921,16 +921,18 @@ pub async fn set_assignee(
 
 /// Books one garment in for repair. Same as a visit with a single item; the
 /// order is returned so the order screen can refresh.
+/// Test shorthand for booking one garment in; the API only exposes `create_repairs`.
+#[cfg(test)]
 pub async fn create_repair(
     state: &AppState,
     order_id: Uuid,
-    input: CreateRepairInput,
+    input: super::types::CreateRepairInput,
     actor: &str,
 ) -> Result<OrderListItem, AppError> {
     create_repairs(
         state,
         CreateRepairsInput {
-            items: vec![CreateRepairItemInput {
+            items: vec![super::types::CreateRepairItemInput {
                 order_id,
                 reason: input.reason,
                 charge: input.charge,

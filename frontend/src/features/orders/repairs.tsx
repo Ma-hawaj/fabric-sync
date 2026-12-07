@@ -107,7 +107,7 @@ export function RepairsPage() {
             workshop slip.
           </p>
         </div>
-        <PermissionGuard method="POST" path="/orders/:id/repairs">
+        <PermissionGuard method="POST" path="/repairs">
           <Button onClick={() => setCreateOpen(true)}>
             <PlusIcon className="size-4" />
             Create Repair
@@ -119,7 +119,7 @@ export function RepairsPage() {
         <DataTableToolbar table={table} />
       </DataTable>
 
-      <PermissionGuard method="POST" path="/orders/:id/repairs">
+      <PermissionGuard method="POST" path="/repairs">
         {createOpen && <CreateRepairDialog onOpenChange={setCreateOpen} />}
       </PermissionGuard>
       <PermissionGuard method="POST" path="/invoices/:id/notifications">

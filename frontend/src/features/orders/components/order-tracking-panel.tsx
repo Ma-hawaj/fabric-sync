@@ -493,7 +493,7 @@ function RepairsSection({
     <section className="space-y-3">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Repairs</h3>
-        <PermissionGuard method="POST" path="/orders/:id/repairs">
+        <PermissionGuard method="POST" path="/repairs">
           <Button
             size="sm"
             variant="outline"

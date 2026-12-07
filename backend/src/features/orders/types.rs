@@ -366,6 +366,8 @@ pub struct AssignStageInput {
     pub assignee_id: Option<String>,
 }
 
+/// One-order shorthand for tests; the API only takes `CreateRepairsInput`.
+#[cfg(test)]
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateRepairInput {

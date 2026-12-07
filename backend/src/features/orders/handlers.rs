@@ -15,8 +15,8 @@ use crate::{
 use super::{
     document, repair_document, service,
     types::{
-        AssignStageInput, CollectOrderInput, CreateRepairInput, CreateRepairsInput, CreatedRepairs,
-        OrderDetail, OrderListItem, ReceiveRepairInput, RepairListItem, RepairMeasurementFixInput,
+        AssignStageInput, CollectOrderInput, CreateRepairsInput, CreatedRepairs, OrderDetail,
+        OrderListItem, ReceiveRepairInput, RepairListItem, RepairMeasurementFixInput,
         SetStageInput, UpdateOrderInput, UpdateRepairInput,
     },
 };
@@ -105,18 +105,6 @@ pub async fn set_assignee(
 ) -> Result<Json<OrderListItem>, AppError> {
     Ok(Json(
         service::set_assignee(&state, order_id, stage_id, input).await?,
-    ))
-}
-
-pub async fn create_repair(
-    State(state): State<AppState>,
-    Extension(user): Extension<AuthenticatedUser>,
-    Path(order_id): Path<Uuid>,
-    Json(input): Json<CreateRepairInput>,
-) -> Result<Json<OrderListItem>, AppError> {
-    let actor = staff_actor(&user)?;
-    Ok(Json(
-        service::create_repair(&state, order_id, input, actor).await?,
     ))
 }
 
