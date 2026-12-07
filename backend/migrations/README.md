@@ -32,17 +32,16 @@ SQLx applies the files in version order:
     attempts, and webhook storage. Invoice, pickup, repair-ready, and gift-card
    sends use the same delivery queue and require a parent request through
    mandatory foreign keys. Manual previews create no outstanding work
-   until approved, and existing/imported records are not backfilled.
+   until approved, and existing/imported records are not backfilled. Staff
+   dismissals of outstanding requests are stored beside the immutable requests;
+   a dismissed request leaves the attention queue until restored, superseded by
+   a newer request, or followed by an approved send.
 3. `0003_readiness_and_revisions.sql` creates the invoice-readiness view and the
    triggers that serialize related writes and invalidate outdated previews.
    Readiness excludes closed orders, and credits/refunds invalidate previews.
  4. `0004_list_indexes.sql` adds indexes used by list queries and joins, including
     gift-card sale and return-line lookups, and the unique index allowing one
     closure per garment.
-5. `0005_notification_dismissals.sql` records staff decisions not to send an
-   outstanding notification request. Dismissed requests leave the attention
-   queue (and stay visible in history) until restored, superseded by a newer
-   request, or followed by an approved send.
 
 The core schema defines readable customer IDs (`C-6216`) and permanent
 per-customer measurement IDs (`C-6216-001`) alongside their UUID keys.
