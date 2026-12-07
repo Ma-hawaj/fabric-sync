@@ -101,6 +101,27 @@ describe('garment pricing', () => {
       )?.total,
     ).toBe(15)
   })
+  it('uses the tailoring price staff entered over the standard one', () => {
+    const order = {
+      ...draft(),
+      materialSource: 'customer' as const,
+      customerMaterialBasePrice: 22.5,
+      collar: 'same',
+    }
+    for (const standard of [15, null]) {
+      expect(
+        calculateGarmentPrice(order, null, [option('neck', 2.5)], standard),
+      ).toEqual({ tier: null, base: 22.5, designCost: 2.5, total: 25 })
+    }
+    expect(
+      calculateGarmentPrice(
+        { ...order, customerMaterialBasePrice: 0 },
+        null,
+        [],
+        15,
+      ),
+    ).toBeNull()
+  })
   it('rejects incomplete or invalid pricing instead of charging zero', () => {
     expect(calculateGarmentPrice(draft(), null, [])).toBeNull()
     expect(
@@ -162,6 +183,7 @@ describe('saved order pricing', () => {
     const inputs = {
       materialSource: order.materialSource,
       materialId: order.materialId,
+      customerMaterialBasePrice: order.customerMaterialBasePrice,
       materialAmount: order.materialAmount,
       thobeType: order.thobeType,
       fPocket: order.fPocket,
@@ -194,8 +216,38 @@ describe('saved order pricing', () => {
     { collar: 'same' },
     { isUrgent: true },
     { materialSource: 'customer' as const },
+    { customerMaterialBasePrice: 18 },
   ])('reprices when a pricing input changes: %o', (change) => {
     expect(preservesOriginalOrderPricing({ ...saved(), ...change })).toBe(false)
+  })
+  it('keeps a saved tailoring price that is left blank or unchanged', () => {
+    const order = saved()
+    const customer = {
+      ...order,
+      materialSource: 'customer' as const,
+      customerMaterialBasePrice: 15,
+      originalPricing: {
+        ...order.originalPricing,
+        inputs: {
+          ...order.originalPricing.inputs,
+          materialSource: 'customer' as const,
+          customerMaterialBasePrice: 15,
+        },
+      },
+    }
+    expect(preservesOriginalOrderPricing(customer)).toBe(true)
+    expect(
+      preservesOriginalOrderPricing({
+        ...customer,
+        customerMaterialBasePrice: '',
+      }),
+    ).toBe(true)
+    expect(
+      preservesOriginalOrderPricing({
+        ...customer,
+        customerMaterialBasePrice: 18,
+      }),
+    ).toBe(false)
   })
   it('requires an original server line reference', () => {
     expect(preservesOriginalOrderPricing(draft())).toBe(false)

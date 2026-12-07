@@ -63,7 +63,9 @@ export function calculateGarmentPrice(
     ? material?.id === order.materialId
       ? material[`${tier}Price`]
       : null
-    : customerMaterialBasePrice
+    : order.customerMaterialBasePrice !== ''
+      ? order.customerMaterialBasePrice
+      : customerMaterialBasePrice
   if (!isMoney(base) || (!tier && base <= 0)) return null
   let designCost = 0
   for (const [field, category] of Object.entries(DESIGN_SLOTS)) {
@@ -90,6 +92,8 @@ export function preservesOriginalOrderPricing(
   return Object.keys(original).every((field) => {
     const key = field as keyof typeof original
     if (key === 'materialId' && order.materialSource === 'customer') return true
+    // Blank keeps whatever tailoring price was saved.
+    if (key === 'customerMaterialBasePrice' && order[key] === '') return true
     return order[key] === original[key]
   })
 }

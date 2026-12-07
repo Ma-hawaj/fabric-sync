@@ -97,6 +97,10 @@ pub struct CreateOrderInput {
     pub material_source: MaterialSource,
     pub material_id: Option<Uuid>,
     pub customer_material_description: Option<String>,
+    // Tailoring base staff agreed for customer-supplied fabric. Omitted, the
+    // configured CUSTOMER_MATERIAL_BASE_PRICE applies; ignored for shop fabric.
+    #[serde(default)]
+    pub customer_material_base_price: Option<f64>,
     pub material_amount: f64,
     // Stock source and production are independent. Customer fabric has no stock source.
     #[serde(default)]

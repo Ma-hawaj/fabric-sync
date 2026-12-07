@@ -526,6 +526,9 @@ fn same_order_pricing(order: &CreateOrderInput, old: &super::types::SavedOrderPr
         && order.material_id == old.material_id
         && order.material_amount == old.material_amount
         && order.is_urgent == old.is_urgent
+        && order
+            .customer_material_base_price
+            .is_none_or(|base| base == old.base_price)
         && normalized(&order.thobe_type) == normalized(&old.thobe_type)
         && normalized(&order.f_pocket) == normalized(&old.f_pocket)
         && normalized(&order.s_pocket) == normalized(&old.s_pocket)
@@ -593,9 +596,20 @@ fn price_order(
             })?;
             tier_price(order.material_amount, junior, normal, large)
         }
-        MaterialSource::Customer => customer_material_base_price.ok_or_else(|| {
-            AppError::BadRequest("customer-material tailoring price is not configured".into())
-        })?,
+        MaterialSource::Customer => {
+            let base = order
+                .customer_material_base_price
+                .or(customer_material_base_price)
+                .ok_or_else(|| {
+                    AppError::BadRequest("enter a tailoring price for the customer material".into())
+                })?;
+            if base <= 0.0 {
+                return Err(AppError::BadRequest(
+                    "the customer-material tailoring price must be greater than zero".into(),
+                ));
+            }
+            base
+        }
         MaterialSource::Unknown => {
             return Err(AppError::BadRequest(
                 "choose the actual material before changing an unknown-material order's fabric or pricing".into(),
@@ -735,6 +749,13 @@ fn validate_order(order: &CreateOrderInput) -> Result<(), AppError> {
     if !order.price.is_finite() || order.price < 0.0 {
         return Err(AppError::BadRequest(
             "an order price cannot be negative".into(),
+        ));
+    }
+    if order.customer_material_base_price.is_some()
+        && order.material_source != MaterialSource::Customer
+    {
+        return Err(AppError::BadRequest(
+            "a tailoring price applies only to customer material".into(),
         ));
     }
     match order.material_source {
@@ -1109,6 +1130,70 @@ mod tests {
             None
         )
         .is_err());
+    }
+
+    #[test]
+    fn staff_can_set_the_customer_fabric_tailoring_price() {
+        let mut raw = order(9999.0);
+        raw["materialSource"] = serde_json::json!("customer");
+        raw["materialLocationId"] = serde_json::Value::Null;
+        raw["materialId"] = serde_json::Value::Null;
+        raw["customerMaterialDescription"] = serde_json::json!("White linen");
+        raw["customerMaterialBasePrice"] = serde_json::json!(22.5);
+        raw["emd"] = serde_json::json!("6");
+        let designs = HashMap::from([(("emd".into(), "6".into()), 2.5)]);
+        // The agreed price wins over the configured default, and works without one.
+        for default in [Some(15.0), None] {
+            let mut garment: CreateOrderInput = serde_json::from_value(raw.clone()).unwrap();
+            price_order(&mut garment, &HashMap::new(), &designs, default).unwrap();
+            assert_eq!(garment.base_price, 22.5);
+            assert_eq!(garment.price, 25.0);
+        }
+        for invalid in [0.0, -1.0, 1.005] {
+            raw["customerMaterialBasePrice"] = serde_json::json!(invalid);
+            let mut garment: CreateOrderInput = serde_json::from_value(raw.clone()).unwrap();
+            assert!(
+                price_order(&mut garment, &HashMap::new(), &designs, Some(15.0)).is_err(),
+                "{invalid}"
+            );
+        }
+        // Shop fabric is priced from the catalog; a tailoring price is a contradiction.
+        let mut shop = order(9999.0);
+        shop["customerMaterialBasePrice"] = serde_json::json!(22.5);
+        let shop: CreateOrderInput = serde_json::from_value(shop).unwrap();
+        assert!(validate_order(&shop).is_err());
+    }
+
+    #[test]
+    fn a_changed_tailoring_price_reprices_a_saved_customer_order() {
+        let mut raw = order(0.0);
+        raw["materialSource"] = serde_json::json!("customer");
+        raw["materialLocationId"] = serde_json::Value::Null;
+        raw["materialId"] = serde_json::Value::Null;
+        raw["customerMaterialDescription"] = serde_json::json!("White linen");
+        let mut garment: CreateOrderInput = serde_json::from_value(raw).unwrap();
+        let saved = super::super::types::SavedOrderPricing {
+            id: Uuid::nil(),
+            material_source: "customer".into(),
+            material_id: None,
+            material_amount: garment.material_amount,
+            is_urgent: garment.is_urgent,
+            thobe_type: garment.thobe_type.clone(),
+            f_pocket: garment.f_pocket.clone(),
+            s_pocket: garment.s_pocket.clone(),
+            collar: garment.collar.clone(),
+            sleeve: garment.sleeve.clone(),
+            patti: garment.patti.clone(),
+            emd: garment.emd.clone(),
+            base_price: 15.0,
+            price: 15.0,
+            urgent_charge: 0.0,
+        };
+        assert!(same_order_pricing(&garment, &saved));
+        garment.customer_material_base_price = Some(15.0);
+        assert!(same_order_pricing(&garment, &saved));
+        garment.customer_material_base_price = Some(18.0);
+        assert!(!same_order_pricing(&garment, &saved));
     }
 
     #[test]

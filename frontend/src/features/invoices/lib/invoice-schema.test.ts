@@ -284,6 +284,38 @@ describe('invoiceFormSchema', () => {
     ])
   })
 
+  it('accepts a blank tailoring price but rejects a nonpositive one', () => {
+    const customer = {
+      ...createEmptyCustomer(),
+      existingCustomerId: 'cust-1',
+      measurement: validMeasurement(),
+      orders: [
+        {
+          ...validOrder(),
+          materialSource: 'customer' as const,
+          materialId: '',
+          customerMaterialDescription: 'White linen',
+          customerMaterialBasePrice: 22.5 as number | '',
+        },
+      ],
+    }
+    expect(firstError([customer])).toBeNull()
+    customer.orders[0].customerMaterialBasePrice = ''
+    expect(firstError([customer])).toBeNull()
+    for (const invalid of [0, -1, 1.005]) {
+      customer.orders[0].customerMaterialBasePrice = invalid
+      const error = firstError([customer])
+      expect(error?.message).toMatch(/tailoring price/i)
+      expect(error?.path).toEqual([
+        'customers',
+        0,
+        'orders',
+        0,
+        'customerMaterialBasePrice',
+      ])
+    }
+  })
+
   it('rejects zero and negative fabric quantities for either source', () => {
     for (const materialSource of ['shop', 'customer'] as const) {
       for (const materialAmount of [0, -1, 0.001]) {
