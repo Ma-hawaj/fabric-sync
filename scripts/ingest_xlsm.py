@@ -1625,6 +1625,12 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
         # Repairs still use the workbook lookup: number -> receipt(s) listing
         # it in this workbook -> orders on those receipts (created above or
         # already in the DB from an earlier run).
+        # Same lock order as the app's repair booking (sale invoices by id,
+        # then the repair number counter). Without it a booking made during an
+        # import can deadlock with it and roll the whole workbook back.
+        cur.execute(
+            "SELECT id FROM invoices WHERE kind = 'sale' ORDER BY id FOR UPDATE"
+        )
         meas_to_invoices = workbook["meas_to_invoices"]
         repair_status = {"done": "completed", "ready": "in_progress"}
         repair_rows = []

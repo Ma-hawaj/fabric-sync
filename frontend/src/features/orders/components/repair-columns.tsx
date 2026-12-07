@@ -94,13 +94,23 @@ export function getRepairColumns({
         <DataTableColumnHeader column={column} label="Repair no." />
       ),
       cell: ({ row }) => (
-        <Link
-          to="/invoices/$invoiceId"
-          params={{ invoiceId: row.original.repairInvoiceId }}
-          className="font-mono text-info hover:underline"
+        <PermissionGuard
+          method="GET"
+          path="/invoices/:id"
+          fallback={
+            <span className="font-mono">
+              REP-{row.original.repairInvoiceNumber}
+            </span>
+          }
         >
-          REP-{row.original.repairInvoiceNumber}
-        </Link>
+          <Link
+            to="/invoices/$invoiceId"
+            params={{ invoiceId: row.original.repairInvoiceId }}
+            className="font-mono text-info hover:underline"
+          >
+            REP-{row.original.repairInvoiceNumber}
+          </Link>
+        </PermissionGuard>
       ),
       enableSorting: true,
       enableColumnFilter: true,
