@@ -203,7 +203,8 @@ describe('notification attention queue', () => {
   it('dismisses an outstanding notification without sending it', async () => {
     vi.mocked(apiClient.post).mockResolvedValue({ data: undefined })
     mount([row('invoice-42')])
-    fireEvent.click(screen.getByRole('button', { name: 'Dismiss INV-42' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: "Don't send" }))
     await waitFor(() =>
       expect(apiClient.post).toHaveBeenCalledWith(
         '/notifications/requests/request-invoice-42/dismissal',
@@ -224,8 +225,11 @@ describe('notification attention queue', () => {
       { view: 'history' },
     )
     expect(screen.getByText('Dismissed')).toBeTruthy()
-    expect(screen.queryByRole('button', { name: 'Dismiss INV-42' })).toBeNull()
-    fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
+    expect(screen.queryByRole('menuitem', { name: "Don't send" })).toBeNull()
+    fireEvent.click(
+      await screen.findByRole('menuitem', { name: 'Restore to queue' }),
+    )
     await waitFor(() =>
       expect(apiClient.delete).toHaveBeenCalledWith(
         '/notifications/requests/request-invoice-42/dismissal',

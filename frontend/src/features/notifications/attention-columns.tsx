@@ -1,6 +1,7 @@
 import { formatDistanceToNow } from 'date-fns'
 import { Link } from '@tanstack/react-router'
-import { XIcon } from 'lucide-react'
+import { BellOffIcon, ExternalLinkIcon, RotateCcwIcon } from 'lucide-react'
+import { RowActions } from '@/components/data-table/row-actions'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
@@ -199,7 +200,7 @@ export function getAttentionColumns({
     },
     {
       id: 'actions',
-      size: 175,
+      size: 160,
       header: () => <span className="sr-only">Actions</span>,
       cell: ({ row }) => {
         const item = row.original
@@ -207,6 +208,11 @@ export function getAttentionColumns({
           item.status === 'not_sent' &&
           item.eligible &&
           !needsDeliveryCheck(item)
+        const dismissal = {
+          method: item.dismissedAt ? 'DELETE' : 'POST',
+          path: '/notifications/requests/:id/dismissal',
+        }
+        const open = openTarget(item)
         return (
           <div className="flex items-center justify-between gap-1">
             <Button
@@ -220,26 +226,41 @@ export function getAttentionColumns({
                   : 'Preview & send'
                 : 'Review'}
             </Button>
-            {item.needsAttention && (
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                aria-label={`Dismiss ${item.reference}`}
-                title="Dismiss — don't send this notification"
-                onClick={() => onDismiss(item, true)}
-              >
-                <XIcon />
-              </Button>
-            )}
-            {item.dismissedAt && (
-              <Button
-                variant="ghost"
-                size="sm"
-                onClick={() => onDismiss(item, false)}
-              >
-                Restore
-              </Button>
-            )}
+            <RowActions
+              items={[
+                ...(item.needsAttention
+                  ? [
+                      {
+                        label: "Don't send",
+                        icon: BellOffIcon,
+                        permission: dismissal,
+                        onClick: () => onDismiss(item, true),
+                      },
+                    ]
+                  : []),
+                ...(item.dismissedAt
+                  ? [
+                      {
+                        label: 'Restore to queue',
+                        icon: RotateCcwIcon,
+                        permission: dismissal,
+                        onClick: () => onDismiss(item, false),
+                      },
+                    ]
+                  : []),
+                ...(open
+                  ? [
+                      {
+                        label: open.label,
+                        icon: ExternalLinkIcon,
+                        separatorBefore:
+                          item.needsAttention || !!item.dismissedAt,
+                        render: open.link,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
           </div>
         )
       },
@@ -248,4 +269,30 @@ export function getAttentionColumns({
       meta: { label: 'Actions' },
     },
   ])
+}
+
+function openTarget(item: NotificationAttentionRow) {
+  if (item.kind === 'repair_ready' && item.orderId)
+    return {
+      label: 'Open order',
+      link: <Link to="/orders/$orderId" params={{ orderId: item.orderId }} />,
+    }
+  if (item.kind === 'gift_card' && item.giftCardCode)
+    return {
+      label: 'Open gift card',
+      link: (
+        <Link to="/gift-cards/$code" params={{ code: item.giftCardCode }} />
+      ),
+    }
+  if (item.invoiceId)
+    return {
+      label: 'Open invoice',
+      link: (
+        <Link
+          to="/invoices/$invoiceId"
+          params={{ invoiceId: item.invoiceId }}
+        />
+      ),
+    }
+  return null
 }

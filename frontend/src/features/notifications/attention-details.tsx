@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
+import { BellOffIcon, RotateCcwIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { StatusBadge } from '@/components/status-badge'
@@ -173,16 +174,6 @@ export function AttentionDetails({
                   : 'Preview & send'}
             </Button>
           )}
-          {row.needsAttention && (
-            <Button variant="outline" onClick={() => onDismiss(row, true)}>
-              Dismiss
-            </Button>
-          )}
-          {row.dismissedAt && (
-            <Button variant="outline" onClick={() => onDismiss(row, false)}>
-              Restore to queue
-            </Button>
-          )}
           {row.kind === 'repair_ready' && row.orderId ? (
             <Button
               variant="outline"
@@ -221,6 +212,18 @@ export function AttentionDetails({
                 Open invoice
               </Button>
             )
+          )}
+          {row.needsAttention && (
+            <Button variant="ghost" onClick={() => onDismiss(row, true)}>
+              <BellOffIcon />
+              Don’t send
+            </Button>
+          )}
+          {row.dismissedAt && (
+            <Button variant="ghost" onClick={() => onDismiss(row, false)}>
+              <RotateCcwIcon />
+              Restore to queue
+            </Button>
           )}
         </SheetFooter>
       </SheetContent>

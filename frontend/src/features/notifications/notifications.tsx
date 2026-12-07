@@ -189,9 +189,9 @@ export function NotificationsPage() {
           <p className="text-xs text-muted-foreground">
             Oldest outstanding items appear first. Reminders follow new invoice
             and pickup actions; historical imports do not create a backlog.
-            Queued or accepted messages appear in History. Dismiss a
-            notification you don’t intend to send; it moves to History, where
-            you can restore it.
+            Queued or accepted messages appear in History. Choose ⋯ › Don’t send
+            for a message you won’t send; it moves to History, where you can
+            restore it.
           </p>
         )}
         {view === 'history' && (
