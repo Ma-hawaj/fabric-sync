@@ -118,20 +118,19 @@ pub async fn claim(
 ) -> Result<Option<Job>, AppError> {
     let mut tx = db.begin().await?;
     let settings = lock_settings(&mut tx).await?;
-    // An interrupted submission may already have reached Meta. Never replay it.
-    // The reservation (attempted_at) remains in the rolling rate window.
-    sqlx::query("UPDATE whatsapp_auto_replies SET status='uncertain', error_message='Worker stopped during submission; automatic retry disabled.' WHERE status='submitting' AND attempted_at < clock_timestamp()-interval '3 minutes'")
+    // An interrupted submission that had started may already have reached
+    // Meta: mark it uncertain and never replay it. One that never started
+    // (no dispatch_started_at) sent nothing and recorded no cooldown, so it is
+    // cancelled instead. Neither keeps a place in the rate window: only
+    // started dispatches count there.
+    sqlx::query("UPDATE whatsapp_auto_replies SET status=CASE WHEN dispatch_started_at IS NULL THEN 'cancelled' ELSE 'uncertain' END, error_message=CASE WHEN dispatch_started_at IS NULL THEN 'Worker stopped before submitting; nothing was sent.' ELSE 'Worker stopped during submission; automatic retry disabled.' END WHERE status='submitting' AND attempted_at < clock_timestamp()-interval '3 minutes'")
         .execute(&mut *tx).await?;
     // Leave an hour of margin inside Meta's 24-hour customer-service window.
     // Disabled delivery is handled by the shared settings update, not per-worker
     // process state; only global expiry is terminal here.
     sqlx::query("UPDATE whatsapp_auto_replies SET status='cancelled' WHERE status='queued' AND received_at < clock_timestamp()-interval '23 hours'")
         .execute(&mut *tx).await?;
-    if !settings.enabled || !can_send || phone.is_none() {
-        tx.commit().await?;
-        return Ok(None);
-    }
-    let Some(phone_number) = phone else {
+    let (true, true, Some(phone_number)) = (settings.enabled, can_send, phone) else {
         tx.commit().await?;
         return Ok(None);
     };

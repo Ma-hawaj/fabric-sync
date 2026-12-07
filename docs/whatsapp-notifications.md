@@ -312,8 +312,8 @@ webhook field, which carries incoming messages and delivery statuses.
 Replies run in a durable queue outside the webhook request. Message IDs prevent
 duplicates even if Meta retries the same message in a different webhook envelope.
 Per-customer cooldowns and the rolling one-minute cap count submission attempts,
-including failed or uncertain attempts (except a request that never connected to
-Meta, below), and survive restarts and multiple workers. A customer is keyed on
+including failed or uncertain attempts (except attempts that provably sent
+nothing, below), and survive restarts and multiple workers. A customer is keyed on
 their phone number when Meta sends one, with their business-scoped user ID kept
 as an alias, so either identifier finds the same cooldown.
 Only one reply per customer can wait or submit at once. Excess customers wait
@@ -331,9 +331,12 @@ remembered and are not replayed when re-enabled.
 Each automatic reply is submitted at most once. Timeouts, missing message IDs,
 and interrupted workers are marked **uncertain** and never retried automatically,
 because Meta may have received the message. Failed attempts also retain the
-cooldown, except when the connection to Meta was never made (refused, DNS
-failure): nothing can have been sent, so the attempt is marked **failed** and the
-customer's cooldown is released. Meta's later delivered, read, and failed
+cooldown, except when nothing can have been sent: the connection to Meta was
+never made (refused, DNS failure), or Meta refused the request with a rate limit
+or server error. Those attempts are marked **failed**, are not resent, and release
+the customer's cooldown so their next message gets a reply. A worker that stops
+after claiming a reply but before submitting it sent nothing; that reply is
+marked **cancelled**. Meta's later delivered, read, and failed
 statuses are recorded on the reply. Turning replies off cancels waiting replies
 and any reply claimed but not yet submitted. Failures are logged without message
 contents. Queue/attempt records

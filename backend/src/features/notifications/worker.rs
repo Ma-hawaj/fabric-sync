@@ -12,7 +12,7 @@ use crate::{error::AppError, state::AppState};
 #[derive(Debug)]
 pub(super) struct Failure {
     pub(super) message: String,
-    retry: bool,
+    pub(super) retry: bool,
     pub(super) uncertain: bool,
     retry_after: i64,
 }

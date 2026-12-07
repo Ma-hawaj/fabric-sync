@@ -148,7 +148,10 @@ fn incoming(phone: &str, value: &Value, message: &Value, now: DateTime<Utc>) -> 
         return None;
     }
     let id = message["id"].as_str()?.trim();
-    if id.is_empty() || id.len() > 512 {
+    // Reject IDs the database could never store (NUL and other control
+    // characters): a message that fails to insert fails the whole webhook so
+    // Meta retries it, and one that can never insert would block it for good.
+    if id.is_empty() || id.len() > 512 || id.chars().any(char::is_control) {
         return None;
     }
     let timestamp = message["timestamp"].as_str()?.parse::<i64>().ok()?;
@@ -276,6 +279,9 @@ pub async fn tick(state: &AppState) -> Result<(), AppError> {
             .json(&body)
             .send()
             .await;
+        // Whether the request provably did not result in a message, so the
+        // cooldown it recorded is handed back.
+        let mut release = false;
         let (status, id, error) = match result {
             Ok(response) => match worker::graph_response(response, true).await {
                 Ok(value) => match value["messages"][0]["id"]
@@ -289,21 +295,29 @@ pub async fn tick(state: &AppState) -> Result<(), AppError> {
                         Some("Meta returned no message ID.".into()),
                     ),
                 },
-                Err(error) => (
-                    if error.uncertain {
-                        "uncertain"
-                    } else {
-                        "failed"
-                    },
-                    None,
-                    Some(error.message),
-                ),
+                Err(error) => {
+                    // A rate limit or server error is Meta explicitly refusing
+                    // the request: nothing was sent, so the customer is not
+                    // held to the cooldown. The reply is still not resent
+                    // (at most one attempt per message); their next message
+                    // can get one.
+                    release = error.retry && !error.uncertain;
+                    (
+                        if error.uncertain {
+                            "uncertain"
+                        } else {
+                            "failed"
+                        },
+                        None,
+                        Some(error.message),
+                    )
+                }
             },
             // The connection was never made, so Meta cannot have received
             // the request: record a failure and give the customer their
             // cooldown back rather than ignore them for the whole period.
             Err(error) if error.is_connect() || error.is_builder() => {
-                repository::release_cooldown(state.db(), &job.id).await?;
+                release = true;
                 (
                     "failed",
                     None,
@@ -321,7 +335,14 @@ pub async fn tick(state: &AppState) -> Result<(), AppError> {
         if status != "accepted" {
             tracing::warn!(inbound_message_id=%job.id, outcome=status, "WhatsApp automatic reply was not confirmed");
         }
+        // Record the outcome first: if releasing the cooldown then fails, the
+        // row is still correctly `failed` (not left to become `uncertain`).
         repository::finish(state.db(), &job.id, status, id.as_deref(), error.as_deref()).await?;
+        if release {
+            if let Err(error) = repository::release_cooldown(state.db(), &job.id).await {
+                tracing::warn!(error=?error, inbound_message_id=%job.id, "WhatsApp automatic reply cooldown could not be released");
+            }
+        }
     }
     Ok(())
 }

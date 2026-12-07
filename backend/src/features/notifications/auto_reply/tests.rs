@@ -232,35 +232,88 @@ async fn username_only_customers_receive_replies_and_stale_queued_messages_expir
 }
 
 #[sqlx::test]
-async fn uncertain_and_failed_submissions_keep_cooldown_and_are_never_retried(pool: PgPool) {
+async fn uncertain_and_rejected_submissions_keep_cooldown_and_are_never_retried(pool: PgPool) {
     let (state, mock) = state(&pool).await;
     update(&state, input(true), "manager").await.unwrap();
-    for (response, id, from, expected) in [
-        (1, "wamid.failure", "97333112233", "failed"),
-        (2, "wamid.unknown", "97333991122", "uncertain"),
-    ] {
-        mock.response.store(response, Ordering::SeqCst);
-        enqueue(&state, &event(id, from)).await.unwrap();
-        tick(&state).await.unwrap();
-        tick(&state).await.unwrap();
-        assert_eq!(status(&pool, id).await, expected);
-        enqueue(&state, &event(&format!("{id}.again"), from))
-            .await
-            .unwrap();
-        tick(&state).await.unwrap();
-    }
-    assert_eq!(mock.messages.lock().unwrap().len(), 2);
-    enqueue(&state, &event("wamid.crash", "97333223344"))
+    // No message ID: Meta may have sent it, so the cooldown stays.
+    mock.response.store(2, Ordering::SeqCst);
+    enqueue(&state, &event("wamid.unknown", "97333991122"))
         .await
         .unwrap();
-    repository::claim(&pool, Some("test-phone"), true)
-        .await
-        .unwrap()
-        .unwrap();
-    sqlx::query("UPDATE whatsapp_auto_replies SET attempted_at=clock_timestamp()-interval '4 minutes' WHERE inbound_message_id='wamid.crash'").execute(&pool).await.unwrap();
     tick(&state).await.unwrap();
-    assert_eq!(status(&pool, "wamid.crash").await, "uncertain");
-    assert_eq!(mock.messages.lock().unwrap().len(), 2);
+    tick(&state).await.unwrap();
+    assert_eq!(status(&pool, "wamid.unknown").await, "uncertain");
+    enqueue(&state, &event("wamid.unknown.again", "97333991122"))
+        .await
+        .unwrap();
+    assert_eq!(status(&pool, "wamid.unknown.again").await, "suppressed");
+    assert_eq!(mock.messages.lock().unwrap().len(), 1);
+}
+
+#[sqlx::test]
+async fn a_rate_limited_reply_fails_once_and_releases_the_cooldown(pool: PgPool) {
+    let (state, mock) = state(&pool).await;
+    update(&state, input(true), "manager").await.unwrap();
+    mock.response.store(1, Ordering::SeqCst);
+    enqueue(&state, &event("wamid.limited", "97333112233"))
+        .await
+        .unwrap();
+    tick(&state).await.unwrap();
+    tick(&state).await.unwrap();
+    // Not resent automatically...
+    assert_eq!(status(&pool, "wamid.limited").await, "failed");
+    assert_eq!(mock.messages.lock().unwrap().len(), 1);
+    // ...but the customer's next message gets a reply.
+    mock.response.store(0, Ordering::SeqCst);
+    enqueue(&state, &event("wamid.limited.again", "97333112233"))
+        .await
+        .unwrap();
+    tick(&state).await.unwrap();
+    assert_eq!(status(&pool, "wamid.limited.again").await, "accepted");
+}
+
+#[sqlx::test]
+async fn interrupted_claims_are_cancelled_before_dispatch_and_uncertain_after(pool: PgPool) {
+    let (state, mock) = state(&pool).await;
+    update(&state, input(true), "manager").await.unwrap();
+    for (id, from) in [
+        ("wamid.crash", "97333223344"),
+        ("wamid.crash-sent", "97333334455"),
+    ] {
+        enqueue(&state, &event(id, from)).await.unwrap();
+        repository::claim(&pool, Some("test-phone"), true)
+            .await
+            .unwrap()
+            .unwrap();
+    }
+    assert!(repository::mark_dispatch_started(&pool, "wamid.crash-sent")
+        .await
+        .unwrap());
+    sqlx::query(
+        "UPDATE whatsapp_auto_replies SET attempted_at=clock_timestamp()-interval '4 minutes'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    tick(&state).await.unwrap();
+    assert_eq!(status(&pool, "wamid.crash").await, "cancelled");
+    assert_eq!(status(&pool, "wamid.crash-sent").await, "uncertain");
+    assert!(mock.messages.lock().unwrap().is_empty());
+}
+
+#[sqlx::test]
+async fn message_ids_with_control_characters_are_ignored_not_fatal(pool: PgPool) {
+    let (state, _mock) = state(&pool).await;
+    update(&state, input(true), "manager").await.unwrap();
+    // The ID is skipped rather than failing the insert (and so the webhook).
+    enqueue(&state, &event("wamid.bad\u{0}id", "97333112233"))
+        .await
+        .unwrap();
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM whatsapp_auto_replies")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
 }
 
 #[sqlx::test]
