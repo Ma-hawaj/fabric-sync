@@ -93,6 +93,8 @@ function FieldInput({
         name={name}
         label={field.label}
         unit={MEASUREMENT_UNIT}
+        min={0}
+        inputMode="decimal"
       />
     )
   }
