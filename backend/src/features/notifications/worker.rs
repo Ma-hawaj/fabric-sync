@@ -353,14 +353,16 @@ fn next_status(current: &str, incoming: &str) -> Option<&'static str> {
 pub async fn receive_webhook(state: &AppState, body: &[u8]) -> Result<(), AppError> {
     let payload: Value = serde_json::from_slice(body)
         .map_err(|_| AppError::BadRequest("Invalid webhook JSON.".into()))?;
-    repository::store_webhook(state.db(), &service::hash(body), payload.clone()).await?;
-    // Decide eligibility at receipt under the settings lock; later setting
-    // changes cannot make this message queueable. A failure here is logged,
-    // not returned: the event is stored, and delivery statuses for approved
-    // notifications must not depend on the automatic-reply tables.
+    // Decide eligibility at receipt, under the settings lock, *before* the
+    // event is stored: once stored, the worker's `record` fallback may see it,
+    // and it must find this message's row already there rather than claim it
+    // first as suppressed. A crash in between stores nothing, so Meta retries
+    // and this idempotent insert simply runs again. Failures are logged, not
+    // returned, so delivery statuses never depend on the auto-reply tables.
     if let Err(error) = super::auto_reply::enqueue(state, &payload).await {
         tracing::warn!(error=?error, "WhatsApp automatic reply could not be queued");
     }
+    repository::store_webhook(state.db(), &service::hash(body), payload.clone()).await?;
     process_webhooks(state).await
 }
 

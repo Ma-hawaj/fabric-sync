@@ -54,15 +54,14 @@ async fn mock_server() -> (String, Mock) {
 }
 
 fn input(enabled: bool) -> Update {
-    Update {
-        enabled,
-        message:
-            "This number sends automated notifications. Please contact our shop at +97333112233."
-                .into(),
-        cooldown_hours: 24,
-        max_per_minute: 10,
-        button: None,
-    }
+    serde_json::from_value(json!({
+        "enabled": enabled,
+        "message": "This number sends automated notifications. Please contact our shop at +97333112233.",
+        "cooldownHours": 24,
+        "maxPerMinute": 10,
+        "button": null,
+    }))
+    .unwrap()
 }
 
 fn event(id: &str, from: &str) -> Value {
@@ -599,4 +598,85 @@ async fn a_cooling_down_candidate_does_not_stall_other_customers(pool: PgPool) {
     assert_eq!(status(&pool, "wamid.cool").await, "suppressed");
     assert_eq!(status(&pool, "wamid.other").await, "accepted");
     assert_eq!(mock.messages.lock().unwrap().len(), 1);
+}
+
+#[sqlx::test]
+async fn an_unreachable_graph_api_fails_the_reply_and_releases_the_cooldown(pool: PgPool) {
+    // Nothing listens on port 1, so the connection is refused before sending.
+    let state = test_support::state(pool.clone(), None, Some("http://127.0.0.1:1".into())).await;
+    update(&state, input(true), "manager").await.unwrap();
+    enqueue(&state, &event("wamid.refused", "97333112233"))
+        .await
+        .unwrap();
+    tick(&state).await.unwrap();
+    assert_eq!(status(&pool, "wamid.refused").await, "failed");
+    let cooldowns: i64 = sqlx::query_scalar("SELECT count(*) FROM whatsapp_auto_reply_contacts")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(cooldowns, 0);
+    // The customer's next message can still get a reply.
+    enqueue(&state, &event("wamid.refused.again", "97333112233"))
+        .await
+        .unwrap();
+    assert_eq!(status(&pool, "wamid.refused.again").await, "queued");
+}
+
+#[sqlx::test]
+async fn enabled_replies_stay_editable_while_delivery_is_unavailable(pool: PgPool) {
+    let (state, _mock) = state(&pool).await;
+    update(&state, input(true), "manager").await.unwrap();
+    let offline = test_support::state_with(pool.clone(), None, None, |config| {
+        config.notifications.enabled = false;
+    })
+    .await;
+    let mut edit = input(true);
+    edit.message = "Please call our shop on +97333112233.".into();
+    let saved = update(&offline, edit, "manager").await.unwrap();
+    assert!(saved.enabled);
+    assert_eq!(saved.message, "Please call our shop on +97333112233.");
+    // Switching them on from off still needs working delivery.
+    update(&state, input(false), "manager").await.unwrap();
+    assert!(matches!(
+        update(&offline, input(true), "manager").await,
+        Err(AppError::Unavailable(_))
+    ));
+}
+
+#[sqlx::test]
+async fn length_and_empty_message_errors_say_what_is_wrong(pool: PgPool) {
+    let (state, _mock) = state(&pool).await;
+    let mut long = input(false);
+    long.message = "a".repeat(4097);
+    let Err(AppError::BadRequest(message)) = update(&state, long, "manager").await else {
+        panic!("expected a validation error");
+    };
+    assert!(!message.contains("enabling"), "{message}");
+    let mut empty = input(true);
+    empty.message = String::new();
+    let Err(AppError::BadRequest(message)) = update(&state, empty, "manager").await else {
+        panic!("expected a validation error");
+    };
+    assert!(message.contains("enabling"), "{message}");
+}
+
+#[sqlx::test]
+async fn one_failing_message_does_not_stop_the_rest_of_a_webhook(pool: PgPool) {
+    let (state, _mock) = state(&pool).await;
+    update(&state, input(true), "manager").await.unwrap();
+    // The first message violates a column check, the second is fine.
+    let mut body = event("wamid.bad", "97333112233");
+    let mut good = body["entry"][0]["changes"][0]["value"]["messages"][0].clone();
+    good["id"] = json!("wamid.good");
+    good["from"] = json!("97333991122");
+    body["entry"][0]["changes"][0]["value"]["messages"]
+        .as_array_mut()
+        .unwrap()
+        .push(good);
+    sqlx::query("ALTER TABLE whatsapp_auto_replies ADD CONSTRAINT test_reject CHECK (inbound_message_id <> 'wamid.bad')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    enqueue(&state, &body).await.unwrap();
+    assert_eq!(status(&pool, "wamid.good").await, "queued");
 }

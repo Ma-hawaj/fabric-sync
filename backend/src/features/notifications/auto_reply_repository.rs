@@ -179,6 +179,15 @@ pub async fn mark_dispatch_started(db: &PgPool, id: &str) -> Result<bool, AppErr
         .bind(id).fetch_one(db).await.map(|n: i64| n == 1)?)
 }
 
+/// Undoes the cooldown a submission recorded, for a request that provably
+/// never left this server. Only rows still carrying this submission's start
+/// time are removed, so a later reply's cooldown is never touched.
+pub async fn release_cooldown(db: &PgPool, id: &str) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM whatsapp_auto_reply_contacts c USING whatsapp_auto_replies r WHERE r.inbound_message_id=$1 AND c.phone_number_id=r.phone_number_id AND c.customer_key IN (r.customer_key, r.alias_key) AND c.last_attempt_at=r.dispatch_started_at")
+        .bind(id).execute(db).await?;
+    Ok(())
+}
+
 pub async fn finish(
     db: &PgPool,
     id: &str,

@@ -47,10 +47,14 @@ pub async fn update(
     actor: &str,
 ) -> Result<Settings, AppError> {
     input.message = input.message.trim().into();
-    if input.message.chars().count() > 4096 || (input.enabled && input.message.is_empty()) {
+    if input.message.chars().count() > 4096 {
         return Err(AppError::BadRequest(
-            "Enter a reply message of up to 4,096 characters before enabling automatic replies."
-                .into(),
+            "Keep the reply message within 4,096 characters.".into(),
+        ));
+    }
+    if input.enabled && input.message.is_empty() {
+        return Err(AppError::BadRequest(
+            "Enter a reply message before enabling automatic replies.".into(),
         ));
     }
     if !(1..=168).contains(&input.cooldown_hours) || !(1..=60).contains(&input.max_per_minute) {
@@ -90,7 +94,13 @@ pub async fn update(
             ));
         }
     }
-    if input.enabled && !state.notifications().can_send() {
+    // Only switching replies on needs working delivery; while they are already
+    // on, staff can still edit the text (the worker sends nothing until
+    // delivery is back).
+    if input.enabled
+        && !state.notifications().can_send()
+        && !repository::settings(state.db()).await?.enabled
+    {
         return Err(AppError::Unavailable(
             "Configure and enable WhatsApp delivery before enabling automatic replies.".into(),
         ));
@@ -194,7 +204,8 @@ fn incoming(phone: &str, value: &Value, message: &Value, now: DateTime<Utc>) -> 
 
 /// Receipt path: decide eligibility now, under the settings lock.
 pub async fn enqueue(state: &AppState, payload: &Value) -> Result<(), AppError> {
-    store(state, payload, state.notifications().can_send()).await
+    store(state, payload, state.notifications().can_send()).await;
+    Ok(())
 }
 
 /// Crash-recovery fallback for stored webhooks whose receipt-path insert may
@@ -202,12 +213,13 @@ pub async fn enqueue(state: &AppState, payload: &Value) -> Result<(), AppError> 
 /// be replayed: the settings in force when they arrived are unknown, and a
 /// reply must never be decided under settings that changed afterwards.
 pub async fn record(state: &AppState, payload: &Value) -> Result<(), AppError> {
-    store(state, payload, false).await
+    store(state, payload, false).await;
+    Ok(())
 }
 
-async fn store(state: &AppState, payload: &Value, may_queue: bool) -> Result<(), AppError> {
+async fn store(state: &AppState, payload: &Value, may_queue: bool) {
     let Some(phone) = state.notifications().phone_number_id.as_deref() else {
-        return Ok(());
+        return;
     };
     for entry in payload["entry"].as_array().into_iter().flatten() {
         for change in entry["changes"].as_array().into_iter().flatten() {
@@ -216,13 +228,17 @@ async fn store(state: &AppState, payload: &Value, may_queue: bool) -> Result<(),
             }
             let value = &change["value"];
             for message in value["messages"].as_array().into_iter().flatten() {
-                if let Some(incoming) = incoming(phone, value, message, Utc::now()) {
-                    repository::enqueue(state.db(), &incoming, may_queue).await?;
+                let Some(incoming) = incoming(phone, value, message, Utc::now()) else {
+                    continue;
+                };
+                // One message failing must not keep the others in this
+                // webhook from being queued.
+                if let Err(error) = repository::enqueue(state.db(), &incoming, may_queue).await {
+                    tracing::warn!(error=?error, inbound_message_id=%incoming.id, "WhatsApp inbound message could not be stored");
                 }
             }
         }
     }
-    Ok(())
 }
 
 /// Replies sent per worker pass. Automatic replies run in their own worker
@@ -288,6 +304,19 @@ pub async fn tick(state: &AppState) -> Result<(), AppError> {
                     Some(error.message),
                 ),
             },
+            // The connection was never made, so Meta cannot have received
+            // the request: record a failure and give the customer their
+            // cooldown back rather than ignore them for the whole period.
+            Err(error) if error.is_connect() || error.is_builder() => {
+                repository::release_cooldown(state.db(), &job.id).await?;
+                (
+                    "failed",
+                    None,
+                    Some(format!(
+                        "The automatic reply could not reach WhatsApp: {error}"
+                    )),
+                )
+            }
             Err(_) => (
                 "uncertain",
                 None,
@@ -295,7 +324,7 @@ pub async fn tick(state: &AppState) -> Result<(), AppError> {
             ),
         };
         if status != "accepted" {
-            tracing::warn!(inbound_message_id=%job.id, outcome=status, "WhatsApp automatic reply was not confirmed; cooldown retained");
+            tracing::warn!(inbound_message_id=%job.id, outcome=status, "WhatsApp automatic reply was not confirmed");
         }
         repository::finish(state.db(), &job.id, status, id.as_deref(), error.as_deref()).await?;
     }
