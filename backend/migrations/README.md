@@ -14,7 +14,8 @@ SQLx applies the files in version order:
    Invoices snapshot the applied VAT rate and rounded
    taxable/VAT amounts so later configuration changes cannot alter issued tax figures. The invoice charge column stores the computed sum of its
    order charges. Numeric measurements use three decimal places to preserve
-   eighth-inch fractions. Gift card recipient names and phone numbers are
+   eighth-inch fractions. Armhole has an optional second number
+   (`armhole_second`) for armholes recorded as two ("22-33"). Gift card recipient names and phone numbers are
    declared here. Direct material sales are invoice items with a material reference,
    the stock location, and a description/unit snapshot; they share the existing
    return-credit and refund tables. Gift-card issuer attribution, replacement
@@ -42,8 +43,6 @@ SQLx applies the files in version order:
  4. `0004_list_indexes.sql` adds indexes used by list queries and joins, including
     gift-card sale and return-line lookups, and the unique index allowing one
     closure per garment.
-5. `0005_armhole_second.sql` adds the optional second armhole number, for
-   armholes recorded as two numbers ("22-33").
 
 The core schema defines readable customer IDs (`C-6216`) and permanent
 per-customer measurement IDs (`C-6216-001`) alongside their UUID keys.
