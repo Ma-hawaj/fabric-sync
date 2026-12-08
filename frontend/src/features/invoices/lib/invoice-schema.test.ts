@@ -502,7 +502,14 @@ describe('invoiceFormSchema', () => {
       ...createEmptyCustomer(),
       mode: 'existing' as const,
       existingCustomerId: 'cust-1',
-      orders: [{ ...createEmptyOrder(), materialId: 'mat-1', price: 150 }],
+      orders: [
+        {
+          ...createEmptyOrder(),
+          materialId: 'mat-1',
+          materialAmount: '',
+          price: 150,
+        },
+      ],
     }
     expect(firstError([customer])?.message).toMatch(
       /pick a material and quantity/i,

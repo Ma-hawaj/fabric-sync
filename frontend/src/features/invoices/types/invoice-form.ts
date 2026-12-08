@@ -196,6 +196,9 @@ export type InvoiceFormApi = ReactFormExtendedApi<
   any
 >
 
+/** Fabric a new order starts with; staff adjust it per garment. */
+export const DEFAULT_MATERIAL_METRES = 3
+
 /** New orders start from the catalog's preselected designs, when set. */
 export function createEmptyOrder(
   defaults: DesignDefaults = {},
@@ -214,7 +217,7 @@ export function createEmptyOrder(
     customerMaterialDescription: '',
     customerMaterialBasePrice: '',
     materialId: '',
-    materialAmount: '',
+    materialAmount: DEFAULT_MATERIAL_METRES,
     materialLocationId: '',
     productionLocationId: '',
     price: '',
