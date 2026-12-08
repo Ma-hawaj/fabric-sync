@@ -384,6 +384,7 @@ describe('OrderBlock', () => {
   it('preserves saved charges until a pricing input changes, then uses current prices', async () => {
     const inputs = {
       materialSource: 'shop' as const,
+      customerMaterialBasePrice: '' as const,
       thobeType: '',
       fPocket: '',
       sPocket: '',

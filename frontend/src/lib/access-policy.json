@@ -346,6 +346,21 @@
   },
   {
     "method": "GET",
+    "path": "/notifications/auto-reply",
+    "roles": ["manager"]
+  },
+  {
+    "method": "PUT",
+    "path": "/notifications/auto-reply",
+    "roles": ["manager"]
+  },
+  {
+    "method": "POST",
+    "path": "/notifications/auto-reply/disable",
+    "roles": ["manager"]
+  },
+  {
+    "method": "GET",
     "path": "/invoices/:id/notifications",
     "roles": ["sales"]
   },
@@ -387,6 +402,16 @@
   {
     "method": "POST",
     "path": "/notifications/:id/cancel",
+    "roles": ["sales"]
+  },
+  {
+    "method": "POST",
+    "path": "/notifications/requests/:id/dismissal",
+    "roles": ["sales"]
+  },
+  {
+    "method": "DELETE",
+    "path": "/notifications/requests/:id/dismissal",
     "roles": ["sales"]
   },
   {

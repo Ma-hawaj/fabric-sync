@@ -176,6 +176,8 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
       const inputs = {
         materialSource: line.materialSource,
         materialId: line.materialId ?? '',
+        customerMaterialBasePrice:
+          line.materialSource === 'customer' ? line.basePrice : ('' as const),
         materialAmount: line.materialAmount,
         thobeType: nullToBlank(line.thobeType),
         fPocket: nullToBlank(line.fPocket),
@@ -205,6 +207,7 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
         moreDetails: nullToBlank(line.moreDetails),
         materialSource: line.materialSource,
         customerMaterialDescription: line.customerMaterialDescription ?? '',
+        customerMaterialBasePrice: inputs.customerMaterialBasePrice,
         materialId: line.materialId ?? '',
         materialAmount: line.materialAmount,
         materialLocationId: line.materialLocationId ?? '',

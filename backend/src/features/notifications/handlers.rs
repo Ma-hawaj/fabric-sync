@@ -24,6 +24,23 @@ pub async fn attention_summary(
     Ok(Json(attention::summary(state.db()).await?))
 }
 
+pub async fn dismiss(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path(request_id): Path<Uuid>,
+) -> Result<StatusCode, AppError> {
+    repository::dismiss_request(state.db(), request_id, user.subject().unwrap_or("staff")).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn restore(
+    State(state): State<AppState>,
+    Path(request_id): Path<Uuid>,
+) -> Result<StatusCode, AppError> {
+    repository::restore_request(state.db(), request_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn prepare(
     State(state): State<AppState>,
     Extension(user): Extension<AuthenticatedUser>,
@@ -200,6 +217,31 @@ pub async fn webhook(
     if !worker::valid_signature(secret, &body, signature) {
         return Err(AppError::Unauthorized("Invalid webhook signature.".into()));
     }
-    worker::receive_webhook(state.db(), &body).await?;
+    worker::receive_webhook(&state, &body).await?;
     Ok(StatusCode::OK)
+}
+
+pub async fn auto_reply_settings(
+    State(state): State<AppState>,
+) -> Result<Json<super::auto_reply::Settings>, AppError> {
+    Ok(Json(super::auto_reply::settings(&state).await?))
+}
+
+pub async fn update_auto_reply(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Json(input): Json<super::auto_reply::Update>,
+) -> Result<Json<super::auto_reply::Settings>, AppError> {
+    Ok(Json(
+        super::auto_reply::update(&state, input, user.subject().unwrap_or("staff")).await?,
+    ))
+}
+
+pub async fn disable_auto_reply(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+) -> Result<Json<super::auto_reply::Settings>, AppError> {
+    Ok(Json(
+        super::auto_reply::disable(&state, user.subject().unwrap_or("staff")).await?,
+    ))
 }

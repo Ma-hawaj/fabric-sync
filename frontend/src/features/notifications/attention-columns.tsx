@@ -1,5 +1,7 @@
 import { formatDistanceToNow } from 'date-fns'
 import { Link } from '@tanstack/react-router'
+import { BellOffIcon, ExternalLinkIcon, RotateCcwIcon } from 'lucide-react'
+import { RowActions } from '@/components/data-table/row-actions'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/status-badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
@@ -8,6 +10,7 @@ import {
   attentionLabels,
   attentionLabel,
   attentionTones,
+  canDismiss,
   needsDeliveryCheck,
   notificationTypeLabels,
   notificationTypeOptions,
@@ -56,9 +59,11 @@ function NotificationReference({ item }: { item: NotificationAttentionRow }) {
 export function getAttentionColumns({
   onReview,
   onPreview,
+  onDismiss,
 }: {
   onReview: (row: NotificationAttentionRow) => void
   onPreview: (row: NotificationAttentionRow) => void
+  onDismiss: (row: NotificationAttentionRow, dismissed: boolean) => void
 }) {
   return defineColumns<NotificationAttentionRow>()([
     {
@@ -122,9 +127,14 @@ export function getAttentionColumns({
         const item = row.original
         return (
           <div className="space-y-1.5">
-            <StatusBadge tone={attentionTones[item.status]}>
-              {attentionLabel(item)}
-            </StatusBadge>
+            <div className="flex flex-wrap gap-1.5">
+              <StatusBadge tone={attentionTones[item.status]}>
+                {attentionLabel(item)}
+              </StatusBadge>
+              {item.dismissedAt && (
+                <StatusBadge tone="neutral">Dismissed</StatusBadge>
+              )}
+            </div>
             {item.previousVersion && (
               <button
                 className="block max-w-full whitespace-normal text-start text-xs text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground"
@@ -191,32 +201,98 @@ export function getAttentionColumns({
     },
     {
       id: 'actions',
-      size: 135,
+      size: 160,
       header: () => <span className="sr-only">Actions</span>,
-      cell: ({ row }) => (
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() =>
-            row.original.status === 'not_sent' &&
-            row.original.eligible &&
-            !needsDeliveryCheck(row.original)
-              ? onPreview(row.original)
-              : onReview(row.original)
-          }
-        >
-          {row.original.status === 'not_sent' &&
-          row.original.eligible &&
-          !needsDeliveryCheck(row.original)
-            ? row.original.previousVersion
-              ? 'Preview update'
-              : 'Preview & send'
-            : 'Review'}
-        </Button>
-      ),
+      cell: ({ row }) => {
+        const item = row.original
+        const preview =
+          item.status === 'not_sent' &&
+          item.eligible &&
+          !needsDeliveryCheck(item)
+        const dismissal = {
+          method: item.dismissedAt ? 'DELETE' : 'POST',
+          path: '/notifications/requests/:id/dismissal',
+        }
+        const open = openTarget(item)
+        return (
+          <div className="flex items-center justify-between gap-1">
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => (preview ? onPreview(item) : onReview(item))}
+            >
+              {preview
+                ? item.previousVersion
+                  ? 'Preview update'
+                  : 'Preview & send'
+                : 'Review'}
+            </Button>
+            <RowActions
+              items={[
+                ...(canDismiss(item)
+                  ? [
+                      {
+                        label: "Don't send",
+                        icon: BellOffIcon,
+                        permission: dismissal,
+                        onClick: () => onDismiss(item, true),
+                      },
+                    ]
+                  : []),
+                ...(item.dismissedAt
+                  ? [
+                      {
+                        label: 'Restore to queue',
+                        icon: RotateCcwIcon,
+                        permission: dismissal,
+                        onClick: () => onDismiss(item, false),
+                      },
+                    ]
+                  : []),
+                ...(open
+                  ? [
+                      {
+                        label: open.label,
+                        icon: ExternalLinkIcon,
+                        separatorBefore: canDismiss(item) || !!item.dismissedAt,
+                        render: open.link,
+                      },
+                    ]
+                  : []),
+              ]}
+            />
+          </div>
+        )
+      },
       enableSorting: false,
       enableHiding: false,
       meta: { label: 'Actions' },
     },
   ])
+}
+
+function openTarget(item: NotificationAttentionRow) {
+  if (item.kind === 'repair_ready' && item.orderId)
+    return {
+      label: 'Open order',
+      link: <Link to="/orders/$orderId" params={{ orderId: item.orderId }} />,
+    }
+  if (item.kind === 'gift_card' && item.giftCardCode)
+    return {
+      label: 'Open gift card',
+      link: (
+        <Link to="/gift-cards/$code" params={{ code: item.giftCardCode }} />
+      ),
+    }
+  if (item.invoiceId)
+    return {
+      label: 'Open invoice',
+      link: (
+        <Link
+          to="/invoices/$invoiceId"
+          params={{ invoiceId: item.invoiceId }}
+        />
+      ),
+    }
+  return null
 }

@@ -56,3 +56,9 @@ export function needsDeliveryCheck(row: NotificationAttentionRow) {
     row.status === 'uncertain' || row.previousVersion?.status === 'uncertain'
   )
 }
+
+/** Dismissing doesn't cancel delivery, so it isn't offered while messages
+ * are still queued (the server refuses it too). */
+export function canDismiss(row: NotificationAttentionRow) {
+  return row.needsAttention && row.queuedCount === 0
+}

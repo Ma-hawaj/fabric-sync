@@ -98,6 +98,9 @@ function FieldInput({
         label={field.label}
         unit={MEASUREMENT_UNIT}
         min={0}
+        // With a `min`, the default step of 1 makes the browser reject 41.5
+        // and silently block the whole form from submitting.
+        step="any"
         inputMode="decimal"
       />
     )
@@ -113,6 +116,7 @@ function FieldInput({
           label={field.label}
           unit={MEASUREMENT_UNIT}
           min={0}
+          step="any"
           inputMode="decimal"
         />
         <NumberField
@@ -121,6 +125,7 @@ function FieldInput({
           label={`${field.label} (2nd)`}
           unit={MEASUREMENT_UNIT}
           min={0}
+          step="any"
           inputMode="decimal"
         />
       </div>

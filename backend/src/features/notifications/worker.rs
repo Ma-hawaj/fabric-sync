@@ -1,7 +1,6 @@
 use hmac::{Hmac, Mac};
 use serde_json::{json, Value};
 use sha2::Sha256;
-use sqlx::PgPool;
 use subtle::ConstantTimeEq;
 
 use super::{
@@ -11,14 +10,28 @@ use super::{
 use crate::{error::AppError, state::AppState};
 
 #[derive(Debug)]
-struct Failure {
-    message: String,
-    retry: bool,
-    uncertain: bool,
+pub(super) struct Failure {
+    pub(super) message: String,
+    pub(super) retry: bool,
+    pub(super) uncertain: bool,
+    /// Meta answered 429: the request was refused before anything was sent.
+    pub(super) rate_limited: bool,
     retry_after: i64,
 }
 
 pub fn start(state: AppState) {
+    // Automatic replies get their own loop: a slow or hanging Graph API there
+    // must never delay lease recovery or approved notifications here.
+    let replies = state.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(3));
+        loop {
+            interval.tick().await;
+            if let Err(error) = super::auto_reply::tick(&replies).await {
+                tracing::error!(error=?error, "WhatsApp automatic reply worker failed");
+            }
+        }
+    });
     tokio::spawn(async move {
         let mut maintenance = tokio::time::Instant::now();
         let mut interval = tokio::time::interval(std::time::Duration::from_secs(3));
@@ -41,7 +54,7 @@ pub(crate) async fn tick(state: &AppState) -> Result<(), AppError> {
     // A dead worker may have submitted externally without persisting the ID.
     // Never replay an expired submission lease automatically.
     repository::recover_leases(state.db()).await?;
-    process_webhooks(state.db()).await?;
+    process_webhooks(state).await?;
     if !state.notifications().can_send() {
         return Ok(());
     }
@@ -140,7 +153,7 @@ pub(crate) async fn tick(state: &AppState) -> Result<(), AppError> {
             .await?
         }
     }
-    process_webhooks(state.db()).await?;
+    process_webhooks(state).await?;
     Ok(())
 }
 
@@ -183,13 +196,7 @@ async fn send(
         .access_token
         .as_deref()
         .ok_or_else(|| failure("WhatsApp is not configured", false, false))?;
-    let root = format!(
-        "https://graph.facebook.com/{}/{}",
-        config.api_version,
-        config.phone_number_id.as_deref().unwrap_or_default()
-    );
-    #[cfg(test)]
-    let root = config.test_graph_url.clone().unwrap_or(root);
+    let root = graph_root(config);
     // Approved templates have no variables: the PDF or card carries the live
     // values, so only a media header is ever sent.
     let mut components = Vec::new();
@@ -261,11 +268,23 @@ fn failure(message: &str, retry: bool, uncertain: bool) -> Failure {
         message: message.chars().take(700).collect(),
         retry,
         uncertain,
+        rate_limited: false,
         retry_after: 0,
     }
 }
 
-async fn graph_response(
+pub(super) fn graph_root(config: &super::Config) -> String {
+    let root = format!(
+        "https://graph.facebook.com/{}/{}",
+        config.api_version,
+        config.phone_number_id.as_deref().unwrap_or_default()
+    );
+    #[cfg(test)]
+    let root = config.test_graph_url.clone().unwrap_or(root);
+    root
+}
+
+pub(super) async fn graph_response(
     response: reqwest::Response,
     message_request: bool,
 ) -> Result<Value, Failure> {
@@ -303,6 +322,7 @@ async fn graph_response(
         message_request && !known_error,
     );
     error.retry_after = retry_after;
+    error.rate_limited = known_error && status.as_u16() == 429;
     Err(error)
 }
 
@@ -324,7 +344,7 @@ pub fn valid_signature(secret: &str, body: &[u8], signature: &str) -> bool {
     mac.verify_slice(&bytes).is_ok()
 }
 
-fn next_status(current: &str, incoming: &str) -> Option<&'static str> {
+pub(super) fn next_status(current: &str, incoming: &str) -> Option<&'static str> {
     match incoming {
         "read" => Some("read"),
         "delivered" if current != "read" => Some("delivered"),
@@ -334,16 +354,56 @@ fn next_status(current: &str, incoming: &str) -> Option<&'static str> {
     }
 }
 
-pub async fn receive_webhook(db: &PgPool, body: &[u8]) -> Result<(), AppError> {
-    let payload: Value = serde_json::from_slice(body)
+pub async fn receive_webhook(state: &AppState, body: &[u8]) -> Result<(), AppError> {
+    let mut payload: Value = serde_json::from_slice(body)
         .map_err(|_| AppError::BadRequest("Invalid webhook JSON.".into()))?;
-    repository::store_webhook(db, &service::hash(body), payload).await?;
-    process_webhooks(db).await
+    // Postgres can store neither a NUL in TEXT nor a \u0000 escape anywhere in
+    // JSONB. Strip them after the signature check (which covers the raw body)
+    // so one stray NUL cannot fail this webhook on every retry.
+    strip_nul(&mut payload);
+    // Decide eligibility at receipt, under the settings lock, *before* the
+    // event is stored: once stored, the worker's `record` fallback may see it,
+    // and it must find this message's row already there rather than claim it
+    // first as suppressed. If this fails (or the process crashes) nothing is
+    // stored and the webhook is not acknowledged, so Meta retries it and this
+    // idempotent insert runs again. Delivery statuses in the same webhook are
+    // handled on that retry too.
+    super::auto_reply::enqueue(state, &payload).await?;
+    repository::store_webhook(state.db(), &service::hash(body), payload.clone()).await?;
+    process_webhooks(state).await
 }
 
-async fn process_webhooks(db: &PgPool) -> Result<(), AppError> {
+fn strip_nul(value: &mut Value) {
+    match value {
+        Value::String(text) if text.contains('\0') => text.retain(|c| c != '\0'),
+        Value::Array(items) => items.iter_mut().for_each(strip_nul),
+        Value::Object(map) => {
+            let keys: Vec<String> = map.keys().filter(|k| k.contains('\0')).cloned().collect();
+            for key in keys {
+                if let Some(item) = map.remove(&key) {
+                    map.insert(key.replace('\0', ""), item);
+                }
+            }
+            map.values_mut().for_each(strip_nul);
+        }
+        _ => {}
+    }
+}
+
+async fn process_webhooks(state: &AppState) -> Result<(), AppError> {
+    let db = state.db();
     let events = repository::pending_webhooks(db).await?;
-    for (id, sqlx::types::Json(payload)) in events {
+    for (id, sqlx::types::Json(payload), first_check) in events {
+        // Fallback: record (never queue) any message whose receipt-path insert
+        // is missing, so it can never be replayed later. Only on an event's
+        // first check: a retained, unmatched status webhook must not take the
+        // settings lock again on every pass. Errors are logged so status
+        // handling below still runs.
+        if first_check {
+            if let Err(error) = super::auto_reply::record(state, &payload).await {
+                tracing::warn!(error=?error, "WhatsApp inbound message could not be recorded");
+            }
+        }
         let mut matched = true;
         for entry in payload["entry"].as_array().into_iter().flatten() {
             for change in entry["changes"].as_array().into_iter().flatten() {
@@ -365,7 +425,14 @@ async fn process_webhooks(db: &PgPool) -> Result<(), AppError> {
                             repository::delivery_status(&mut tx, recipient, next, error.as_deref())
                                 .await?;
                         }
-                    } else {
+                    } else if !super::auto_reply_repository::delivery_status(
+                        &mut tx,
+                        message_id,
+                        incoming,
+                        Some(&status["errors"].to_string()),
+                    )
+                    .await?
+                    {
                         matched = false;
                     }
                     tx.commit().await?;

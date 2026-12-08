@@ -458,6 +458,10 @@ export function OrderBlock({
                         `${base}.materialLocationId` as never,
                         '' as never,
                       )
+                      form.setFieldValue(
+                        `${base}.customerMaterialBasePrice` as never,
+                        '' as never,
+                      )
                       setPickedMaterial(null)
                     }}
                   />
@@ -467,7 +471,9 @@ export function OrderBlock({
             <div
               className={cn(
                 'grid gap-4 sm:grid-cols-2',
-                materialSource === 'shop' ? 'lg:grid-cols-6' : 'lg:grid-cols-5',
+                materialSource === 'unknown'
+                  ? 'lg:grid-cols-5'
+                  : 'lg:grid-cols-6',
               )}
             >
               {materialSource === 'unknown' ? (
@@ -652,6 +658,27 @@ export function OrderBlock({
                 label="Quantity (m)"
               />
 
+              {materialSource === 'customer' && (
+                <div className="space-y-1">
+                  <NumberField
+                    form={form}
+                    name={`${base}.customerMaterialBasePrice`}
+                    label={`Tailoring price (${CURRENCY})`}
+                    min={0}
+                    step={0.01}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    {draft?.customerMaterialBasePrice !== ''
+                      ? 'Agreed with the customer.'
+                      : savedPricing
+                        ? `Leave blank to keep ${savedPricing.basePrice.toFixed(2)}.`
+                        : pricingRules?.customerMaterialBasePrice != null
+                          ? `Leave blank for the standard ${pricingRules.customerMaterialBasePrice.toFixed(2)}.`
+                          : 'Enter the price agreed with the customer.'}
+                  </p>
+                </div>
+              )}
+
               <div className="space-y-2">
                 <form.Field name={`${base}.price` as never}>
                   {(field: any) => (
@@ -671,7 +698,7 @@ export function OrderBlock({
                         <p className="text-xs text-muted-foreground">
                           {pricing.tier
                             ? `${pricing.tier[0].toUpperCase()}${pricing.tier.slice(1)}`
-                            : 'Fixed tailoring base'}
+                            : 'Tailoring'}
                           : {pricing.base.toFixed(2)} + designs:{' '}
                           {pricing.designCost.toFixed(2)}
                         </p>
@@ -686,7 +713,7 @@ export function OrderBlock({
                             ? 'Could not load pricing. Reload to try again.'
                             : materialSource === 'customer' &&
                                 pricingRules?.customerMaterialBasePrice == null
-                              ? 'Customer-material pricing is unavailable. Contact an administrator.'
+                              ? 'Enter a tailoring price.'
                               : 'Choose a priced material, quantity and valid designs.'}
                         </p>
                       )}
