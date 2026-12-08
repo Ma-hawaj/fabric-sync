@@ -4,6 +4,7 @@ import {
   createEmptyNewFamilyForm,
   newFamilyPayload,
   newFamilySchema,
+  uniqueColourName,
 } from './new-family-schema'
 
 function valid() {
@@ -48,5 +49,17 @@ describe('newFamilySchema', () => {
   it('sends no stock for a colour left blank, even with a location picked', () => {
     const payload = newFamilyPayload({ ...valid(), locationId: 'loc-1' })
     expect(payload.colours[0].entries).toEqual([])
+  })
+})
+
+describe('uniqueColourName', () => {
+  it('suggests the lowest number not already on the form', () => {
+    expect(uniqueColourName('Zabrjad', ['Zabrjad 1', 'Zabrjad 3'])).toBe(
+      'Zabrjad 2',
+    )
+    expect(uniqueColourName('Zabrjad', [' zabrjad  1', 'Zabrjad 2'])).toBe(
+      'Zabrjad 3',
+    )
+    expect(uniqueColourName('  ', ['x'])).toBe('')
   })
 })

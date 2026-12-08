@@ -83,6 +83,9 @@ function useRefreshAfterFamilyChange() {
   return () => {
     for (const key of [
       'material-families',
+      // The family picker's server-searched pages, so a new or renamed
+      // family shows up there straight away.
+      'material-family-picker',
       'materials',
       'material-groups',
       'inventory-material-picker',

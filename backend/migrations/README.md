@@ -54,12 +54,13 @@ SQLx applies the files in version order:
    settings (including an optional link button), durable per-customer cooldowns,
    and a message-ID-deduplicated reply queue independent of approved business
    notifications.
-6. `0006_material_families.sql` adds
-   `material_families`, which carry the garment price shared by a fabric's
-   colours, and replaces the free-text `materials.family` with a
-   `family_id` reference. A colour's own prices become an optional override.
-   Existing families are created from the old text values, priced at their
-   colours' most common price; no colour's effective price changes.
+6. `0006_material_families.sql` adds `material_families`, which carry the
+   garment price shared by a fabric's colours, and replaces the free-text
+   `materials.family` with a `family_id` reference. A colour's own prices
+   become an optional override. Existing families are created from the old
+   text values, priced at their colours' most common price; no priced
+   colour's effective price changes, and an unpriced colour in a priced
+   family now sells at the family price.
 
 The core schema also holds each production stage's staff list
 (`order_stage_workers`: stage id + Zitadel user id). Only those people can be

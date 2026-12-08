@@ -53,7 +53,7 @@ pub async fn create_material(
     state: &AppState,
     input: CreateMaterialInput,
 ) -> Result<Material, AppError> {
-    let prices = colour_prices(input.family_id, &input.prices)?;
+    let prices = colour_prices(state, input.family_id, &input.prices).await?;
     let material_id = repository::create_material(
         state,
         &input.name,
@@ -95,18 +95,31 @@ pub(crate) fn prices_from_input(input: &PriceInput) -> Result<Option<MaterialPri
 }
 
 /// A colour in a family may leave its prices out and follow the family's;
-/// an ungrouped material has nothing to fall back on, so it must price itself.
-fn colour_prices(
+/// an ungrouped material has nothing to fall back on, so it must price itself,
+/// and so must a colour whose family has no price yet.
+async fn colour_prices(
+    state: &AppState,
     family_id: Option<Uuid>,
     input: &PriceInput,
 ) -> Result<Option<MaterialPrices>, AppError> {
     let prices = prices_from_input(input)?;
-    if prices.is_none() && family_id.is_none() {
+    if prices.is_some() {
+        return Ok(prices);
+    }
+    let Some(family_id) = family_id else {
         return Err(AppError::BadRequest(
             "enter prices, or pick a family for this material to take its price from".into(),
         ));
+    };
+    match repository::family_is_priced(state, family_id).await? {
+        None => Err(AppError::BadRequest(format!(
+            "material family {family_id} not found"
+        ))),
+        Some(false) => Err(AppError::BadRequest(
+            "this family has no price yet: enter this colour's own prices, or price the family first".into(),
+        )),
+        Some(true) => Ok(None),
     }
-    Ok(prices)
 }
 
 pub async fn update_material(
@@ -114,7 +127,7 @@ pub async fn update_material(
     id: Uuid,
     mut input: UpdateMaterialInput,
 ) -> Result<Material, AppError> {
-    let prices = colour_prices(input.family_id, &input.prices)?;
+    let prices = colour_prices(state, input.family_id, &input.prices).await?;
     input.name = input.name.trim().to_string();
     input.unit = input.unit.trim().to_string();
     if input.name.is_empty() || input.unit.is_empty() {
@@ -295,20 +308,49 @@ mod tests {
         }
     }
 
-    #[test]
-    fn only_a_family_colour_may_leave_its_price_to_the_family() {
-        let family = Some(Uuid::new_v4());
+    #[sqlx::test]
+    async fn only_a_colour_of_a_priced_family_may_leave_its_price_to_the_family(
+        pool: sqlx::PgPool,
+    ) {
+        let state = crate::test_support::state(pool.clone(), None, None).await;
+        let family = |priced: bool| {
+            let pool = pool.clone();
+            async move {
+                let price = priced.then_some(20.0);
+                sqlx::query_scalar::<_, Uuid>(
+                    "INSERT INTO material_families(name, junior_price, normal_price, large_price)
+                     VALUES(gen_random_uuid()::text, $1, $1, $1) RETURNING id",
+                )
+                .bind(price)
+                .fetch_one(&pool)
+                .await
+                .unwrap()
+            }
+        };
+        let priced = family(true).await;
+        let unpriced = family(false).await;
+        let none = price_input([None; 3]);
+        let own = price_input([Some(1.0); 3]);
+
         assert_eq!(
-            colour_prices(family, &price_input([None; 3])).unwrap(),
+            colour_prices(&state, Some(priced), &none).await.unwrap(),
             None
         );
-        assert!(matches!(
-            colour_prices(None, &price_input([None; 3])),
-            Err(AppError::BadRequest(_))
-        ));
-        assert!(colour_prices(None, &price_input([Some(1.0); 3]))
-            .unwrap()
-            .is_some());
+        for family_id in [None, Some(unpriced), Some(Uuid::new_v4())] {
+            assert!(
+                matches!(
+                    colour_prices(&state, family_id, &none).await,
+                    Err(AppError::BadRequest(_))
+                ),
+                "{family_id:?}"
+            );
+        }
+        for family_id in [None, Some(unpriced)] {
+            assert!(colour_prices(&state, family_id, &own)
+                .await
+                .unwrap()
+                .is_some());
+        }
     }
 
     fn entries(quantities: &[f64]) -> Vec<StockEntryInput> {

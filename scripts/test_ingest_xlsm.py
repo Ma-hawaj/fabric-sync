@@ -664,6 +664,24 @@ class DatabaseIntegrationTests(unittest.TestCase):
                                               ("Zabrjad 2", None, "Zabrjad"),
                                               ("Zabrjad 3", Decimal("25.00"), "Zabrjad")])
 
+    def test_stock_import_prices_a_reused_colour_whose_own_family_is_unpriced(self):
+        warehouse = self.new_branch("Warehouse", stock=True)
+        with self.conn.cursor() as cur:
+            cur.execute("INSERT INTO material_families (name) VALUES ('Old') RETURNING id")
+            old = cur.fetchone()[0]
+            cur.execute("INSERT INTO materials (name, sku, unit, family_id) "
+                        "VALUES ('Cotton 1', 'CT-1', 'meters', %s)", (old,))
+        groups = {("Cotton 1", "CT-1"): {
+            "family": "Cotton", "meters": Decimal("5.00"), "junior_price": Decimal("14.00"),
+            "normal_price": Decimal("20.00"), "large_price": Decimal("22.00")}}
+        storage.perform_insert(self.conn, groups, warehouse, "Warehouse", storage.Report(), "set")
+        with self.conn.cursor() as cur:
+            # The colour keeps the family it had, which still has no price,
+            # so it takes the sheet's as its own rather than staying unpriced.
+            cur.execute("SELECT f.name, m.normal_price FROM materials m "
+                        "JOIN material_families f ON f.id = m.family_id")
+            self.assertEqual(cur.fetchall(), [("Old", Decimal("20.00"))])
+
     def test_workbook_insert_payments_repairs_and_idempotent_rerun(self):
         """Workbook insert payments repairs and idempotent rerun."""
         fixture = ReadWorkbookTests()

@@ -119,7 +119,14 @@ fn predicate(
     binds: &mut Vec<BindValue>,
 ) -> Result<String, AppError> {
     let column = spec.column(&filter.id)?;
-    let name = quote(column.filter_sql.unwrap_or(column.sql));
+    // A column's `filter_sql` widens what a substring search can hit (the
+    // inventory's name also searches its colours' SKUs); exact and emptiness
+    // comparisons still mean the column as displayed.
+    let searched = match (filter.operator, column.filter_sql) {
+        (FilterOperator::ILike | FilterOperator::NotILike, Some(filter_sql)) => filter_sql,
+        _ => column.sql,
+    };
+    let name = quote(searched);
 
     // Emptiness is the one comparison that never binds a value, and what counts
     // as empty depends on the column's shape.
@@ -451,6 +458,32 @@ mod tests {
             "{}",
             built.sql
         );
+    }
+
+    #[test]
+    fn exact_comparisons_ignore_the_wider_search_column() {
+        const SPLIT: ListSpec = ListSpec {
+            base_sql: "SELECT id, name, search_text FROM widgets",
+            columns: &[(
+                "name",
+                ColumnDef::new("name", ColumnKind::Text).filtered_on("search_text"),
+            )],
+            default_order: "id DESC",
+        };
+        for operator in ["eq", "ne"] {
+            let built = build(
+                &SPLIT,
+                &params(json!({
+                    "filters": json!([
+                        { "id": "name", "value": "Wool Blend", "variant": "text", "operator": operator }
+                    ])
+                    .to_string(),
+                })),
+            )
+            .unwrap();
+            assert!(built.sql.contains("WHERE base.\"name\""), "{}", built.sql);
+            assert!(!built.sql.contains("search_text\" "), "{}", built.sql);
+        }
     }
 
     #[test]

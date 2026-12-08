@@ -35,6 +35,7 @@ import {
   createEmptyNewFamilyForm,
   newFamilySchema,
   nextColourName,
+  uniqueColourName,
 } from '../lib/new-family-schema'
 import { AddStockForm } from './add-stock-dialog'
 
@@ -289,9 +290,9 @@ function NewFamilyForm({ onClose }: { onClose: () => void }) {
               onClick={() =>
                 coloursField.pushValue(
                   createEmptyColour(
-                    nextColourName(
+                    uniqueColourName(
                       form.state.values.name,
-                      coloursField.state.value.length,
+                      coloursField.state.value.map((colour) => colour.name),
                     ),
                   ),
                 )

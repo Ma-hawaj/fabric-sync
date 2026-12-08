@@ -36,6 +36,25 @@ export function nextColourName(familyName: string, rowCount: number) {
   return name ? `${name} ${rowCount + 1}` : ''
 }
 
+/** How colour names are compared: case, spacing and padding don't count. */
+export function colourNameKey(name: string) {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase()
+}
+
+/**
+ * The next suggested colour name not already on the form: after "Zabrjad 2"
+ * is removed from three rows, adding one suggests "Zabrjad 2" again rather
+ * than a second "Zabrjad 3".
+ */
+export function uniqueColourName(familyName: string, existing: string[]) {
+  if (!familyName.trim()) return ''
+  const taken = new Set(existing.map(colourNameKey))
+  for (let index = 0; ; index++) {
+    const name = nextColourName(familyName, index)
+    if (!taken.has(colourNameKey(name))) return name
+  }
+}
+
 export const newFamilySchema = z
   .object({
     name: z.string().trim().min(1, 'Enter a family name.'),
@@ -61,7 +80,7 @@ export const newFamilySchema = z
   .superRefine((value, ctx) => {
     const seen = new Set<string>()
     value.colours.forEach((colour, index) => {
-      const name = colour.name.trim().replace(/\s+/g, ' ').toLowerCase()
+      const name = colourNameKey(colour.name)
       if (!name) return
       if (seen.has(name))
         ctx.addIssue({

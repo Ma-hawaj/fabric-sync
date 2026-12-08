@@ -33,7 +33,10 @@ WHERE f.name = m.family;
 -- A family's price is the price most of its colours already have (ties go to
 -- the most recently created colour). Colours already at that price drop their
 -- own copy and follow the family; colours priced differently keep theirs as
--- an override, so no colour's price changes during the migration.
+-- an override, so no priced colour's price changes during the migration.
+-- A colour that had no price at all now follows its family's: grouping a
+-- fabric's colours is exactly so an unpriced colour sells at the family
+-- price. A family whose colours were all unpriced stays unpriced.
 WITH price_counts AS (
     SELECT id, family_id, junior_price, normal_price, large_price,
         count(*) OVER (PARTITION BY family_id, junior_price, normal_price, large_price) AS colours

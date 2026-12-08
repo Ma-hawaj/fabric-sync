@@ -330,15 +330,17 @@ def perform_insert(conn, groups: dict, branch_id: object, branch_label: str,
                     )
                     report.count("materials backfilled with family")
                 # Only a colour with no price at all — none of its own and no
-                # family price to follow — is given the sheet's.
-                if own is not None:
+                # price from the family it actually keeps — is given the
+                # sheet's. That family may not be the one matched above, so
+                # the sheet price is offered whole and the query decides.
+                if prices is not None:
                     cur.execute(
                         "UPDATE materials m SET "
                         "junior_price = %s, normal_price = %s, large_price = %s "
                         "WHERE m.id = %s AND m.normal_price IS NULL "
                         "AND NOT EXISTS (SELECT 1 FROM material_families f "
                         "WHERE f.id = m.family_id AND f.normal_price IS NOT NULL)",
-                        (*own, material_id),
+                        (*prices, material_id),
                     )
                     if cur.rowcount:
                         report.count("materials backfilled with prices")

@@ -300,6 +300,20 @@ pub async fn update_material(
     ).execute(state.db()).await?.rows_affected() > 0)
 }
 
+/// Whether a family carries a price of its own: `None` when there is no such
+/// family. A colour may only follow a priced family.
+pub async fn family_is_priced(
+    state: &AppState,
+    family_id: Uuid,
+) -> Result<Option<bool>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT normal_price IS NOT NULL AS "priced!" FROM material_families WHERE id = $1"#,
+        family_id,
+    )
+    .fetch_optional(state.db())
+    .await
+}
+
 /// Effective junior/normal/large prices for a set of materials, resolved the
 /// same way the list query does (the colour's own price, else its family's).
 /// Order pricing reads through this so it can never disagree with what the

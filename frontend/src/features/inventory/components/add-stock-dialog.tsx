@@ -2,6 +2,7 @@ import { useForm } from '@tanstack/react-form'
 import * as React from 'react'
 import { PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
+import { ApiError } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -127,7 +128,12 @@ export function AddStockForm({
         loading:
           value.mode === 'existing' ? 'Adding stock...' : 'Adding material...',
         success: value.mode === 'existing' ? 'Stock added.' : 'Material added.',
-        error: 'Could not save this stock. Please try again.',
+        // A refusal explains itself (say, a colour following a family that
+        // has no price yet); anything else gets the generic retry message.
+        error: (error) =>
+          error instanceof ApiError && error.status === 400
+            ? error.message
+            : 'Could not save this stock. Please try again.',
       })
 
       try {
