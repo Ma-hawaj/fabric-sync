@@ -433,5 +433,10 @@
     "method": "GET",
     "path": "/users",
     "roles": ["sales", "production"]
+  },
+  {
+    "method": "PUT",
+    "path": "/users/:id/stages",
+    "roles": ["manager"]
   }
 ]

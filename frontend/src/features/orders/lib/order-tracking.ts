@@ -1,3 +1,4 @@
+import type { User } from '@/features/users/types/user'
 import type {
   Order,
   OrderStageEntry,
@@ -144,4 +145,21 @@ export function openRepairCount(order: Order): number {
   return order.repairs.filter(
     (repair) => repair.status === 'open' || repair.status === 'in_progress',
   ).length
+}
+
+/**
+ * Who a stage's assignee picker offers: only the people on the stage's staff
+ * list (set on the Order Stages page). An empty list offers nobody. The
+ * current assignee stays in the list even if they've since been taken off the
+ * stage, so the picker can still show their name.
+ */
+export function assignableUsers(
+  users: User[],
+  workerIds: readonly string[],
+  currentAssigneeId: string | null | undefined,
+): User[] {
+  const allowed = new Set(workerIds)
+  return users.filter(
+    (user) => allowed.has(user.id) || user.id === currentAssigneeId,
+  )
 }

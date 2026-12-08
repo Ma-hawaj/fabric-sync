@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import type { User } from '@/features/users/types/user'
 import {
   COMPLETED,
+  assignableUsers,
   NOT_STARTED,
   currentStageLabel,
   isRepairFinished,
@@ -326,5 +328,39 @@ describe('stageLockedReason', () => {
 
   it('is null for an unknown stage', () => {
     expect(stageLockedReason(FULL_CHECKLIST, 'stage-99')).toBeNull()
+  })
+})
+
+describe('assignableUsers', () => {
+  const user = (id: string): User => ({
+    id,
+    name: id.toUpperCase(),
+    email: null,
+    avatarUrl: null,
+    roles: [],
+    groups: [],
+  })
+  const users = [user('a'), user('b'), user('c')]
+
+  it('offers only the stage staff', () => {
+    expect(assignableUsers(users, ['c', 'a'], null).map((u) => u.id)).toEqual([
+      'a',
+      'c',
+    ])
+  })
+
+  it('offers nobody when the stage has no staff', () => {
+    expect(assignableUsers(users, [], undefined)).toEqual([])
+  })
+
+  it('keeps the current assignee even if no longer on the stage', () => {
+    expect(assignableUsers(users, ['a'], 'b').map((u) => u.id)).toEqual([
+      'a',
+      'b',
+    ])
+  })
+
+  it('ignores staff ids missing from the user directory', () => {
+    expect(assignableUsers(users, ['gone'], null)).toEqual([])
   })
 })

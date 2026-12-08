@@ -6,7 +6,7 @@ use crate::{
     state::AppState,
 };
 
-use super::types::OrderStage;
+use super::types::{OrderStage, OrderStageRecord};
 
 // `applies_to` and `status` exist only to be filtered on: the page offers them
 // as multi-selects over what are really booleans, so the projection happens
@@ -22,7 +22,15 @@ const SPEC: ListSpec = ListSpec {
             requires_delivery,
             is_active,
             CASE WHEN requires_delivery THEN 'deliveriesOnly' ELSE 'everyOrder' END AS applies_to,
-            CASE WHEN is_active THEN 'active' ELSE 'retired' END AS status
+            CASE WHEN is_active THEN 'active' ELSE 'retired' END AS status,
+            COALESCE(
+                (
+                    SELECT json_agg(w.user_id ORDER BY w.user_id)
+                    FROM order_stage_workers w
+                    WHERE w.stage_id = order_stages.id
+                ),
+                '[]'::json
+            ) AS worker_ids
         FROM order_stages
     "#,
     columns: &[
@@ -52,14 +60,45 @@ pub async fn list_stages(
     list::fetch_page(state.db(), &SPEC, params).await
 }
 
+pub async fn get_stage(state: &AppState, stage_id: Uuid) -> Result<Option<OrderStage>, AppError> {
+    list::fetch_by_id(state.db(), &SPEC, stage_id).await
+}
+
+/// Replaces the set of stages one person can work on.
+pub async fn replace_user_stages(
+    tx: &mut sqlx::PgTransaction<'_>,
+    user_id: &str,
+    stage_ids: &[Uuid],
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM order_stage_workers WHERE user_id = $1",
+        user_id
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    sqlx::query!(
+        r#"
+        INSERT INTO order_stage_workers (stage_id, user_id)
+        SELECT stage_id, $2 FROM unnest($1::uuid[]) AS stage_id
+        "#,
+        stage_ids,
+        user_id,
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(())
+}
+
 pub async fn create_stage(
-    state: &AppState,
+    tx: &mut sqlx::PgTransaction<'_>,
     name: &str,
     sort_order: i32,
     requires_delivery: bool,
-) -> Result<OrderStage, sqlx::Error> {
+) -> Result<OrderStageRecord, sqlx::Error> {
     sqlx::query_as!(
-        OrderStage,
+        OrderStageRecord,
         r#"
         INSERT INTO order_stages (name, sort_order, requires_delivery)
         VALUES ($1, $2, $3)
@@ -69,7 +108,7 @@ pub async fn create_stage(
         sort_order,
         requires_delivery,
     )
-    .fetch_one(state.db())
+    .fetch_one(&mut **tx)
     .await
 }
 
@@ -77,15 +116,15 @@ pub async fn create_stage(
 // (e.g. just `is_active`) stays a single statement rather than a
 // read-modify-write.
 pub async fn update_stage(
-    state: &AppState,
+    tx: &mut sqlx::PgTransaction<'_>,
     stage_id: Uuid,
     name: Option<&str>,
     sort_order: Option<i32>,
     requires_delivery: Option<bool>,
     is_active: Option<bool>,
-) -> Result<Option<OrderStage>, sqlx::Error> {
+) -> Result<Option<OrderStageRecord>, sqlx::Error> {
     sqlx::query_as!(
-        OrderStage,
+        OrderStageRecord,
         r#"
         UPDATE order_stages
         SET name = COALESCE($2, name),
@@ -101,6 +140,6 @@ pub async fn update_stage(
         requires_delivery,
         is_active,
     )
-    .fetch_optional(state.db())
+    .fetch_optional(&mut **tx)
     .await
 }

@@ -50,6 +50,10 @@ SQLx applies the files in version order:
    and a message-ID-deduplicated reply queue independent of approved business
    notifications.
 
+The core schema also holds each production stage's staff list
+(`order_stage_workers`: stage id + Zitadel user id). Only those people can be
+assigned to the stage; a stage with no rows can't be assigned.
+
 The core schema defines readable customer IDs (`C-6216`) and permanent
 per-customer measurement IDs (`C-6216-001`) alongside their UUID keys.
 Customer numbers use an identity sequence; the workbook importer preserves each

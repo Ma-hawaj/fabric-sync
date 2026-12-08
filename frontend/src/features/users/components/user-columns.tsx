@@ -1,6 +1,11 @@
 import type { ColumnDef } from '@tanstack/react-table'
+import { ListChecksIcon } from 'lucide-react'
+import { PermissionGuard } from '@/components/permission-guard'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
+import { RowActions } from '@/components/data-table/row-actions'
 import { Badge } from '@/components/ui/badge'
+import type { OrderStage } from '@/features/order-stages/types/order-stage'
+import { stagesForUser } from '../lib/user-stages'
 import type { User } from '../types/user'
 import { UserAvatar } from './user-avatar'
 
@@ -19,7 +24,10 @@ function NameBadges({ values }: { values: string[] }) {
   )
 }
 
-export const userColumns: ColumnDef<User, any>[] = [
+export const getUserColumns = (
+  stages: OrderStage[],
+  onEditStages: (user: User) => void,
+): ColumnDef<User, any>[] => [
   {
     id: 'avatar',
     header: 'Avatar',
@@ -58,5 +66,38 @@ export const userColumns: ColumnDef<User, any>[] = [
       <DataTableColumnHeader column={column} label="Groups" />
     ),
     cell: ({ row }) => <NameBadges values={row.original.groups} />,
+  },
+  {
+    id: 'stages',
+    header: 'Stages',
+    // The order assignee pickers offer a person only on these stages.
+    cell: ({ row }) => (
+      <NameBadges
+        values={stagesForUser(stages, row.original.id).map(
+          (stage) => stage.name,
+        )}
+      />
+    ),
+    meta: { label: 'Stages' },
+  },
+  {
+    id: 'actions',
+    size: 72,
+    header: 'Actions',
+    meta: { label: 'Actions' },
+    enablePinning: true,
+    cell: ({ row }) => (
+      <PermissionGuard method="PUT" path="/users/:id/stages">
+        <RowActions
+          items={[
+            {
+              label: 'Edit stages',
+              icon: ListChecksIcon,
+              onClick: () => onEditStages(row.original),
+            },
+          ]}
+        />
+      </PermissionGuard>
+    ),
   },
 ]
