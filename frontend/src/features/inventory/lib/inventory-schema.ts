@@ -42,6 +42,7 @@ export const inventoryFormSchema = z
     // Optional — blank stays ungrouped and is sent as null.
     familyId: z.string(),
     ownPrice: z.boolean(),
+    familyPriced: z.boolean(),
     juniorPrice: z.union([z.number(), z.literal('')]),
     normalPrice: z.union([z.number(), z.literal('')]),
     largePrice: z.union([z.number(), z.literal('')]),

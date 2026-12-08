@@ -14,15 +14,19 @@ export const PRICE_FIELDS = [
 export interface ColourPricingValues {
   familyId: string
   ownPrice: boolean
+  // Whether the picked family has a price of its own to follow. Only an
+  // imported family can lack one; its colours must then price themselves,
+  // as `colour_prices` on the backend insists.
+  familyPriced: boolean
   juniorPrice: number | ''
   normalPrice: number | ''
   largePrice: number | ''
 }
 
 export function needsOwnPrice(
-  values: Pick<ColourPricingValues, 'familyId' | 'ownPrice'>,
+  values: Pick<ColourPricingValues, 'familyId' | 'ownPrice' | 'familyPriced'>,
 ) {
-  return !values.familyId || values.ownPrice
+  return !values.familyId || values.ownPrice || !values.familyPriced
 }
 
 /** Issues for the price fields, ready for a schema's `superRefine`. */

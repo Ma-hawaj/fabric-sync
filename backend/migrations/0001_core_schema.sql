@@ -32,13 +32,16 @@ CREATE TABLE customers (
 -- invoices are unaffected because they snapshot unit prices.
 CREATE TABLE material_families (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
-    name TEXT NOT NULL UNIQUE CHECK (btrim(name) <> ''),
+    name TEXT NOT NULL CHECK (btrim(name) <> ''),
     junior_price NUMERIC(10, 2) CHECK (junior_price >= 0),
     normal_price NUMERIC(10, 2) CHECK (normal_price >= 0),
     large_price NUMERIC(10, 2) CHECK (large_price >= 0),
     CHECK ((junior_price IS NULL AND normal_price IS NULL AND large_price IS NULL)
         OR (junior_price IS NOT NULL AND normal_price IS NOT NULL AND large_price IS NOT NULL))
 );
+
+-- One family per name, ignoring case: "Zabrjad" and "ZABRJAD" are one fabric.
+CREATE UNIQUE INDEX material_families_name_key ON material_families (lower(name));
 
 CREATE TABLE materials (
     id UUID PRIMARY KEY DEFAULT uuidv7(),

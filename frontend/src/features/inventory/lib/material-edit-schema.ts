@@ -10,6 +10,7 @@ export const materialEditSchema = z
     sku: z.string(),
     familyId: z.string(),
     ownPrice: z.boolean(),
+    familyPriced: z.boolean(),
     unit: z.string().trim().min(1, 'Pick a unit.'),
     juniorPrice: priceInputSchema,
     normalPrice: priceInputSchema,
@@ -28,6 +29,8 @@ export function materialEditValues(material: Material) {
     sku: material.sku ?? '',
     familyId: material.familyId ?? '',
     ownPrice: material.priceOverridden,
+    // Refreshed from the family once it loads (see ColourPriceFields).
+    familyPriced: true,
     unit: material.unit,
     juniorPrice: material.juniorPrice ?? ('' as const),
     normalPrice: material.normalPrice ?? ('' as const),

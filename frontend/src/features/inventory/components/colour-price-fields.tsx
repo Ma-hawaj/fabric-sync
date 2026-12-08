@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { NumberField } from '@/components/form/fields'
@@ -23,7 +24,8 @@ export function familyPriceLabel(family: {
  * The family picker and the price fields that depend on it, shared by the
  * new-material and edit-material forms. In a family, the colour follows the
  * family's price unless "own price" is ticked; outside one, it always prices
- * itself. The form must carry `familyId`, `ownPrice` and the three prices.
+ * itself, as does a colour of a family with no price yet. The form must carry
+ * `familyId`, `ownPrice`, `familyPriced` and the three prices.
  */
 export function ColourPriceFields({
   form,
@@ -36,11 +38,20 @@ export function ColourPriceFields({
   return (
     <form.Subscribe
       selector={(state: any) =>
-        [state.values.familyId, state.values.ownPrice] as const
+        [
+          state.values.familyId,
+          state.values.ownPrice,
+          state.values.familyPriced,
+        ] as const
       }
     >
-      {([familyId, ownPrice]: readonly [string, boolean]) => (
+      {([familyId, ownPrice, familyPriced]: readonly [
+        string,
+        boolean,
+        boolean,
+      ]) => (
         <div className="space-y-4">
+          <SyncFamilyPriced form={form} familyId={familyId} />
           <FamilyPicker form={form} familyId={familyId} disabled={lockFamily} />
           <div className="space-y-3">
             <p className="text-sm font-medium">
@@ -49,25 +60,31 @@ export function ColourPriceFields({
             {familyId && (
               <>
                 <FamilyPrice familyId={familyId} />
-                <form.Field name="ownPrice">
-                  {(field: any) => (
-                    <div className="flex items-center gap-2">
-                      <Checkbox
-                        id={field.name}
-                        checked={field.state.value}
-                        onCheckedChange={(checked) =>
-                          field.handleChange(checked === true)
-                        }
-                      />
-                      <FieldLabel htmlFor={field.name}>
-                        Give this colour its own price
-                      </FieldLabel>
-                    </div>
-                  )}
-                </form.Field>
+                {familyPriced ? (
+                  <form.Field name="ownPrice">
+                    {(field: any) => (
+                      <div className="flex items-center gap-2">
+                        <Checkbox
+                          id={field.name}
+                          checked={field.state.value}
+                          onCheckedChange={(checked) =>
+                            field.handleChange(checked === true)
+                          }
+                        />
+                        <FieldLabel htmlFor={field.name}>
+                          Give this colour its own price
+                        </FieldLabel>
+                      </div>
+                    )}
+                  </form.Field>
+                ) : (
+                  <p className="text-xs text-muted-foreground">
+                    This family has no price yet, so this colour needs its own.
+                  </p>
+                )}
               </>
             )}
-            {needsOwnPrice({ familyId, ownPrice }) && (
+            {needsOwnPrice({ familyId, ownPrice, familyPriced }) && (
               <div className="grid gap-3 sm:grid-cols-3">
                 <NumberField
                   form={form}
@@ -91,6 +108,27 @@ export function ColourPriceFields({
       )}
     </form.Subscribe>
   )
+}
+
+/**
+ * Keeps the form's `familyPriced` in step with the picked family, so the
+ * schema can insist on the colour's own prices when the family has none.
+ * Until the family loads it is assumed priced, as the backend checks anyway.
+ */
+function SyncFamilyPriced({
+  form,
+  familyId,
+}: {
+  form: AnyFormApi
+  familyId: string
+}) {
+  const { data: family } = useMaterialFamily(familyId)
+  const priced = !familyId || !family || family.normalPrice != null
+  useEffect(() => {
+    if (form.state.values.familyPriced !== priced)
+      form.setFieldValue('familyPriced', priced)
+  }, [form, priced])
+  return null
 }
 
 function FamilyPicker({

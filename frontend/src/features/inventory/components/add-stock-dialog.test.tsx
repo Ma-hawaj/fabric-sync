@@ -20,6 +20,17 @@ const FAMILIES = [
   },
 ]
 
+const UNPRICED_FAMILY = {
+  id: 'fam-2',
+  name: 'Imported Linen',
+  juniorPrice: null,
+  normalPrice: null,
+  largePrice: null,
+  colourCount: 1,
+  overrideCount: 0,
+  totalQuantity: 0,
+}
+
 const COTTON_FAMILY: NewColourTarget = {
   familyId: 'fam-1',
   familyName: 'Cotton Poplin',
@@ -76,7 +87,7 @@ function renderDialog(material?: Material, colourOf?: NewColourTarget) {
   apiGet.mockClear().mockImplementation(
     apiGetMock({
       '/materials': MATERIALS,
-      '/material-families': FAMILIES,
+      '/material-families': [...FAMILIES, UNPRICED_FAMILY],
       '/locations': [
         {
           id: 'loc-1',
@@ -268,6 +279,25 @@ describe('AddStockDialog', () => {
       }),
     )
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  })
+
+  it('asks for the colour’s own prices when its family has none', async () => {
+    renderDialog(undefined, {
+      familyId: 'fam-2',
+      familyName: 'Imported Linen',
+      unit: 'meters',
+    })
+    expect(
+      await screen.findByText(
+        'This family has no price yet, so this colour needs its own.',
+      ),
+    ).toBeTruthy()
+    expect(screen.getByLabelText('Normal price')).toBeTruthy()
+    expect(
+      screen.queryByRole('checkbox', {
+        name: 'Give this colour its own price',
+      }),
+    ).toBeNull()
   })
 
   it('requires the colour’s own prices once own price is ticked', async () => {

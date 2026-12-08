@@ -267,11 +267,12 @@ def ensure_family(cur, name: str, prices: tuple | None,
     """Return (family id, family prices), creating the family when missing.
 
     A new family takes ``prices``; an existing unpriced family is given them.
+    Family names match ignoring case, like the unique index on them.
     """
     cur.execute(
         "INSERT INTO material_families "
         "(name, junior_price, normal_price, large_price) "
-        "VALUES (%s, %s, %s, %s) ON CONFLICT (name) DO NOTHING RETURNING id",
+        "VALUES (%s, %s, %s, %s) ON CONFLICT ((lower(name))) DO NOTHING RETURNING id",
         (name, *(prices or (None, None, None))),
     )
     if cur.fetchone() is not None:
@@ -279,12 +280,12 @@ def ensure_family(cur, name: str, prices: tuple | None,
     if prices is not None:
         cur.execute(
             "UPDATE material_families SET junior_price = %s, normal_price = %s, "
-            "large_price = %s WHERE name = %s AND normal_price IS NULL",
+            "large_price = %s WHERE lower(name) = lower(%s) AND normal_price IS NULL",
             (*prices, name),
         )
     cur.execute(
         "SELECT id, junior_price, normal_price, large_price "
-        "FROM material_families WHERE name = %s",
+        "FROM material_families WHERE lower(name) = lower(%s)",
         (name,),
     )
     family_id, *family_prices = cur.fetchone()
@@ -299,20 +300,32 @@ def perform_insert(conn, groups: dict, branch_id: object, branch_label: str,
         for (name, sku), group in sorted(groups.items(),
                                          key=lambda kv: (kv[0][0], kv[0][1] or "")):
             prices = group_prices(group)
-            family_id, family_prices = ensure_family(
-                cur, group["family"], prices, report)
-            # A colour priced like its family follows the family; only a
-            # different price is stored on the colour, as an override.
-            own = prices if prices is not None and prices != family_prices else None
             # materials.name is not unique, so match with LIMIT 1 rather
             # than ON CONFLICT (same precedent as ingest_xlsm.py).
             cur.execute(
-                "SELECT id, family_id FROM materials WHERE name = %s "
-                "AND sku IS NOT DISTINCT FROM %s LIMIT 1",
+                "SELECT m.id, m.family_id, f.name, "
+                "m.junior_price, m.normal_price, m.large_price "
+                "FROM materials m LEFT JOIN material_families f ON f.id = m.family_id "
+                "WHERE m.name = %s AND m.sku IS NOT DISTINCT FROM %s LIMIT 1",
                 (name, sku),
             )
             row = cur.fetchone()
+            # The sheet's family is only created or priced for a colour that
+            # will belong to it: a new one, an ungrouped one joining it, or one
+            # already in it. A colour kept in another family leaves no stray
+            # (or newly priced) family behind.
+            joins_sheet_family = (
+                row is None or row[1] is None
+                or row[2].lower() == group["family"].lower()
+            )
+            family_id = family_prices = None
+            if joins_sheet_family:
+                family_id, family_prices = ensure_family(
+                    cur, group["family"], prices, report)
             if row is None:
+                # A colour priced like its family follows the family; only a
+                # different price is stored on the colour, as an override.
+                own = prices if prices is not None and prices != family_prices else None
                 cur.execute(
                     "INSERT INTO materials "
                     "(name, sku, unit, family_id, junior_price, normal_price, large_price) "
@@ -322,17 +335,24 @@ def perform_insert(conn, groups: dict, branch_id: object, branch_label: str,
                 material_id = cur.fetchone()[0]
                 report.count("materials created")
             else:
-                material_id, existing_family = row
+                material_id, existing_family, _, *existing_prices = row
                 if existing_family is None:
+                    # Joining the family: a copy of the family's own price is
+                    # dropped so the colour follows it, as a new colour would.
+                    follows = (family_prices is not None
+                               and tuple(existing_prices) == family_prices)
                     cur.execute(
-                        "UPDATE materials SET family_id = %s WHERE id = %s",
+                        "UPDATE materials SET family_id = %s"
+                        + (", junior_price = NULL, normal_price = NULL, "
+                           "large_price = NULL" if follows else "")
+                        + " WHERE id = %s",
                         (family_id, material_id),
                     )
                     report.count("materials backfilled with family")
                 # Only a colour with no price at all — none of its own and no
                 # price from the family it actually keeps — is given the
-                # sheet's. That family may not be the one matched above, so
-                # the sheet price is offered whole and the query decides.
+                # sheet's. That family may not be the sheet's, so the sheet
+                # price is offered whole and the query decides.
                 if prices is not None:
                     cur.execute(
                         "UPDATE materials m SET "

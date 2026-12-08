@@ -183,6 +183,15 @@ mod tests {
 
         // A colour stocked at a location that doesn't exist rolls the whole
         // family back.
+        // Family names are unique ignoring case.
+        let mut shouting = input(store);
+        shouting.name = "ZABRJAD".into();
+        shouting.colours.clear();
+        assert!(matches!(
+            create_family(&state, shouting).await,
+            Err(AppError::Conflict(_))
+        ));
+
         let mut again = input(Uuid::new_v4());
         again.name = "Zabrjad GS".into();
         assert!(create_family(&state, again).await.is_err());

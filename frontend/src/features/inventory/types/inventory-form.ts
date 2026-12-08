@@ -26,6 +26,9 @@ export interface InventoryFormValues {
   // `ownPrice` is set.
   familyId: string
   ownPrice: boolean
+  // Whether that family has a price to follow (kept in step by
+  // ColourPriceFields); an unpriced family's colour must price itself.
+  familyPriced: boolean
 
   juniorPrice: NumberInput
   normalPrice: NumberInput
@@ -68,6 +71,7 @@ export function createEmptyInventoryForm(): InventoryFormValues {
     unit: 'meters',
     familyId: '',
     ownPrice: false,
+    familyPriced: true,
     juniorPrice: '',
     normalPrice: '',
     largePrice: '',

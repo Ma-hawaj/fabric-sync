@@ -681,6 +681,32 @@ class DatabaseIntegrationTests(unittest.TestCase):
             cur.execute("SELECT f.name, m.normal_price FROM materials m "
                         "JOIN material_families f ON f.id = m.family_id")
             self.assertEqual(cur.fetchall(), [("Old", Decimal("20.00"))])
+            # ...and no "Cotton" family is left behind with no colours in it.
+            cur.execute("SELECT name FROM material_families ORDER BY name")
+            self.assertEqual(cur.fetchall(), [("Old",)])
+
+    def test_stock_import_lets_a_grouped_colour_at_the_family_price_follow_it(self):
+        warehouse = self.new_branch("Warehouse", stock=True)
+        with self.conn.cursor() as cur:
+            cur.execute("INSERT INTO materials (name, sku, unit, junior_price, normal_price, large_price) "
+                        "VALUES ('Zabrjad 1', 'ZA-1', 'meters', 14, 20, 22), "
+                        "('Zabrjad 2', 'ZA-2', 'meters', 15, 25, 27)")
+        sheet = {"family": "zabrjad", "meters": Decimal("5.00"), "junior_price": Decimal("14.00"),
+                 "normal_price": Decimal("20.00"), "large_price": Decimal("22.00")}
+        with self.conn.cursor() as cur:
+            cur.execute("INSERT INTO material_families (name, junior_price, normal_price, large_price) "
+                        "VALUES ('Zabrjad', 14, 20, 22)")
+        groups = {("Zabrjad 1", "ZA-1"): dict(sheet), ("Zabrjad 2", "ZA-2"): dict(sheet)}
+        storage.perform_insert(self.conn, groups, warehouse, "Warehouse", storage.Report(), "set")
+        with self.conn.cursor() as cur:
+            # "zabrjad" is the existing family (names ignore case); the colour
+            # at its price follows it, the differently priced one keeps its own.
+            cur.execute("SELECT count(*) FROM material_families")
+            self.assertEqual(cur.fetchone()[0], 1)
+            cur.execute("SELECT m.name, m.normal_price, f.name FROM materials m "
+                        "JOIN material_families f ON f.id = m.family_id ORDER BY m.name")
+            self.assertEqual(cur.fetchall(), [("Zabrjad 1", None, "Zabrjad"),
+                                              ("Zabrjad 2", Decimal("25.00"), "Zabrjad")])
 
     def test_workbook_insert_payments_repairs_and_idempotent_rerun(self):
         """Workbook insert payments repairs and idempotent rerun."""
