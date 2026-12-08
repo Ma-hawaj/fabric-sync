@@ -22,6 +22,7 @@ from ingest_xlsm import (
     invoice_customer_key, legacy_customer_numbers, measurement_customer_key,
     measurement_signature, measurement_values_signature, MEASUREMENT_MATCH_COLS,
     consolidate_existing_measurements, norm_payment_type, parse_measurement,
+    parse_measurement_pair,
     perform_insert, read_workbook, report_measurement_consolidation,
 )
 
@@ -171,6 +172,20 @@ class ParseMeasurementTests(unittest.TestCase):
                      Decimal("NaN"), True]:
             with self.subTest(text=text):
                 self.assertEqual(parse_measurement(text), (None, False))
+
+    def test_two_number_measurements(self):
+        for text, first, second in [("22-33", "22", "33"), ("22 - 33", "22", "33"),
+                                    ("22 ½-33", "22.5", "33"), ("22–33 ¼", "22", "33.25")]:
+            with self.subTest(text=text):
+                self.assertEqual(parse_measurement_pair(text),
+                                 (Decimal(first), Decimal(second), True))
+        # A single number or a blank parses exactly as parse_measurement does.
+        self.assertEqual(parse_measurement_pair("22 ½"), (Decimal("22.5"), None, True))
+        self.assertEqual(parse_measurement_pair(22), (Decimal("22"), None, True))
+        self.assertEqual(parse_measurement_pair(None), (None, None, True))
+        for text in ["22-", "-33", "22-CANCEL", "22-33-44", "CANCEL"]:
+            with self.subTest(text=text):
+                self.assertEqual(parse_measurement_pair(text), (None, None, False))
 
     def test_rerun_signatures_preserve_eighths_and_ignore_scale(self):
         date = dt.date(2026, 5, 1)
