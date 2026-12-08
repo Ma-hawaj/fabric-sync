@@ -110,6 +110,13 @@ pub async fn fetch_invoice_detail(
     state: &AppState,
     invoice_id: Uuid,
 ) -> Result<Option<InvoiceDetailRows>, sqlx::Error> {
+    // One snapshot for every query below: an edit committing between two of
+    // them would otherwise pair old lines with new package ids, and the
+    // printed invoice would drop the lines that match neither.
+    let mut tx = state.db().begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
     let Some(invoice) = sqlx::query!(
         r#"
         SELECT
@@ -185,7 +192,7 @@ pub async fn fetch_invoice_detail(
         "#,
         invoice_id,
     )
-    .fetch_optional(state.db())
+    .fetch_optional(&mut *tx)
     .await?
     else {
         return Ok(None);
@@ -226,7 +233,7 @@ pub async fn fetch_invoice_detail(
         "#,
         invoice_id,
     )
-    .fetch_all(state.db())
+    .fetch_all(&mut *tx)
     .await?;
 
     let items = sqlx::query!(
@@ -245,7 +252,7 @@ pub async fn fetch_invoice_detail(
         "#,
         invoice_id,
     )
-    .fetch_all(state.db())
+    .fetch_all(&mut *tx)
     .await?;
 
     let redemptions = sqlx::query!(
@@ -258,7 +265,7 @@ pub async fn fetch_invoice_detail(
         "#,
         invoice_id,
     )
-    .fetch_all(state.db())
+    .fetch_all(&mut *tx)
     .await?;
 
     let mut lines: Vec<InvoiceDetailLine> = orders
@@ -337,6 +344,16 @@ pub async fn fetch_invoice_detail(
         }
     }));
 
+    let packages = sqlx::query_as!(
+        InvoiceDetailPackage,
+        r#"SELECT id, name, price::float8 AS "price!" FROM invoice_packages
+            WHERE invoice_id = $1 ORDER BY id"#,
+        invoice_id,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
     Ok(Some(InvoiceDetailRows {
         invoice: InvoiceRecord {
             kind: invoice.kind,
@@ -384,14 +401,7 @@ pub async fn fetch_invoice_detail(
             has_adjustments: invoice.has_adjustments,
         },
         lines,
-        packages: sqlx::query_as!(
-            InvoiceDetailPackage,
-            r#"SELECT id, name, price::float8 AS "price!" FROM invoice_packages
-            WHERE invoice_id = $1 ORDER BY id"#,
-            invoice_id,
-        )
-        .fetch_all(state.db())
-        .await?,
+        packages,
         redemptions: redemptions
             .into_iter()
             .map(|row| InvoiceRedemptionLine {

@@ -95,14 +95,20 @@ where
 
 /// Single-entity lookup over the same base query, so a feature's `SELECT` is
 /// written once and serves both its list and its by-id reads.
-pub async fn fetch_by_id<T>(pool: &PgPool, spec: &ListSpec, id: Uuid) -> Result<Option<T>, AppError>
+///
+/// Takes any executor, so a caller can read inside its own transaction.
+pub async fn fetch_by_id<'e, T>(
+    db: impl sqlx::PgExecutor<'e>,
+    spec: &ListSpec,
+    id: Uuid,
+) -> Result<Option<T>, AppError>
 where
     T: for<'r> FromRow<'r, PgRow> + Send + Unpin,
 {
     let built = sql::build_by_id(spec, id)?;
     log_query("list by id", &built);
     let row = bind_all(sqlx::query(&built.sql), &built.binds)
-        .fetch_optional(pool)
+        .fetch_optional(db)
         .await?;
 
     Ok(row.as_ref().map(T::from_row).transpose()?)

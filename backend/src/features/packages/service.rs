@@ -111,7 +111,12 @@ pub async fn update_package(
     package_id: Uuid,
     input: UpdatePackageInput,
 ) -> Result<Package, AppError> {
-    let current = get_package(state, package_id).await?;
+    // Read under the row lock, inside the transaction that writes: omitted
+    // fields are filled from the latest committed values, never a stale read.
+    let mut tx = state.db().begin().await?;
+    let current = repository::get_package_for_update(&mut tx, package_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("package {package_id} not found")))?;
     let name = match input.name.as_deref() {
         Some(name) => normalized_name(name)?,
         None => current.name,
@@ -138,7 +143,6 @@ pub async fn update_package(
     };
     validate_contents(price, thobe_count, &products, fabric_price)?;
 
-    let mut tx = state.db().begin().await?;
     repository::update_package(
         &mut tx,
         package_id,

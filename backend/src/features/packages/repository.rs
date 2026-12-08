@@ -63,6 +63,24 @@ pub async fn get_package(state: &AppState, package_id: Uuid) -> Result<Option<Pa
     list::fetch_by_id(state.db(), &SPEC, package_id).await
 }
 
+/// Locks the package row for the rest of `tx`, then reads it there, so a
+/// partial update builds on the latest committed values and a concurrent one
+/// waits instead of being overwritten. A plain runtime query: it reads no
+/// columns, so there is nothing for the compile-time check to verify.
+pub async fn get_package_for_update(
+    tx: &mut sqlx::PgTransaction<'_>,
+    package_id: Uuid,
+) -> Result<Option<Package>, AppError> {
+    let locked = sqlx::query("SELECT 1 FROM packages WHERE id = $1 FOR UPDATE")
+        .bind(package_id)
+        .fetch_optional(&mut **tx)
+        .await?;
+    if locked.is_none() {
+        return Ok(None);
+    }
+    list::fetch_by_id(&mut **tx, &SPEC, package_id).await
+}
+
 pub async fn insert_package(
     tx: &mut sqlx::PgTransaction<'_>,
     name: &str,
