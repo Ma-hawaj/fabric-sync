@@ -42,6 +42,8 @@ SQLx applies the files in version order:
  4. `0004_list_indexes.sql` adds indexes used by list queries and joins, including
     gift-card sale and return-line lookups, and the unique index allowing one
     closure per garment.
+5. `0005_armhole_second.sql` adds the optional second armhole number, for
+   armholes recorded as two numbers ("22-33").
 
 The core schema defines readable customer IDs (`C-6216`) and permanent
 per-customer measurement IDs (`C-6216-001`) alongside their UUID keys.

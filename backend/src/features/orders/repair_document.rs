@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::{
     config::InvoiceBranding,
-    document::{format_datetime, format_measurement},
+    document::{format_armhole, format_datetime, format_measurement},
     error::AppError,
     features::customers::types::Measurement,
     state::AppState,
@@ -121,7 +121,6 @@ fn measurement_changes(
             before.neck_width,
             after.neck_width,
         ),
-        ("armhole", "Armhole", before.armhole, after.armhole),
         ("foWidth", "FO Width", before.fo_width, after.fo_width),
         ("fo", "Fo", before.fo, after.fo),
         ("bottom", "Bottom", before.bottom, after.bottom),
@@ -163,6 +162,19 @@ fn measurement_changes(
                 after: display_number(after_value),
             });
         }
+    }
+
+    // Armhole can be two numbers ("22-33"), so it is compared and printed as
+    // the pair: a change to either number lists the whole value once.
+    let armhole_before = format_armhole(before.armhole, before.armhole_second);
+    let armhole_after = format_armhole(after.armhole, after.armhole_second);
+    if armhole_before != armhole_after {
+        changes.push(MeasurementChange {
+            field: "armhole",
+            label: "Armhole",
+            before: display_text(&armhole_before),
+            after: display_text(&armhole_after),
+        });
     }
 
     let texts: [(&'static str, &'static str, &Option<String>, &Option<String>); 3] = [
@@ -281,6 +293,7 @@ mod tests {
             cuff_size: None,
             neck_width: None,
             armhole: None,
+            armhole_second: None,
             fo_width: None,
             fo: None,
             bottom: None,

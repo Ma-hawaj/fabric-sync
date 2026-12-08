@@ -35,7 +35,11 @@ import {
   PrinterIcon,
 } from 'lucide-react'
 import { ThobDiagram } from './thob-diagram'
-import { MEASUREMENT_GROUPS, fieldsInGroup } from '../data/measurement-fields'
+import {
+  MEASUREMENT_GROUPS,
+  fieldsInGroup,
+  measurementValue,
+} from '../data/measurement-fields'
 import type { Customer } from '../types/customers'
 
 interface CustomerDetailsSheetProps {
@@ -284,7 +288,10 @@ export function CustomerDetailsSheet({
                                   key={field.name}
                                   label={field.label}
                                   value={
-                                    activeMeasurement[field.name] ?? undefined
+                                    measurementValue(
+                                      activeMeasurement,
+                                      field,
+                                    ) ?? undefined
                                   }
                                   onHover={() => setHoveredField(field.name)}
                                   onLeave={() => setHoveredField(null)}

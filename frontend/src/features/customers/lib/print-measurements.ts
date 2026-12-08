@@ -1,4 +1,9 @@
-import { MEASUREMENT_GROUPS, fieldsInGroup } from '../data/measurement-fields'
+import {
+  MEASUREMENT_GROUPS,
+  fieldsInGroup,
+  measurementValue,
+  withPairedValues,
+} from '../data/measurement-fields'
 import type { MeasurementField } from '../data/measurement-fields'
 import {
   THOBE_ARROW_FILL,
@@ -85,7 +90,10 @@ function ellipseSvg(e: {
  * matching the on-screen `ThobDiagram`, which renders nothing for them.
  */
 function thobeSheetSvg(measurement: Measurement): string {
-  const values = measurement as unknown as Record<string, unknown>
+  // A pair (armhole "22-33") prints both numbers in its one slot.
+  const values = withPairedValues(
+    measurement as unknown as Parameters<typeof withPairedValues>[0],
+  ) as Record<string, unknown>
 
   let svg =
     `<svg class="thob-svg" viewBox="${THOBE_VIEWBOX}" role="img" ` +
@@ -143,6 +151,9 @@ function gridValue(field: MeasurementField, value: unknown): string {
   if (field.input.kind === 'number') {
     return formatMeasurement(Number(value))
   }
+  if (field.input.kind === 'pair') {
+    return formatMeasurement(value as string | number)
+  }
   return String(value).trim()
 }
 
@@ -160,9 +171,7 @@ function groupCard(
 ): string {
   const rows = fields
     .map((field) => {
-      const value = (measurement as unknown as Record<string, unknown>)[
-        field.name
-      ]
+      const value = measurementValue(measurement, field)
       if (value === undefined || value === null || value === '') return null
       const label = MEASUREMENT_LABELS_AR[field.name] ?? field.label
       return (
