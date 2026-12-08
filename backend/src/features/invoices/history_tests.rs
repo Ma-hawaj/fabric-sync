@@ -17,11 +17,6 @@ async fn record_production(db: &PgPool, order: Uuid, pickup: Uuid) {
         .bind(order).bind(stage).bind(pickup).execute(db).await.unwrap();
     sqlx::query("INSERT INTO order_stage_assignments(order_id,stage_id,assignee_id,assignee_name) VALUES($1,$2,'tailor-1','Tailor One')")
         .bind(order).bind(stage).execute(db).await.unwrap();
-    sqlx::query("INSERT INTO order_repairs(order_id,reason) VALUES($1,'Adjust sleeve')")
-        .bind(order)
-        .execute(db)
-        .await
-        .unwrap();
 }
 
 fn edit_payload(
@@ -189,14 +184,8 @@ async fn production_records_and_readiness_are_carried_onto_rebuilt_orders(db: Pg
             .fetch_one(&db)
             .await
             .unwrap();
-    let repairs: i64 = sqlx::query_scalar("SELECT count(*) FROM order_repairs WHERE order_id=$1")
-        .bind(new_id)
-        .fetch_one(&db)
-        .await
-        .unwrap();
     assert_eq!(progress, 1);
     assert_eq!(assignments, 1);
-    assert_eq!(repairs, 1);
     // Nothing is left pointing at the torn-down row.
     let orphaned: i64 =
         sqlx::query_scalar("SELECT count(*) FROM order_stage_progress WHERE order_id=$1")

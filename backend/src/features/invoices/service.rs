@@ -3157,7 +3157,6 @@ pub async fn update_invoice(
     }
     let stage_rows = repository::stage_progress_rows(&mut tx, invoice_id).await?;
     let assignment_rows = repository::assignment_rows(&mut tx, invoice_id).await?;
-    let repair_rows = repository::repair_rows(&mut tx, invoice_id).await?;
     let payment_links = repository::order_payment_links(&mut tx, invoice_id).await?;
     let before = repository::fetch_invoice_edit_conn(&mut *tx, invoice_id)
         .await?
@@ -3262,7 +3261,8 @@ pub async fn update_invoice(
     // go once the spent-check above has cleared them.
     repository::delete_stage_progress(&mut tx, invoice_id).await?;
     repository::delete_assignments(&mut tx, invoice_id).await?;
-    repository::delete_repairs(&mut tx, invoice_id).await?;
+    // Repairs need no carrying: one can only be opened on a collected garment,
+    // and a collected garment already refused this edit above.
     repository::delete_redemptions(&mut tx, invoice_id).await?;
     repository::delete_orders(&mut tx, invoice_id).await?;
     repository::delete_items(&mut tx, invoice_id).await?;
@@ -3334,11 +3334,6 @@ pub async fn update_invoice(
         for row in &assignment_rows {
             if row.order_id == *old_id {
                 repository::restore_assignment(&mut tx, row, *new_id).await?;
-            }
-        }
-        for row in &repair_rows {
-            if row.order_id == *old_id {
-                repository::restore_repair(&mut tx, row, *new_id).await?;
             }
         }
         if let Some(saved) = lifecycle_by_old.get(old_id) {

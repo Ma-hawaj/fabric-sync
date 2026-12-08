@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::{
@@ -2394,41 +2394,6 @@ pub async fn assignment_rows(
     .await
 }
 
-pub struct RepairRow {
-    pub id: Uuid,
-    pub order_id: Uuid,
-    pub reason: String,
-    pub reported_on: NaiveDate,
-    pub charge: f64,
-    pub status: String,
-    pub completed_at: Option<DateTime<Utc>>,
-    pub received_at: Option<DateTime<Utc>>,
-    pub received_amount: f64,
-    pub received_payment_type: Option<String>,
-    pub fixed_measurement_id: Option<Uuid>,
-    pub notes: Option<String>,
-}
-
-pub async fn repair_rows(
-    tx: &mut sqlx::PgTransaction<'_>,
-    invoice_id: Uuid,
-) -> Result<Vec<RepairRow>, sqlx::Error> {
-    sqlx::query_as!(
-        RepairRow,
-        r#"
-        SELECT r.id, r.order_id, r.reason, r.reported_on, r.charge::float8 AS "charge!",
-               r.status, r.completed_at, r.received_at,
-               r.received_amount::float8 AS "received_amount!",
-               r.received_payment_type, r.fixed_measurement_id, r.notes
-        FROM order_repairs r JOIN orders o ON o.id = r.order_id
-        WHERE o.invoice_id = $1 ORDER BY r.id
-        "#,
-        invoice_id,
-    )
-    .fetch_all(&mut **tx)
-    .await
-}
-
 /// Payments tied to a specific garment (per-pickup collections). Advances and
 /// till payments carry no order and are unaffected by the rebuild.
 pub async fn order_payment_links(
@@ -2482,22 +2447,6 @@ pub async fn delete_assignments(
     Ok(())
 }
 
-pub async fn delete_repairs(
-    tx: &mut sqlx::PgTransaction<'_>,
-    invoice_id: Uuid,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        r#"
-        DELETE FROM order_repairs r USING orders o
-        WHERE r.order_id = o.id AND o.invoice_id = $1
-        "#,
-        invoice_id,
-    )
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
-}
-
 pub async fn restore_stage_progress(
     tx: &mut sqlx::PgTransaction<'_>,
     row: &StageProgressRow,
@@ -2537,37 +2486,6 @@ pub async fn restore_assignment(
         row.assignee_id,
         row.assignee_name,
         row.assigned_at,
-    )
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
-}
-
-pub async fn restore_repair(
-    tx: &mut sqlx::PgTransaction<'_>,
-    row: &RepairRow,
-    order_id: Uuid,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        r#"
-        INSERT INTO order_repairs (
-            id, order_id, reason, reported_on, charge, status, completed_at,
-            received_at, received_amount, received_payment_type, fixed_measurement_id, notes
-        )
-        VALUES ($1, $2, $3, $4, $5::float8, $6, $7, $8, $9::float8, $10, $11, $12)
-        "#,
-        row.id,
-        order_id,
-        row.reason,
-        row.reported_on,
-        row.charge,
-        row.status,
-        row.completed_at,
-        row.received_at,
-        row.received_amount,
-        row.received_payment_type,
-        row.fixed_measurement_id,
-        row.notes,
     )
     .execute(&mut **tx)
     .await?;
