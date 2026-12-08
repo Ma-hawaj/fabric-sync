@@ -28,10 +28,11 @@ export async function downloadInvoicePdf(invoiceId: string): Promise<void> {
  * request goes through `apiClient` and carries an Authorization header.
  */
 export async function printInvoiceDocument(invoiceId: string): Promise<void> {
-  const { data: html } = await apiClient.get<string>(
-    `/invoices/${invoiceId}/document`,
-    { responseType: 'text' },
-  )
-
-  await printHtmlDocument(html, 'invoice')
+  await printHtmlDocument(async () => {
+    const { data: html } = await apiClient.get<string>(
+      `/invoices/${invoiceId}/document`,
+      { responseType: 'text' },
+    )
+    return html
+  }, 'invoice')
 }
