@@ -59,10 +59,22 @@ export function calculateGarmentPrice(
     return null
   const tier =
     order.materialSource === 'shop' ? pricingTier(order.materialAmount) : null
-  const base = tier
+  const tierPrice = tier
     ? material?.id === order.materialId
       ? material[`${tier}Price`]
       : null
+    : null
+  // A package's price covers its fabric, so an "Any fabric" package can take
+  // one with no catalog price; it just weighs nothing in the package split.
+  const packagedUnpriced =
+    tier !== null &&
+    !!order.packageKey &&
+    material?.id === order.materialId &&
+    tierPrice === null
+  const base = tier
+    ? packagedUnpriced
+      ? 0
+      : tierPrice
     : order.customerMaterialBasePrice !== ''
       ? order.customerMaterialBasePrice
       : customerMaterialBasePrice

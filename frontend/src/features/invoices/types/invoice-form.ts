@@ -14,8 +14,29 @@ export type DiscountUnit = 'amount' | 'percent'
 // A blank string means "not entered yet" for a numeric field, distinct from 0.
 export type NumberInput = number | ''
 
+/** A catalog package on this invoice, with the terms it is sold on. */
+export interface InvoicePackageDraft {
+  /** Ties its thobes to it, through `InvoiceOrderDraft.packageKey`. */
+  key: string
+  originalPackageId?: string
+  packageId: string
+  name: string
+  price: number
+  thobeCount: number
+  /** Where its products come off the shelf. */
+  branchId: string
+  products: Array<{ productId: string; name: string; quantity: number }>
+  /** The normal-price range its thobe fabrics qualify by. */
+  minFabricPrice: number | null
+  maxFabricPrice: number | null
+  /** Fabrics already on a saved sale, selectable whatever they cost now. */
+  keptMaterialIds: string[]
+}
+
 export interface InvoiceOrderDraft {
   key: string
+  /** Set on a thobe sold as part of a package; the package price covers it. */
+  packageKey?: string
   originalOrderId?: string
   originalPricing?: {
     inputs: Pick<
@@ -150,6 +171,7 @@ export interface InvoiceFormValues {
   discountUnit: DiscountUnit
   payments: PaymentDraft[]
   customers: InvoiceCustomerDraft[]
+  packages: InvoicePackageDraft[]
   products: InvoiceProductDraft[]
   materials: InvoiceMaterialDraft[]
   giftCards: InvoiceGiftCardDraft[]
@@ -239,6 +261,7 @@ export function createEmptyInvoiceForm(
     // gift-card redemption; untouched extra entries are omitted on save.
     payments: [createEmptyPayment()],
     customers: [createEmptyCustomer(defaults)],
+    packages: [],
     products: [],
     materials: [],
     giftCards: [],

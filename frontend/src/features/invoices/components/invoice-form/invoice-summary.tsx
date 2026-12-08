@@ -35,6 +35,7 @@ import {
   computeInvoiceTotals,
   computeOrderLineTotal,
   computeOrderUrgentCharge,
+  computePackageTotal,
   computeUrgentCharges,
   computeProductLineTotal,
   computeRedemptionTotal,
@@ -72,7 +73,7 @@ function invoiceTotals(values: InvoiceFormValues) {
           (total, order) => total + computeOrderLineTotal(order),
           0,
         ),
-      0,
+      computePackageTotal(values.packages),
     ),
     productTotal: [...values.products, ...values.materials].reduce(
       (sum, line) => sum + computeProductLineTotal(line),
@@ -160,6 +161,17 @@ export function InvoiceSummary({
           Invoice Summary
         </h2>
         <div className="max-h-52 space-y-2 overflow-y-auto text-sm">
+          {values.packages.map((item) => (
+            <div
+              key={item.key}
+              className="flex justify-between gap-3 text-muted-foreground"
+            >
+              <span className="min-w-0 break-words">{item.name}</span>
+              <span className="shrink-0 tabular-nums">
+                {CURRENCY} {item.price.toFixed(2)}
+              </span>
+            </div>
+          ))}
           {values.customers.flatMap((customer) =>
             customer.orders.map((order, index) => (
               <div
@@ -174,9 +186,11 @@ export function InvoiceSummary({
                   — Order {index + 1}
                 </span>
                 <span className="shrink-0 tabular-nums">
-                  {order.price === ''
-                    ? '—'
-                    : `${CURRENCY} ${computeOrderLineTotal(order).toFixed(2)}`}
+                  {order.packageKey
+                    ? 'In package'
+                    : order.price === ''
+                      ? '—'
+                      : `${CURRENCY} ${computeOrderLineTotal(order).toFixed(2)}`}
                   {computeOrderUrgentCharge(order) > 0 && (
                     <span className="block text-xs">
                       + {CURRENCY} {computeOrderUrgentCharge(order).toFixed(2)}{' '}
@@ -216,6 +230,7 @@ export function InvoiceSummary({
             </div>
           ))}
           {!hasOrders &&
+            !values.packages.length &&
             !values.products.length &&
             !values.materials.length &&
             !values.giftCards.length && (

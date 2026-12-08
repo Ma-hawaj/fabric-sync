@@ -294,7 +294,60 @@ pub(crate) async fn render_snapshot(
         // invoice.lines (see the doc comment at the top of the template).
         line_designs => minijinja::Value::from_serialize(&line_designs),
         line_notes => minijinja::Value::from_serialize(&line_notes),
+        rows => minijinja::Value::from_serialize(printed_rows(detail)),
     })?)
+}
+
+/// One row group of the items table: either a package heading, carrying the
+/// only price its contents print with, or a line of `invoice.lines`.
+#[derive(Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PrintedRow {
+    /// Row number in the first column; packaged lines have none.
+    number: Option<usize>,
+    package_name: Option<String>,
+    package_amount: Option<String>,
+    /// Index into `invoice.lines`; `None` on a package heading.
+    line: Option<usize>,
+    packaged: bool,
+}
+
+/// Each package followed by its contents, then everything sold on its own.
+fn printed_rows(detail: &InvoiceDetail) -> Vec<PrintedRow> {
+    let mut rows = Vec::new();
+    let mut number = 0;
+    for package in &detail.packages {
+        number += 1;
+        rows.push(PrintedRow {
+            number: Some(number),
+            package_name: Some(package.name.clone()),
+            package_amount: Some(format_amount(package.price)),
+            ..Default::default()
+        });
+        rows.extend(
+            detail
+                .lines
+                .iter()
+                .enumerate()
+                .filter(|(_, line)| line.package_id == Some(package.id))
+                .map(|(index, _)| PrintedRow {
+                    line: Some(index),
+                    packaged: true,
+                    ..Default::default()
+                }),
+        );
+    }
+    for (index, line) in detail.lines.iter().enumerate() {
+        if line.package_id.is_none() {
+            number += 1;
+            rows.push(PrintedRow {
+                number: Some(number),
+                line: Some(index),
+                ..Default::default()
+            });
+        }
+    }
+    rows
 }
 
 /// Everyone the invoice is for: the named buyer if there is one, otherwise the
@@ -402,6 +455,7 @@ mod tests {
         InvoiceDetailLine {
             kind: InvoiceLineKind::Order,
             order_id: Some(uuid::Uuid::nil()),
+            package_id: None,
             description: "Cotton".to_string(),
             detail: None,
             customer: Some(InvoiceParty {
@@ -418,6 +472,26 @@ mod tests {
             taxable: true,
             design_values: None,
         }
+    }
+
+    #[test]
+    fn a_package_prints_once_with_its_contents_beneath_it() {
+        let mut detail = super::tests_support::detail();
+        let id = uuid::Uuid::from_u128(1);
+        detail.packages = vec![super::super::types::InvoiceDetailPackage {
+            id,
+            name: "Eid Package".into(),
+            price: 30.0,
+        }];
+        let mut packaged = customer_line("Ali", "33000000");
+        packaged.package_id = Some(id);
+        detail.lines = vec![customer_line("Ali", "33000000"), packaged];
+
+        let rows = printed_rows(&detail);
+
+        assert_eq!(rows[0].package_amount.as_deref(), Some("30.000"));
+        assert_eq!((rows[1].line, rows[1].packaged), (Some(1), true));
+        assert_eq!((rows[2].line, rows[2].number), (Some(0), Some(2)));
     }
 
     #[test]
@@ -549,6 +623,7 @@ mod tests {
                 vat_percent => "10",
                 line_designs => minijinja::Value::from_serialize(&line_designs),
                 line_notes => vec![None::<String>; detail.lines.len()],
+                rows => minijinja::Value::from_serialize(printed_rows(detail)),
             })
             .unwrap()
     }
@@ -895,6 +970,7 @@ mod tests_support {
             collected_order_count: 0,
             last_collected_at: None,
             lines: Vec::new(),
+            packages: Vec::new(),
             redemptions: Vec::new(),
             payments: Vec::new(),
             has_adjustments: false,

@@ -39,6 +39,8 @@ import { useLocation } from '@/features/locations/hooks/use-location'
 import { useInvoiceLocationDefault } from '../../hooks/use-invoice-location-default'
 import { GrossVatHint } from './gross-vat-hint'
 import { DesignPicker } from './design-picker'
+import { PackageFabricField } from './package-fabric-field'
+import { fabricRangeLabel } from '@/features/packages/types/package'
 import {
   focusInvoiceField,
   invoiceFieldPath,
@@ -143,6 +145,11 @@ export function OrderBlock({
   const [productionChosen, setProductionChosen] = useState(
     !!draft?.productionLocationId,
   )
+  const soldIn = useStore(form.store, (state) =>
+    draft?.packageKey
+      ? state.values.packages.find((item) => item.key === draft.packageKey)
+      : undefined,
+  )
   const materialLocationId =
     materialSource === 'shop' && draft?.materialId
       ? draft.materialLocationId || null
@@ -154,7 +161,10 @@ export function OrderBlock({
     (materialLocation.data &&
       productionLocations([materialLocation.data])[0]) ||
     productionDefault
-  const preservePricing = !!draft && preservesOriginalOrderPricing(draft)
+  const unchanged = !!draft && preservesOriginalOrderPricing(draft)
+  // A packaged thobe's saved price is its share of the package, not a catalog
+  // price, so only its urgent charge is carried over.
+  const preservePricing = unchanged && !draft.packageKey
   const selectedId = draft?.materialId ?? ''
   const pickedMatches = pickedMaterial?.id === selectedId
   const hasPickedPrices =
@@ -256,8 +266,10 @@ export function OrderBlock({
         )
       : null
   const computedPrice = pricing?.total ?? ''
-  const computedUrgentCharge = savedPricing
-    ? savedPricing.urgentCharge
+  const keptPricing =
+    savedPricing ?? (unchanged ? draft.originalPricing : undefined)
+  const computedUrgentCharge = keptPricing
+    ? keptPricing.urgentCharge
     : draft?.isUrgent
       ? calculateUrgentCharge(computedPrice, pricingRules?.urgentCharge)
       : 0
@@ -354,9 +366,13 @@ export function OrderBlock({
                 : 'Needs details'}
           </span>
           <span className="shrink-0 text-sm font-semibold tabular-nums">
-            {pricing && computedUrgentCharge !== ''
-              ? `${CURRENCY} ${(pricing.total + computedUrgentCharge).toFixed(2)}`
-              : '—'}
+            {soldIn
+              ? computedUrgentCharge
+                ? `In package + ${CURRENCY} ${computedUrgentCharge.toFixed(2)}`
+                : 'In package'
+              : pricing && computedUrgentCharge !== ''
+                ? `${CURRENCY} ${(pricing.total + computedUrgentCharge).toFixed(2)}`
+                : '—'}
           </span>
           <ChevronDownIcon
             className={cn(
@@ -416,9 +432,15 @@ export function OrderBlock({
         <div className="space-y-5 border-t border-border/50 p-4">
           <div className="space-y-3">
             <h4 className="text-sm font-semibold">Fabric &amp; production</h4>
+            {soldIn && (
+              <p className="text-xs text-muted-foreground">
+                Included in {soldIn.name} ({fabricRangeLabel(soldIn)}). Designs
+                are covered by the package price.
+              </p>
+            )}
             <form.Field name={`${base}.materialSource` as never}>
               {(field: any) => (
-                <Field>
+                <Field hidden={!!soldIn}>
                   <FieldLabel htmlFor={field.name}>
                     Material supplied by
                   </FieldLabel>
@@ -495,6 +517,23 @@ export function OrderBlock({
                     Customer material does not use shop stock.
                   </p>
                 </div>
+              ) : soldIn ? (
+                <form.Field name={`${base}.materialId` as never}>
+                  {(field: any) => (
+                    <PackageFabricField
+                      field={field}
+                      soldIn={soldIn}
+                      onPick={(material) => {
+                        field.handleChange(material?.id ?? '')
+                        form.setFieldValue(
+                          `${base}.materialLocationId` as never,
+                          '' as never,
+                        )
+                        setPickedMaterial(material)
+                      }}
+                    />
+                  )}
+                </form.Field>
               ) : (
                 <form.Field name={`${base}.materialId` as never}>
                   {(field: any) => (
@@ -679,7 +718,7 @@ export function OrderBlock({
                 </div>
               )}
 
-              <div className="space-y-2">
+              <div className="space-y-2" hidden={!!soldIn}>
                 <form.Field name={`${base}.price` as never}>
                   {(field: any) => (
                     <Field data-invalid={field.state.meta.errors.length > 0}>
@@ -721,7 +760,7 @@ export function OrderBlock({
                     </Field>
                   )}
                 </form.Field>
-                <GrossVatHint gross={computedPrice} />
+                {!soldIn && <GrossVatHint gross={computedPrice} />}
               </div>
               {draft?.isUrgent && (
                 <div className="space-y-1.5">

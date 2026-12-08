@@ -11,6 +11,7 @@ import {
   computeGiftCardLineTotal,
   computeInvoiceTotals,
   computeOrderLineTotal,
+  computePackageTotal,
   computeUrgentCharges,
   computeProductLineTotal,
   computeRedemptionTotal,
@@ -34,6 +35,7 @@ const MEASUREMENT_TYPE_VALUES = MEASUREMENT_TYPES as readonly string[]
 export const orderDraftSchema = z
   .object({
     key: z.string(),
+    packageKey: z.string().optional(),
     originalOrderId: z.string().optional(),
     originalPricing: z
       .custom<NonNullable<InvoiceOrderDraft['originalPricing']>>()
@@ -344,6 +346,27 @@ export const invoiceFormSchema = z
     discountUnit: z.enum(['amount', 'percent']),
     payments: z.array(paymentDraftSchema),
     customers: customersArraySchema,
+    packages: z.array(
+      z.object({
+        key: z.string(),
+        originalPackageId: z.string().optional(),
+        packageId: z.string(),
+        name: z.string(),
+        price: z.number(),
+        thobeCount: z.number(),
+        branchId: z.string(),
+        products: z.array(
+          z.object({
+            productId: z.string(),
+            name: z.string(),
+            quantity: z.number(),
+          }),
+        ),
+        minFabricPrice: z.number().nullable(),
+        maxFabricPrice: z.number().nullable(),
+        keptMaterialIds: z.array(z.string()),
+      }),
+    ),
     products: z.array(productLineDraftSchema),
     materials: z.array(
       z.object({
@@ -416,8 +439,46 @@ export const invoiceFormSchema = z
     const hasOrders = value.customers.some(
       (customer) => customer.orders.length > 0,
     )
+    value.packages.forEach((item, index) => {
+      if (item.products.length && !item.branchId) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Pick where this package’s products come from.',
+          path: ['packages', index, 'branchId'],
+        })
+      }
+      let thobes = 0
+      value.customers.forEach((customer, customerIndex) => {
+        customer.orders.forEach((order, orderIndex) => {
+          if (order.packageKey !== item.key) return
+          thobes += 1
+          if (order.materialSource !== 'shop') {
+            ctx.addIssue({
+              code: 'custom',
+              message: `${item.name} thobes use shop fabric.`,
+              path: [
+                'customers',
+                customerIndex,
+                'orders',
+                orderIndex,
+                'materialId',
+              ],
+            })
+          }
+        })
+      })
+      if (thobes !== item.thobeCount) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `${item.name} includes ${item.thobeCount} ${item.thobeCount === 1 ? 'thobe' : 'thobes'}, but ${thobes} ${thobes === 1 ? 'was' : 'were'} added.`,
+          path: ['packages', index, 'thobeCount'],
+        })
+      }
+    })
+
     if (
       !hasOrders &&
+      !value.packages.length &&
       !value.products.length &&
       !value.giftCards.length &&
       !value.materials.length
@@ -497,7 +558,7 @@ export const invoiceFormSchema = z
           (s, order) => s + computeOrderLineTotal(order),
           0,
         ),
-      0,
+      computePackageTotal(value.packages),
     )
     if (
       value.collectionMethod === 'delivery' &&

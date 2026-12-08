@@ -24,6 +24,8 @@ export interface InvoiceLine {
   kind: InvoiceLineKind
   /** Only set for an `order` line — lets it link straight to that order's tracking. */
   orderId: string | null
+  /** The `InvoiceDetail.packages` entry this line was sold in. */
+  packageId?: string | null
   description: string
   /** The made-to-measure specification, already joined into one string. */
   detail: string | null
@@ -83,6 +85,7 @@ export interface InvoicePayment {
 
 /** Shape of GET /invoices/:id. */
 export interface InvoiceDetail extends ReadinessFields {
+  packages?: Array<{ id: string; name: string; price: number }>
   /** A repair is billed on its own invoice, separate from the sale. */
   kind?: 'sale' | 'repair'
   documentKind?: 'tax_invoice' | 'redemption_receipt'

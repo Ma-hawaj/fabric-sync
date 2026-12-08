@@ -11,7 +11,7 @@
 --   0002 customers       0007 measurements     000c invoice_items
 --   0003 materials       0008 invoices         000d order_repairs
 --   0004 material_stock  0009 orders           000e order_stage_progress
---   0005 products        000a gift_cards
+--   0005 products        000a gift_cards       000f packages
 --
 -- order_stages is not seeded here: the six stages ship in reference_data.sql
 -- so every environment has them, dev or not. Everything below that needs a
@@ -73,6 +73,13 @@ INSERT INTO product_stock (id, product_id, branch_id, quantity) VALUES
     ('019a0000-0006-7000-8000-000000000003', '019a0000-0005-7000-8000-000000000002', '019a0000-0001-7000-8000-000000000001',  6.00),
     ('019a0000-0006-7000-8000-000000000004', '019a0000-0005-7000-8000-000000000003', '019a0000-0001-7000-8000-000000000001', 15.00),
     ('019a0000-0006-7000-8000-000000000005', '019a0000-0005-7000-8000-000000000004', '019a0000-0001-7000-8000-000000000001', 12.00);
+
+INSERT INTO packages (id, name, price, thobe_count) VALUES
+    ('019a0000-000f-7000-8000-000000000001', 'Eid Package', 400.00, 1);
+
+INSERT INTO package_products (package_id, product_id, quantity) VALUES
+    ('019a0000-000f-7000-8000-000000000001', '019a0000-0005-7000-8000-000000000001', 1),
+    ('019a0000-000f-7000-8000-000000000001', '019a0000-0005-7000-8000-000000000003', 1);
 
 -- Customers 1 and 3 have two visits each, so the customer query's
 -- json_agg(... ORDER BY measurement_date DESC) has more than one row to sort.

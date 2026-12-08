@@ -120,6 +120,12 @@ pub struct CreateOrderInput {
     pub patti: Option<String>,
     pub emd: Option<String>,
     pub more_details: Option<String>,
+    /// Ties this garment to the entry in `packages` with the same key.
+    #[serde(default)]
+    pub package_key: Option<String>,
+    // Resolved by the service: which entry of `packages` that key named.
+    #[serde(skip_deserializing)]
+    pub package_index: Option<usize>,
 }
 
 /// A retail line: a product sold as-is. Unlike an order it has no measurement
@@ -138,6 +144,27 @@ pub struct CreateProductLineInput {
     // Which location the stock comes off — product_stock is per-location, so a
     // sale has to name one.
     pub branch_id: Uuid,
+    // Both set only on the lines the service expands a package into: its share
+    // of the package price is the line total, whatever `unit_price` rounds to.
+    #[serde(skip_deserializing)]
+    pub package_index: Option<usize>,
+    #[serde(skip_deserializing)]
+    pub share_total: Option<f64>,
+}
+
+/// A catalog package being sold. Its products are expanded by the server; its
+/// garments are ordinary orders carrying the same `key`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatePackageLineInput {
+    pub key: String,
+    /// Set on an edit to keep the package as it was sold, price and contents.
+    #[serde(default)]
+    pub original_package_id: Option<Uuid>,
+    pub package_id: Uuid,
+    /// Where the package's products come off. Unused by a package without any.
+    #[serde(default)]
+    pub branch_id: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -250,6 +277,8 @@ pub struct CreateInvoiceInput {
     #[serde(default)]
     pub customers: Vec<InvoiceCustomerInput>,
     #[serde(default)]
+    pub packages: Vec<CreatePackageLineInput>,
+    #[serde(default)]
     pub products: Vec<CreateProductLineInput>,
     #[serde(default)]
     pub materials: Vec<CreateMaterialLineInput>,
@@ -284,6 +313,8 @@ pub struct CreatedInvoice {
 #[serde(rename_all = "camelCase")]
 pub struct InvoiceEditOrder {
     pub original_order_id: Uuid,
+    /// The `InvoiceEditPackage.key` this garment was sold in, if any.
+    pub package_key: Option<Uuid>,
     pub is_urgent: bool,
     pub base_price: f64,
     pub urgent_charge: f64,
@@ -341,6 +372,36 @@ pub struct InvoiceEditProductLine {
     pub branch_name: Option<String>,
     /// Live stock at that branch, for the same reason as the order's.
     pub stock_quantity: Option<f64>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvoiceEditPackageProduct {
+    pub product_id: Uuid,
+    pub name: String,
+    pub quantity: f64,
+    /// The share of the package price this line was sold at.
+    #[serde(default)]
+    pub share_total: f64,
+}
+
+/// A package as it was sold, so the edit form can put it back.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvoiceEditPackage {
+    pub key: Uuid,
+    pub original_package_id: Uuid,
+    pub package_id: Uuid,
+    pub name: String,
+    pub price: f64,
+    pub thobe_count: i64,
+    pub branch_id: Option<Uuid>,
+    pub branch_name: Option<String>,
+    pub products: Vec<InvoiceEditPackageProduct>,
+    pub min_fabric_price: Option<f64>,
+    pub max_fabric_price: Option<f64>,
+    /// The fabrics already cut for it, selectable whatever they cost now.
+    pub kept_material_ids: Vec<Uuid>,
 }
 
 #[derive(Clone, Debug, Serialize, sqlx::FromRow)]
@@ -417,6 +478,7 @@ pub struct InvoiceEdit {
     pub payments: Vec<InvoicePayment>,
     pub customer_id: Option<Uuid>,
     pub customers: Vec<InvoiceEditCustomer>,
+    pub packages: Vec<InvoiceEditPackage>,
     pub products: Vec<InvoiceEditProductLine>,
     pub materials: Vec<InvoiceEditMaterialLine>,
     pub gift_cards: Vec<InvoiceEditGiftCardLine>,
@@ -536,6 +598,8 @@ pub struct InvoiceDetailLine {
     /// order's tracking. `None` for a product or gift card line, which has no
     /// corresponding `orders` row.
     pub order_id: Option<Uuid>,
+    /// The `InvoiceDetail.packages` entry this line was sold in.
+    pub package_id: Option<Uuid>,
     pub description: String,
     /// The made-to-measure specification (thobe type, collar, sleeve…),
     /// already joined into one human-readable string. `None` for retail lines.
@@ -555,6 +619,16 @@ pub struct InvoiceDetailLine {
     /// broken out per slot. `None` for a retail line, which has none.
     #[serde(skip)]
     pub design_values: Option<OrderDesignValues>,
+}
+
+/// A package on the invoice, at the price it was sold for. Its lines still
+/// carry their shares, which is what returns credit.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvoiceDetailPackage {
+    pub id: Uuid,
+    pub name: String,
+    pub price: f64,
 }
 
 /// One order line's per-slot design values as stored in `orders`. Kept
@@ -713,6 +787,7 @@ pub struct InvoiceDetail {
     /// Null until the first order is collected.
     pub last_collected_at: Option<DateTime<Utc>>,
     pub lines: Vec<InvoiceDetailLine>,
+    pub packages: Vec<InvoiceDetailPackage>,
     pub redemptions: Vec<InvoiceRedemptionLine>,
     pub payments: Vec<InvoicePayment>,
     pub has_adjustments: bool,
@@ -785,6 +860,8 @@ pub struct InvoiceListItem {
 #[derive(Clone, Debug, sqlx::FromRow)]
 pub struct SavedOrderPricing {
     pub id: Uuid,
+    /// A packaged order's `price` is a share, not a catalog price to retain.
+    pub invoice_package_id: Option<Uuid>,
     pub material_source: String,
     pub material_id: Option<Uuid>,
     pub material_amount: f64,

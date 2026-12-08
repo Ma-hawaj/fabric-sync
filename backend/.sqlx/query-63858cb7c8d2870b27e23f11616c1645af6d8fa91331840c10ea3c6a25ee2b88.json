@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            ii.id AS original_item_id,\n            ii.product_id,\n            ii.description,\n            ii.quantity::float8 AS \"quantity!\",\n            ii.unit_price::float8 AS \"unit_price!\",\n            ii.branch_id,\n            b.name AS \"branch_name?\",\n            ps.quantity::float8 AS stock_quantity\n        FROM invoice_items ii\n        LEFT JOIN branch b ON b.id = ii.branch_id\n        LEFT JOIN product_stock ps\n            ON ps.product_id = ii.product_id\n            AND ps.branch_id = ii.branch_id\n        WHERE invoice_id = $1 AND kind = 'product'\n        ORDER BY ii.id\n        ",
+  "query": "\n        SELECT\n            ii.id AS original_item_id,\n            ii.product_id,\n            ii.description,\n            ii.quantity::float8 AS \"quantity!\",\n            ii.unit_price::float8 AS \"unit_price!\",\n            ii.branch_id,\n            b.name AS \"branch_name?\",\n            ps.quantity::float8 AS stock_quantity\n        FROM invoice_items ii\n        LEFT JOIN branch b ON b.id = ii.branch_id\n        LEFT JOIN product_stock ps\n            ON ps.product_id = ii.product_id\n            AND ps.branch_id = ii.branch_id\n        WHERE invoice_id = $1 AND kind = 'product' AND invoice_package_id IS NULL\n        ORDER BY ii.id\n        ",
   "describe": {
     "columns": [
       {
@@ -60,5 +60,5 @@
       null
     ]
   },
-  "hash": "a627c63c525a75626a0f58b72e4bb9e69e230c533c0674da5111e1abccffed1e"
+  "hash": "63858cb7c8d2870b27e23f11616c1645af6d8fa91331840c10ea3c6a25ee2b88"
 }

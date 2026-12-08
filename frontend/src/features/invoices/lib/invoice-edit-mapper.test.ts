@@ -24,6 +24,7 @@ function editFixture(): InvoiceEdit {
     payments: [],
     customerId: null,
     materials: [],
+    packages: [],
     customers: [
       {
         existingCustomerId: '0197fdd2-6a67-7000-8000-000000000002',

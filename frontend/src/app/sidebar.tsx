@@ -38,6 +38,7 @@ import {
   ContactIcon,
   ListChecksIcon,
   MapPinIcon,
+  BoxesIcon,
   ShoppingBagIcon,
   GiftIcon,
   ChevronsUpDownIcon,
@@ -58,6 +59,7 @@ const navItems = [
   { to: '/customers', label: 'Customers', icon: ContactIcon },
   { to: '/inventory', label: 'Inventory', icon: PackageIcon },
   { to: '/products', label: 'Products', icon: ShoppingBagIcon },
+  { to: '/packages', label: 'Packages', icon: BoxesIcon },
   { to: '/gift-cards', label: 'Gift Cards', icon: GiftIcon },
   { to: '/locations', label: 'Locations', icon: MapPinIcon },
   {
@@ -204,7 +206,7 @@ export function AppSidebar() {
           },
           {
             label: 'Catalog',
-            paths: ['/inventory', '/products', '/gift-cards'],
+            paths: ['/inventory', '/products', '/packages', '/gift-cards'],
           },
           {
             label: 'Administration',
