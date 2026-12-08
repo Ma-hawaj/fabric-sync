@@ -36,50 +36,46 @@ fn validate_sort_order(sort_order: i32) -> Result<(), AppError> {
     Ok(())
 }
 
-// Trimmed, blank-free and deduplicated, in a stable order so a resubmitted
-// form writes the same rows.
-fn normalized_worker_ids(worker_ids: &[String]) -> Result<Vec<String>, AppError> {
-    let mut ids = Vec::with_capacity(worker_ids.len());
-    for id in worker_ids {
-        let id = id.trim();
-        if id.is_empty() {
-            return Err(AppError::BadRequest(
-                "a staff member id cannot be empty".to_string(),
-            ));
-        }
-        ids.push(id.to_string());
-    }
-    ids.sort();
-    ids.dedup();
-    Ok(ids)
-}
-
-// Every id must name a person in the user directory, the same check
-// `orders::service::set_assignee` makes. An empty list needs no lookup.
-async fn validated_worker_ids(
-    state: &AppState,
-    worker_ids: &[String],
-) -> Result<Vec<String>, AppError> {
-    let ids = normalized_worker_ids(worker_ids)?;
-    if ids.is_empty() {
-        return Ok(ids);
-    }
-
-    let known = users::service::list_users(state).await?;
-    if let Some(unknown) = ids
-        .iter()
-        .find(|id| !known.iter().any(|user| &user.id == *id))
-    {
-        return Err(AppError::BadRequest(format!("unknown user {unknown}")));
-    }
-
-    Ok(ids)
-}
-
 async fn load_stage(state: &AppState, stage_id: Uuid) -> Result<OrderStage, AppError> {
     repository::get_stage(state, stage_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("order stage {stage_id} not found")))
+}
+
+/// Sets which stages a person can be assigned to, replacing their previous
+/// set. The person must exist in the user directory; an unknown stage id is a
+/// foreign-key violation, which surfaces as a 400.
+pub async fn set_user_stages(
+    state: &AppState,
+    user_id: &str,
+    stage_ids: &[Uuid],
+) -> Result<Vec<Uuid>, AppError> {
+    let known = users::service::list_users(state).await?;
+    if !known.iter().any(|user| user.id == user_id) {
+        return Err(AppError::NotFound(format!("user {user_id} not found")));
+    }
+
+    replace_user_stages(state, user_id, stage_ids).await
+}
+
+// The write half of `set_user_stages`, without the directory lookup, so tests
+// can exercise it without Zitadel.
+async fn replace_user_stages(
+    state: &AppState,
+    user_id: &str,
+    stage_ids: &[Uuid],
+) -> Result<Vec<Uuid>, AppError> {
+    let mut stage_ids = stage_ids.to_vec();
+    stage_ids.sort();
+    stage_ids.dedup();
+
+    let mut tx = state.db().begin().await?;
+    repository::replace_user_stages(&mut tx, user_id, &stage_ids).await?;
+    tx.commit().await?;
+
+    tracing::info!(user_id = %user_id, stages = stage_ids.len(), "stage staff updated");
+
+    Ok(stage_ids)
 }
 
 pub async fn list_stages(
@@ -96,18 +92,14 @@ pub async fn create_stage(
     let name = normalized_name(&input.name)?;
     validate_sort_order(input.sort_order)?;
 
-    let worker_ids = validated_worker_ids(state, &input.worker_ids).await?;
-
     let mut tx = state.db().begin().await?;
     let stage =
         repository::create_stage(&mut tx, &name, input.sort_order, input.requires_delivery).await?;
-    repository::replace_workers(&mut tx, stage.id, &worker_ids).await?;
     tx.commit().await?;
 
     tracing::info!(
         stage_id = %stage.id,
         name = %stage.name,
-        workers = worker_ids.len(),
         "order stage catalog entry created"
     );
 
@@ -125,11 +117,6 @@ pub async fn update_stage(
         validate_sort_order(sort_order)?;
     }
 
-    let worker_ids = match &input.worker_ids {
-        Some(ids) => Some(validated_worker_ids(state, ids).await?),
-        None => None,
-    };
-
     let mut tx = state.db().begin().await?;
     repository::update_stage(
         &mut tx,
@@ -141,16 +128,12 @@ pub async fn update_stage(
     )
     .await?
     .ok_or_else(|| AppError::NotFound(format!("order stage {stage_id} not found")))?;
-    if let Some(worker_ids) = &worker_ids {
-        repository::replace_workers(&mut tx, stage_id, worker_ids).await?;
-    }
     tx.commit().await?;
 
     tracing::info!(
         stage_id = %stage_id,
         is_active = ?input.is_active,
         sort_order = ?input.sort_order,
-        workers = ?worker_ids.as_ref().map(Vec::len),
         "order stage catalog entry updated"
     );
 
@@ -172,18 +155,6 @@ mod tests {
             let error = normalized_name(name).unwrap_err();
             assert!(matches!(error, AppError::BadRequest(_)), "{name:?}");
         }
-    }
-
-    #[test]
-    fn normalized_worker_ids_trims_sorts_and_dedupes() {
-        let ids = ["  b ", "a", "b"].map(String::from);
-        assert_eq!(normalized_worker_ids(&ids).unwrap(), vec!["a", "b"]);
-    }
-
-    #[test]
-    fn normalized_worker_ids_rejects_blank_ids() {
-        let error = normalized_worker_ids(&["a".to_string(), " ".to_string()]).unwrap_err();
-        assert!(matches!(error, AppError::BadRequest(_)));
     }
 
     #[test]
@@ -210,40 +181,49 @@ mod db_tests {
     use crate::test_support;
 
     #[sqlx::test]
-    async fn worker_lists_round_trip_and_survive_partial_updates(db: PgPool) {
+    async fn user_stages_round_trip_and_survive_stage_edits(db: PgPool) {
         let state = test_support::state(db.clone(), None, None).await;
-        let stage = create_stage(
-            &state,
-            from_value(json!({"name": "Embroidery", "sortOrder": 9})).unwrap(),
-        )
-        .await
-        .unwrap();
-        assert!(stage.worker_ids.is_empty());
+        let stage = |name: &str, sort_order: i32| {
+            from_value::<CreateOrderStageInput>(json!({"name": name, "sortOrder": sort_order}))
+                .unwrap()
+        };
+        let sewing = create_stage(&state, stage("Embroidery", 9)).await.unwrap();
+        let pressing = create_stage(&state, stage("Pressing", 10)).await.unwrap();
+        assert!(sewing.worker_ids.is_empty());
 
-        // Workers are written directly: validating ids would call Zitadel.
-        sqlx::query("INSERT INTO order_stage_workers(stage_id,user_id) VALUES($1,'u1'),($1,'u2')")
-            .bind(stage.id)
-            .execute(&db)
+        let saved = replace_user_stages(&state, "u1", &[pressing.id, sewing.id, sewing.id])
+            .await
+            .unwrap();
+        assert_eq!(saved.len(), 2);
+        replace_user_stages(&state, "u2", &[sewing.id])
             .await
             .unwrap();
 
+        // A partial stage edit leaves its staff alone.
         let retired = update_stage(
             &state,
-            stage.id,
+            sewing.id,
             from_value(json!({"isActive": false})).unwrap(),
         )
         .await
         .unwrap();
-        assert!(!retired.is_active);
         assert_eq!(retired.worker_ids, vec!["u1", "u2"]);
 
-        let cleared = update_stage(
-            &state,
-            stage.id,
-            from_value(json!({"workerIds": []})).unwrap(),
-        )
-        .await
-        .unwrap();
-        assert!(cleared.worker_ids.is_empty());
+        // Replacing one person's stages doesn't touch anyone else's.
+        replace_user_stages(&state, "u1", &[]).await.unwrap();
+        assert_eq!(
+            load_stage(&state, sewing.id).await.unwrap().worker_ids,
+            vec!["u2"]
+        );
+        assert!(load_stage(&state, pressing.id)
+            .await
+            .unwrap()
+            .worker_ids
+            .is_empty());
+
+        let unknown = replace_user_stages(&state, "u1", &[Uuid::new_v4()])
+            .await
+            .unwrap_err();
+        assert!(matches!(unknown, AppError::BadRequest(_)), "{unknown:?}");
     }
 }

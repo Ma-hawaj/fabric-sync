@@ -1,4 +1,5 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 /// A person who can be assigned work — an order stage, eventually. `id` is a
 /// plain string rather than a `Uuid` because it holds a Zitadel subject
@@ -19,4 +20,19 @@ pub struct User {
     pub avatar_url: Option<String>,
     pub roles: Vec<String>,
     pub groups: Vec<String>,
+}
+
+/// Body of `PUT /users/:id/stages`: every production stage the person can be
+/// assigned to. Replaces whatever they had; an empty list means none.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetUserStagesInput {
+    pub stage_ids: Vec<Uuid>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserStages {
+    pub user_id: String,
+    pub stage_ids: Vec<Uuid>,
 }

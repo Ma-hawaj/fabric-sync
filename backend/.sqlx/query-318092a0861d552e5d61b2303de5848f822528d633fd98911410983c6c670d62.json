@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO order_stage_workers (stage_id, user_id)\n        SELECT stage_id, $2 FROM unnest($1::uuid[]) AS stage_id\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "318092a0861d552e5d61b2303de5848f822528d633fd98911410983c6c670d62"
+}

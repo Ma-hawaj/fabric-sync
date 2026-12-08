@@ -459,7 +459,7 @@ function AssigneePicker({
     return (
       <span
         className="px-2 text-xs text-muted-foreground"
-        title={`Nobody can do ${stage.name} yet. Add staff to it on the Order Stages page.`}
+        title={`Nobody can do ${stage.name} yet. Choose who can do it on the Users page.`}
       >
         No staff set up
       </span>

@@ -5,7 +5,6 @@ export interface OrderStageFormValues {
   sortOrder: number | ''
   requiresDelivery: boolean
   isActive: boolean
-  workerIds: string[]
 }
 
 export function createEmptyOrderStageForm(): OrderStageFormValues {
@@ -14,7 +13,6 @@ export function createEmptyOrderStageForm(): OrderStageFormValues {
     sortOrder: '',
     requiresDelivery: false,
     isActive: true,
-    workerIds: [],
   }
 }
 
@@ -26,6 +24,5 @@ export function orderStageToFormValues(
     sortOrder: stage.sortOrder,
     requiresDelivery: stage.requiresDelivery,
     isActive: stage.isActive,
-    workerIds: [...stage.workerIds],
   }
 }

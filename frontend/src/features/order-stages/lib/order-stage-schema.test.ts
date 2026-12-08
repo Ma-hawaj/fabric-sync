@@ -48,13 +48,4 @@ describe('orderStageFormSchema', () => {
     expect(error?.message).toMatch(/1 or more/i)
     expect(error?.path).toEqual(['sortOrder'])
   })
-
-  it('accepts a staff list and an empty one', () => {
-    expect(
-      firstError(values({ name: 'Cutting', sortOrder: 1, workerIds: ['u1'] })),
-    ).toBeNull()
-    expect(
-      firstError(values({ name: 'Cutting', sortOrder: 1, workerIds: [] })),
-    ).toBeNull()
-  })
 })

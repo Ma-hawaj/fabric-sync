@@ -64,15 +64,15 @@ pub async fn get_stage(state: &AppState, stage_id: Uuid) -> Result<Option<OrderS
     list::fetch_by_id(state.db(), &SPEC, stage_id).await
 }
 
-/// Replaces a stage's staff list wholesale.
-pub async fn replace_workers(
+/// Replaces the set of stages one person can work on.
+pub async fn replace_user_stages(
     tx: &mut sqlx::PgTransaction<'_>,
-    stage_id: Uuid,
-    worker_ids: &[String],
+    user_id: &str,
+    stage_ids: &[Uuid],
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
-        "DELETE FROM order_stage_workers WHERE stage_id = $1",
-        stage_id
+        "DELETE FROM order_stage_workers WHERE user_id = $1",
+        user_id
     )
     .execute(&mut **tx)
     .await?;
@@ -80,10 +80,10 @@ pub async fn replace_workers(
     sqlx::query!(
         r#"
         INSERT INTO order_stage_workers (stage_id, user_id)
-        SELECT $1, user_id FROM unnest($2::text[]) AS user_id
+        SELECT stage_id, $2 FROM unnest($1::uuid[]) AS stage_id
         "#,
-        stage_id,
-        worker_ids,
+        stage_ids,
+        user_id,
     )
     .execute(&mut **tx)
     .await?;

@@ -11,8 +11,6 @@ export interface UpdateOrderStageInput {
   sortOrder?: number
   requiresDelivery?: boolean
   isActive?: boolean
-  /** Replaces the stage's staff list; omit to leave it unchanged. */
-  workerIds?: string[]
 }
 
 async function updateOrderStage({
@@ -33,7 +31,7 @@ export function useUpdateOrderStage() {
     mutationFn: updateOrderStage,
     onSuccess: () => {
       // The list cache holds one envelope per request, so invalidate rather
-      // than patch — this also refreshes the assignee pickers' staff lists.
+      // than patch.
       void queryClient.invalidateQueries({ queryKey: ['order-stages'] })
       // Retiring or reordering a stage rewrites every order's checklist, since
       // the checklist is derived from this list rather than stored per order.
