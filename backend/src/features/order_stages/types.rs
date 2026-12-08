@@ -15,6 +15,25 @@ pub struct OrderStage {
     /// rather than left as an unfinished step.
     pub requires_delivery: bool,
     pub is_active: bool,
+    /// Zitadel subjects of the people who may be assigned to this stage. Only
+    /// ids are stored — names and avatars come from the user directory. An
+    /// empty list means nobody can be assigned to the stage yet. Edited per
+    /// person from the Users page (`PUT /users/:id/stages`).
+    #[sqlx(json)]
+    pub worker_ids: Vec<String>,
+}
+
+/// The stored columns of a stage, as the write queries return them. The
+/// response re-reads the stage through the list spec so `worker_ids` comes
+/// from the same aggregate the list uses, so only `id`/`name` are read.
+#[derive(Clone, Debug)]
+#[allow(dead_code)]
+pub struct OrderStageRecord {
+    pub id: Uuid,
+    pub name: String,
+    pub sort_order: i32,
+    pub requires_delivery: bool,
+    pub is_active: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]

@@ -874,20 +874,28 @@ pub async fn set_assignee(
         .ok_or_else(|| AppError::NotFound(format!("order {order_id} not found")))?;
 
     let catalog = repository::list_stage_catalog(state).await?;
-    if !catalog.iter().any(|stage| stage.id == stage_id) {
-        return Err(AppError::NotFound(format!(
-            "order stage {stage_id} not found"
-        )));
-    }
+    let stage = catalog
+        .iter()
+        .find(|stage| stage.id == stage_id)
+        .ok_or_else(|| AppError::NotFound(format!("order stage {stage_id} not found")))?;
 
     let assignee = match input.assignee_id {
-        Some(assignee_id) => Some(
+        Some(assignee_id) => Some({
+            // Only the stage's own staff list may be assigned; a stage with
+            // nobody on it can't be assigned at all. Checked before the
+            // directory lookup so a refusal costs no Zitadel call.
+            if !repository::is_stage_worker(state, stage_id, &assignee_id).await? {
+                return Err(AppError::BadRequest(format!(
+                    "user {assignee_id} is not on the staff list for {}",
+                    stage.name
+                )));
+            }
             users::service::list_users(state)
                 .await?
                 .into_iter()
                 .find(|user| user.id == assignee_id)
-                .ok_or_else(|| AppError::BadRequest(format!("unknown user {assignee_id}")))?,
-        ),
+                .ok_or_else(|| AppError::BadRequest(format!("unknown user {assignee_id}")))?
+        }),
         None => None,
     };
     let mut tx = active_order_transaction(state, order_id).await?;
@@ -2148,6 +2156,18 @@ mod repair_collection_tests {
         set_assignee(&state, order_id, stage_id, AssignStageInput::default())
             .await
             .unwrap();
+        // Nobody is on this stage's staff list, so naming anyone is refused.
+        let refused = set_assignee(
+            &state,
+            order_id,
+            stage_id,
+            AssignStageInput {
+                assignee_id: Some("not-staff".into()),
+            },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(refused, AppError::BadRequest(_)), "{refused:?}");
 
         invoices::service::record_payment(
             &state,

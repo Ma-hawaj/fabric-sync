@@ -11,10 +11,11 @@ export async function printRepairDocument(
   orderId: string,
   repairId: string,
 ): Promise<void> {
-  const { data: html } = await apiClient.get<string>(
-    `/orders/${orderId}/repairs/${repairId}/document`,
-    { responseType: 'text' },
-  )
-
-  await printHtmlDocument(html, 'repair')
+  await printHtmlDocument(async () => {
+    const { data: html } = await apiClient.get<string>(
+      `/orders/${orderId}/repairs/${repairId}/document`,
+      { responseType: 'text' },
+    )
+    return html
+  }, 'repair')
 }

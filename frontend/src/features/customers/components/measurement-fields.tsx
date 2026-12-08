@@ -18,6 +18,7 @@ import {
   MEASUREMENT_FIELDS,
   MEASUREMENT_GROUPS,
   MEASUREMENT_UNIT,
+  PAIRED_FIELD_NAMES,
   fieldsInGroup,
 } from '../data/measurement-fields'
 import type { MeasurementField } from '../data/measurement-fields'
@@ -51,7 +52,10 @@ export function measurementFromSnapshot(
   draft.date = new Date().toISOString().slice(0, 10)
 
   if (snapshot) {
-    for (const { name } of MEASUREMENT_FIELDS) {
+    for (const name of [
+      ...MEASUREMENT_FIELDS.map((field) => field.name),
+      ...PAIRED_FIELD_NAMES,
+    ]) {
       const value = snapshot[name]
       // Widened to a string key so the write goes through the index
       // signature: each field's own type is narrower than the union.
@@ -94,8 +98,37 @@ function FieldInput({
         label={field.label}
         unit={MEASUREMENT_UNIT}
         min={0}
+        // With a `min`, the default step of 1 makes the browser reject 41.5
+        // and silently block the whole form from submitting.
+        step="any"
         inputMode="decimal"
       />
+    )
+  }
+  if (field.input.kind === 'pair') {
+    // Two numbers recorded as one measurement ("22-33"); the second is
+    // optional, so a single number is entered exactly as before.
+    return (
+      <div className="grid grid-cols-2 gap-3">
+        <NumberField
+          form={form}
+          name={name}
+          label={field.label}
+          unit={MEASUREMENT_UNIT}
+          min={0}
+          step="any"
+          inputMode="decimal"
+        />
+        <NumberField
+          form={form}
+          name={`${base}.${field.input.second}`}
+          label={`${field.label} (2nd)`}
+          unit={MEASUREMENT_UNIT}
+          min={0}
+          step="any"
+          inputMode="decimal"
+        />
+      </div>
     )
   }
   if (field.input.kind === 'select') {
@@ -258,6 +291,9 @@ export function MeasurementFields({
                   {fieldsInGroup(group.id).map((field) => (
                     <div
                       key={field.name}
+                      className={
+                        field.input.kind === 'pair' ? 'col-span-2' : undefined
+                      }
                       onMouseEnter={() => setHovered(field.name)}
                       onMouseLeave={() =>
                         setHovered((current) =>

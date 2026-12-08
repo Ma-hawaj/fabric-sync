@@ -166,6 +166,9 @@ CREATE TABLE measurements (
     cuff_size NUMERIC(7, 3),
     neck_width NUMERIC(7, 3),
     armhole NUMERIC(7, 3),
+    -- Armhole is sometimes written as two numbers ("22-33"); this is the
+    -- optional second one.
+    armhole_second NUMERIC(7, 3),
     fo_width NUMERIC(7, 3),
     fo NUMERIC(7, 3),
     bottom NUMERIC(7, 3),
@@ -389,6 +392,16 @@ CREATE TABLE order_stage_assignments (
     assignee_name TEXT NOT NULL,
     assigned_at TIMESTAMPTZ NOT NULL DEFAULT now(),
     UNIQUE (order_id, stage_id)
+);
+
+-- Who may be assigned to each production stage. One row per stage and
+-- person; a stage with no rows can't be assigned to anyone. `user_id` is a
+-- Zitadel subject as TEXT, like order_stage_assignments.assignee_id — names,
+-- emails and avatars stay in Zitadel and are never copied here.
+CREATE TABLE order_stage_workers (
+    stage_id UUID NOT NULL REFERENCES order_stages(id) ON DELETE CASCADE,
+    user_id TEXT NOT NULL,
+    PRIMARY KEY (stage_id, user_id)
 );
 
 -- Per-account user settings. One row per user; one nullable column per

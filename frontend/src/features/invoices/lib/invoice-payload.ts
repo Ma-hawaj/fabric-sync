@@ -36,6 +36,11 @@ function orderPayload(order: InvoiceOrderDraft) {
       order.materialSource === 'customer'
         ? order.customerMaterialDescription.trim()
         : null,
+    customerMaterialBasePrice:
+      order.materialSource === 'customer' &&
+      order.customerMaterialBasePrice !== ''
+        ? order.customerMaterialBasePrice
+        : null,
     materialAmount: numberOrZero(order.materialAmount),
     materialLocationId:
       order.materialSource === 'shop' ? order.materialLocationId : null,

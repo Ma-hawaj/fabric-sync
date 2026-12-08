@@ -21,6 +21,7 @@ export interface InvoiceEditMeasurement {
   cuffSize: number | null
   neckWidth: number | null
   armhole: number | null
+  armholeSecond?: number | null
   foWidth: number | null
   fo: number | null
   sleeveHalf: number | null

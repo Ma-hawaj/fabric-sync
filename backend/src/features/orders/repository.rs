@@ -363,6 +363,25 @@ pub async fn list_assignments(
     .await
 }
 
+/// Whether `user_id` is on the stage's staff list (`order_stage_workers`).
+pub async fn is_stage_worker(
+    state: &AppState,
+    stage_id: Uuid,
+    user_id: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT EXISTS (
+            SELECT 1 FROM order_stage_workers WHERE stage_id = $1 AND user_id = $2
+        ) AS "exists!"
+        "#,
+        stage_id,
+        user_id,
+    )
+    .fetch_one(state.db())
+    .await
+}
+
 /// Assigns a stage, overwriting any previous assignee. `assignee_name` is
 /// resolved by the caller against the user directory rather than trusted from
 /// the client — see `orders/service.rs::set_assignee`.

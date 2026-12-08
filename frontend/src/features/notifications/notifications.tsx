@@ -1,7 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
+import { ApiError } from '@/lib/api'
 import { parseAsInteger, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { RefreshCwIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { PermissionGuard } from '@/components/permission-guard'
+import { AutoReplySettingsButton } from './auto-reply-settings'
 import { DataTable } from '@/components/data-table/data-table'
 import { DataTableToolbar } from '@/components/data-table/data-table-toolbar'
 import { useDataTable } from '@/hooks/use-data-table'
@@ -10,6 +14,7 @@ import { getAttentionColumns } from './attention-columns'
 import { AttentionDetails } from './attention-details'
 import { NotificationDialog } from './notification-dialog'
 import { SendGiftCardDialog } from '@/features/gift-cards/components/send-gift-card-dialog'
+import { useNotificationDismissal } from './hooks/use-notification-dismissal'
 import {
   useNotificationAttention,
   useNotificationAttentionSummary,
@@ -32,9 +37,45 @@ export function NotificationsPage() {
   })
   const [review, setReview] = useState<NotificationAttentionRow | null>(null)
   const [preview, setPreview] = useState<NotificationAttentionRow | null>(null)
+  const dismissal = useNotificationDismissal()
+  const { mutateAsync: setDismissed } = dismissal
+  const onDismiss = useCallback(
+    (row: NotificationAttentionRow, dismissed: boolean) => {
+      const change = (value: boolean) => {
+        const pending = setDismissed({
+          requestId: row.requestId,
+          dismissed: value,
+        })
+        toast.promise(pending, {
+          loading: value ? 'Dismissing…' : 'Restoring…',
+          success: value
+            ? {
+                message: `${row.reference} dismissed. It won't be sent.`,
+                action: { label: 'Undo', onClick: () => change(false) },
+              }
+            : `${row.reference} needs attention again.`,
+          error: (error) =>
+            error instanceof ApiError && error.status === 409
+              ? `${row.reference} still has messages queued for delivery, so it can't be dismissed.`
+              : value
+                ? 'The notification could not be dismissed. Try again.'
+                : 'The notification could not be restored. Try again.',
+        })
+        // toast.promise reports the failure; nothing else awaits it.
+        pending.catch(() => undefined)
+      }
+      change(dismissed)
+    },
+    [setDismissed],
+  )
   const columns = useMemo(
-    () => getAttentionColumns({ onReview: setReview, onPreview: setPreview }),
-    [],
+    () =>
+      getAttentionColumns({
+        onReview: setReview,
+        onPreview: setPreview,
+        onDismiss,
+      }),
+    [onDismiss],
   )
   const { searchParams } = useListParams({ columns })
   const request = useMemo(() => {
@@ -117,17 +158,24 @@ export function NotificationsPage() {
               notification type.
             </p>
           </div>
-          <Button
-            variant="outline"
-            disabled={query.isFetching || summary.isFetching}
-            onClick={() => {
-              void query.refetch()
-              void summary.refetch()
-            }}
-          >
-            <RefreshCwIcon className={query.isFetching ? 'animate-spin' : ''} />
-            Refresh
-          </Button>
+          <div className="flex flex-wrap justify-end gap-2">
+            <PermissionGuard method="PUT" path="/notifications/auto-reply">
+              <AutoReplySettingsButton />
+            </PermissionGuard>
+            <Button
+              variant="outline"
+              disabled={query.isFetching || summary.isFetching}
+              onClick={() => {
+                void query.refetch()
+                void summary.refetch()
+              }}
+            >
+              <RefreshCwIcon
+                className={query.isFetching ? 'animate-spin' : ''}
+              />
+              Refresh
+            </Button>
+          </div>
         </div>
         <div
           className="flex flex-wrap gap-2"
@@ -160,7 +208,9 @@ export function NotificationsPage() {
           <p className="text-xs text-muted-foreground">
             Oldest outstanding items appear first. Reminders follow new invoice
             and pickup actions; historical imports do not create a backlog.
-            Queued or accepted messages appear in History.
+            Queued or accepted messages appear in History. Choose ⋯ › Don’t send
+            for a message you won’t send; it moves to History, where you can
+            restore it.
           </p>
         )}
         {view === 'history' && (
@@ -216,6 +266,10 @@ export function NotificationsPage() {
           key={`${reviewRow.entityId}:${reviewRow.kind}`}
           row={reviewRow}
           onClose={() => setReview(null)}
+          onDismiss={(row, dismissed) => {
+            setReview(null)
+            onDismiss(row, dismissed)
+          }}
           onPreview={(row) => {
             setReview(null)
             setPreview(row)

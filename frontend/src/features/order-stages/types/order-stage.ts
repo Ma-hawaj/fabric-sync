@@ -13,4 +13,9 @@ export interface OrderStage {
    */
   requiresDelivery: boolean
   isActive: boolean
+  /**
+   * Zitadel user ids of the people who can be assigned to this stage. Empty
+   * means nobody can be assigned yet. Edited per person on the Users page.
+   */
+  workerIds: string[]
 }

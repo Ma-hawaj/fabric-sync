@@ -112,6 +112,8 @@ Mapping decisions worth knowing:
    quarters, and eighths (symbols or slash fractions) are parsed to NUMERIC
    with three decimal places; unparseable values
    (ranges, 'CANCEL', 'SHIRT', ...) become NULL and are counted in the report.
+   The exception is Aram Hole, which may be written as two numbers ('22-33'):
+   the first goes to armhole and the second to armhole_second.
     Every measurement column has a schema home; a column that ever loses
     its mapping lands in DROPPED_MEASUREMENT and is counted instead. Two
     headers are misspelled in the sheet — Button / Button Fold hold Bottom /
@@ -303,6 +305,27 @@ def parse_measurement(value: object) -> tuple[Decimal | None, bool]:
     if m:
         return parse_measurement(m.group(1))[0], True
     return None, False
+
+
+def parse_measurement_pair(value: object) -> tuple[Decimal | None, Decimal | None, bool]:
+    """Parse a measurement that may be written as two numbers: '22-33'.
+
+    Returns (first, second, ok). A single measurement parses exactly as
+    parse_measurement does, with second=None. Two parseable numbers joined by
+    a dash ('22-33', '22 ½ - 33', '22–33') give both. Anything else is
+    (None, None, False), reported like any unparseable cell.
+    """
+    parsed, ok = parse_measurement(value)
+    if ok:
+        return parsed, None, True
+    if isinstance(value, str):
+        m = re.fullmatch(r"\s*(.+?)\s*[-–—]\s*(.+?)\s*", value)
+        if m:
+            first, first_ok = parse_measurement(m.group(1))
+            second, second_ok = parse_measurement(m.group(2))
+            if first_ok and second_ok and first is not None and second is not None:
+                return first, second, True
+    return None, None, False
 
 
 def customer_key(workbook, name, phone):
@@ -713,19 +736,30 @@ def read_workbook(path: Path, report: Report) -> dict:
         name = norm_name(get(r, idx, "Customer Name"))
         phone = norm_phone(get(r, idx, "Customer Telephone"))
         values = {}
+        values["armhole_second"] = None
         for src, dst in MEASUREMENT_NUMERIC.items():
-            parsed, ok = parse_measurement(get(r, idx, src))
+            if dst in PAIRED_MEASUREMENTS:
+                # Armhole is sometimes written as two numbers ('22-33'); the
+                # second lands in its own column.
+                parsed, second, ok = parse_measurement_pair(get(r, idx, src))
+            else:
+                parsed, ok = parse_measurement(get(r, idx, src))
+                second = None
             if not ok:
                 report.anomaly(f"Measurments: unparseable {src}", get(r, idx, src))
                 issue("Measurments", row_number, r, idx, src, "Unparseable measurement", "Value imported as NULL")
             # NUMERIC(7, 3) tops out below 10 000; a larger figure is a
             # data-entry slip (e.g. hips 45436), not a real measurement.
-            if parsed is not None and abs(parsed) >= 10000:
+            if any(v is not None and abs(v) >= 10000 for v in (parsed, second)):
                 report.anomaly(f"Measurments: out of NUMERIC(7,3) range {src}",
                                get(r, idx, src))
                 issue("Measurments", row_number, r, idx, src, "Outside NUMERIC(7,3) range", "Value imported as NULL")
-                parsed = None
+                parsed = second = None
             values[dst] = parsed
+            if dst in PAIRED_MEASUREMENTS:
+                if second is not None:
+                    report.count(f"Measurments: two-number {src} imported")
+                values[PAIRED_MEASUREMENTS[dst]] = second
         for src, dst in MEASUREMENT_TEXT.items():
             raw = get(r, idx, src)
             values[dst] = norm_name(raw) if raw is not None else None
@@ -848,6 +882,11 @@ def read_workbook(path: Path, report: Report) -> dict:
     }
 
 
+# Measurements that may be written as two numbers ('22-33'): the first stays
+# in its own column, the second goes to the column named here.
+PAIRED_MEASUREMENTS = {"armhole": "armhole_second"}
+
+
 MEASUREMENT_VALUE_COLS = (
     "front_height", "back_height", "chest", "waist", "hip", "shoulder",
     "sleeve_length", "neck_size", "open_hand", "chest_up", "cuff_width",
@@ -857,6 +896,7 @@ MEASUREMENT_VALUE_COLS = (
     "front_pocket_length_by_width",
     "mobile_pocket_length_by_width",
     "side_pocket_length_by_width",
+    "armhole_second",
 )
 
 
@@ -937,6 +977,7 @@ def load_db_state(conn) -> dict:
                 front_pocket_length_by_width,
                 mobile_pocket_length_by_width,
                 side_pocket_length_by_width,
+                armhole_second,
                 shoulder_down, side_pocket, type, fit
             FROM measurements
             ORDER BY customer_id, measurement_number, id
@@ -1081,11 +1122,12 @@ MEASUREMENT_COLUMNS = """(
                 front_pocket_length,
                 front_pocket_length_by_width,
                 mobile_pocket_length_by_width,
-                side_pocket_length_by_width
+                side_pocket_length_by_width,
+                armhole_second
             )"""
 MEASUREMENT_PLACEHOLDERS = """(
                 %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
             )"""
 
 
@@ -1120,6 +1162,7 @@ def measurement_params(customer_id: str, m: dict) -> tuple:
         v["front_pocket_length_by_width"],
         v["mobile_pocket_length_by_width"],
         v["side_pocket_length_by_width"],
+        v.get("armhole_second"),
     )
 
 

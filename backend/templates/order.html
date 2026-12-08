@@ -3,7 +3,8 @@
    `sheets`: order (OrderDetail), invoiceDateTime, thobValues, rows.
    Each row contains order, thobeType, designs and designNote.
    Each row also carries materialMeters, the pre-formatted fabric length.
-   `target_date` is the invoice's formatted promised date, or absent (the box is then omitted). #}
+   `target_date` is the invoice's formatted promised date, or absent (the box is then omitted).
+   Each sheet carries balanceDue, the invoice's pre-formatted outstanding balance; `currency` is its code. #}
 {%- macro thobe_ellipse(e) -%}
   <ellipse class="thob-garment" cx="{{ e.cx }}" cy="{{ e.cy }}" rx="{{ e.rx }}" ry="{{ e.ry }}"{% if e.transform %} transform="{{ e.transform }}"{% endif %}{% if e.stroke_width %} stroke-width="{{ e.stroke_width }}"{% endif %} />
 {%- endmacro -%}
@@ -80,6 +81,9 @@
       .target-date { display: inline-flex; align-items: baseline; gap: 8px; max-width: 100%; margin-top: 5px; padding: 4px 6px; border: 1px solid var(--accent); color: var(--accent); background: #faf3f4; }
       .target-date span { font-size: 10px; font-weight: 600; }
       .target-date strong { font-size: 16px; font-weight: 700; }
+      .balance-due { display: flex; justify-content: flex-end; align-items: baseline; gap: 8px; margin-top: 4px; }
+      .balance-due span { font-size: 10px; font-weight: 600; }
+      .balance-due strong { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
       .sheet-summary { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 14px; padding: 3px 0 5px; margin-bottom: 6px; border-bottom: 1px dotted var(--rule); break-after: avoid; }
       .order-count { font-size: 13px; }
       .measurement-summary { display: flex; flex-wrap: wrap; gap: 14px; margin: 0; }
@@ -156,6 +160,7 @@
           <div class="doc-number">INV-{{ order.invoiceNumber }}</div>
           <div class="doc-date">{{ sheet.invoiceDateTime }}</div>
           {% if target_date %}<div class="target-date"><span>Target date</span><strong dir="ltr">{{ target_date }}</strong></div>{% endif %}
+          <div class="balance-due"><span>Balance</span><strong dir="ltr">{{ currency }} {{ sheet.balanceDue }}</strong></div>
         </div>
       </header>
       <section class="sheet-summary">

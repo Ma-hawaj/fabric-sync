@@ -1,8 +1,16 @@
-use axum::{extract::State, Extension, Json};
+use axum::{
+    extract::{Path, State},
+    Extension, Json,
+};
 
 use crate::{auth::AuthenticatedUser, error::AppError, state::AppState};
 
-use super::{service, types::User};
+use crate::features::order_stages;
+
+use super::{
+    service,
+    types::{SetUserStagesInput, User, UserStages},
+};
 
 pub async fn list_users(
     State(state): State<AppState>,
@@ -17,4 +25,15 @@ pub async fn list_users(
         }
     }
     Ok(Json(users))
+}
+
+pub async fn set_stages(
+    State(state): State<AppState>,
+    Extension(_user): Extension<AuthenticatedUser>,
+    Path(user_id): Path<String>,
+    Json(input): Json<SetUserStagesInput>,
+) -> Result<Json<UserStages>, AppError> {
+    let stage_ids =
+        order_stages::service::set_user_stages(&state, &user_id, &input.stage_ids).await?;
+    Ok(Json(UserStages { user_id, stage_ids }))
 }

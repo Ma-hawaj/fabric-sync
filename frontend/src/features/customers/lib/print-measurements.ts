@@ -1,4 +1,10 @@
-import { MEASUREMENT_GROUPS, fieldsInGroup } from '../data/measurement-fields'
+import { printHtmlDocument } from '@/lib/print-document'
+import {
+  MEASUREMENT_GROUPS,
+  fieldsInGroup,
+  measurementValue,
+  withPairedValues,
+} from '../data/measurement-fields'
 import type { MeasurementField } from '../data/measurement-fields'
 import {
   THOBE_ARROW_FILL,
@@ -15,8 +21,6 @@ import {
 } from '../components/thob-diagram'
 import type { Customer, Measurement } from '../types/customers'
 import { formatMeasurement } from './format-measurement'
-
-const TEARDOWN_FALLBACK_MS = 60_000
 
 const ACCENT = '#1d4ed8'
 const INK = '#10151c'
@@ -85,7 +89,10 @@ function ellipseSvg(e: {
  * matching the on-screen `ThobDiagram`, which renders nothing for them.
  */
 function thobeSheetSvg(measurement: Measurement): string {
-  const values = measurement as unknown as Record<string, unknown>
+  // A pair (armhole "22-33") prints both numbers in its one slot.
+  const values = withPairedValues(
+    measurement as unknown as Parameters<typeof withPairedValues>[0],
+  ) as Record<string, unknown>
 
   let svg =
     `<svg class="thob-svg" viewBox="${THOBE_VIEWBOX}" role="img" ` +
@@ -143,6 +150,9 @@ function gridValue(field: MeasurementField, value: unknown): string {
   if (field.input.kind === 'number') {
     return formatMeasurement(Number(value))
   }
+  if (field.input.kind === 'pair') {
+    return formatMeasurement(value as string | number)
+  }
   return String(value).trim()
 }
 
@@ -160,9 +170,7 @@ function groupCard(
 ): string {
   const rows = fields
     .map((field) => {
-      const value = (measurement as unknown as Record<string, unknown>)[
-        field.name
-      ]
+      const value = measurementValue(measurement, field)
       if (value === undefined || value === null || value === '') return null
       const label = MEASUREMENT_LABELS_AR[field.name] ?? field.label
       return (
@@ -425,41 +433,5 @@ export async function printMeasurements(
   if (!measurement) return
   const html = generateMeasurementsHtml(customer, measurement)
 
-  const frame = document.createElement('iframe')
-  frame.setAttribute('aria-hidden', 'true')
-  frame.style.position = 'fixed'
-  frame.style.right = '0'
-  frame.style.bottom = '0'
-  frame.style.width = '0'
-  frame.style.height = '0'
-  frame.style.border = '0'
-  frame.style.visibility = 'hidden'
-
-  const loaded = new Promise<void>((resolve) => {
-    frame.addEventListener('load', () => resolve(), { once: true })
-  })
-
-  frame.srcdoc = html
-  document.body.appendChild(frame)
-
-  await loaded
-
-  const view = frame.contentWindow
-  if (!view) {
-    frame.remove()
-    throw new Error('Could not open the measurements document for printing.')
-  }
-
-  let removed = false
-  const remove = () => {
-    if (removed) return
-    removed = true
-    frame.remove()
-  }
-
-  view.addEventListener('afterprint', remove, { once: true })
-  window.setTimeout(remove, TEARDOWN_FALLBACK_MS)
-
-  view.focus()
-  view.print()
+  await printHtmlDocument(html, 'measurements')
 }

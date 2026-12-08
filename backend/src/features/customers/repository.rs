@@ -155,7 +155,7 @@ pub async fn insert_measurement(
             full_body, sleeve_half, open_fold, front_pocket_length,
             front_pocket_length_by_width,
             side_pocket, side_pocket_length_by_width,
-            mobile_pocket_length_by_width
+            mobile_pocket_length_by_width, armhole_second
         )
         VALUES (
             $1, $2, $3, $4,
@@ -164,7 +164,7 @@ pub async fn insert_measurement(
             $16::float8, $17::float8, $18::float8, $19::float8, $20::float8, $21::float8,
             $22::float8, $23::float8, $24::float8, $25::float8, $26::float8, $27::float8,
             $28, $29::float8, $30,
-            $31
+            $31, $32::float8
         )
         RETURNING id
         "#,
@@ -199,6 +199,7 @@ pub async fn insert_measurement(
         measurement.side_pocket,
         measurement.side_pocket_length_by_width,
         measurement.mobile_pocket_length_by_width,
+        measurement.armhole_second,
     )
     .fetch_one(&mut **tx)
     .await
@@ -236,7 +237,7 @@ pub async fn measurement_candidates(
             open_fold::float8, front_pocket_length::float8,
             front_pocket_length_by_width,
             side_pocket::float8, side_pocket_length_by_width,
-            mobile_pocket_length_by_width
+            mobile_pocket_length_by_width, armhole_second::float8
         FROM measurements
         WHERE customer_id = $1 AND (
             id = ANY($2) OR id = (
@@ -276,6 +277,7 @@ pub async fn measurement_candidates(
                     cuff_size: row.cuff_size,
                     neck_width: row.neck_width,
                     armhole: row.armhole,
+                    armhole_second: row.armhole_second,
                     fo_width: row.fo_width,
                     fo: row.fo,
                     bottom: row.bottom,

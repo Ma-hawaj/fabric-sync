@@ -8,7 +8,12 @@ export interface OrderStageFormValues {
 }
 
 export function createEmptyOrderStageForm(): OrderStageFormValues {
-  return { name: '', sortOrder: '', requiresDelivery: false, isActive: true }
+  return {
+    name: '',
+    sortOrder: '',
+    requiresDelivery: false,
+    isActive: true,
+  }
 }
 
 export function orderStageToFormValues(
