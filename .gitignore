@@ -6,3 +6,7 @@
 
 # Local ingestion diagnostics contain customer details and source cell values.
 /scripts/parsing-issues.csv
+
+# Python bytecode caches.
+__pycache__/
+*.pyc
