@@ -6,7 +6,10 @@ import {
   THOBE_VIEWBOX,
   ThobDiagram,
 } from './thob-diagram'
-import { MEASUREMENT_FIELDS } from '../data/measurement-fields'
+import {
+  MEASUREMENT_FIELDS,
+  PAIRED_FIELD_NAMES,
+} from '../data/measurement-fields'
 import { createEmptyMeasurement } from '../types/measurement-form'
 
 describe('ThobDiagram', () => {
@@ -134,7 +137,9 @@ describe('measurement field data', () => {
         key !== 'loadedFromId' &&
         key !== 'date' &&
         key !== 'type' &&
-        key !== 'fit',
+        key !== 'fit' &&
+        // The second half of a pair is entered beside its first field.
+        !(PAIRED_FIELD_NAMES as string[]).includes(key),
     )
 
     expect(MEASUREMENT_FIELDS.map((field) => field.name).sort()).toEqual(
@@ -154,5 +159,19 @@ describe('measurement field data', () => {
     expect(THOBE_FIELDS.map((f) => f.key).sort()).toEqual(
       [...new Set(keys)].sort(),
     )
+  })
+})
+
+describe('paired measurements', () => {
+  it('prints both armhole numbers in the armhole slot', () => {
+    render(<ThobDiagram values={{ armhole: 22, armholeSecond: 33.5 }} />)
+
+    expect(screen.queryAllByText('22-33 ½').length).toBeGreaterThan(0)
+  })
+
+  it('prints a single armhole number unchanged', () => {
+    render(<ThobDiagram values={{ armhole: 22 }} />)
+
+    expect(screen.queryAllByText('22').length).toBeGreaterThan(0)
   })
 })

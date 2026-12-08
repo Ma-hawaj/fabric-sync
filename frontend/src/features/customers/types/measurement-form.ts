@@ -40,6 +40,9 @@ export interface MeasurementDraft {
   cuffSize: NumberInput
   neckWidth: NumberInput
   armhole: NumberInput
+  // Armhole is sometimes written as two numbers ("22-33"); this is the
+  // optional second one, entered beside `armhole` as a pair.
+  armholeSecond: NumberInput
   foWidth: NumberInput
   fo: NumberInput
   sleeveHalf: NumberInput
@@ -75,6 +78,7 @@ export function createEmptyMeasurement(): MeasurementDraft {
     cuffSize: '',
     neckWidth: '',
     armhole: '',
+    armholeSecond: '',
     foWidth: '',
     fo: '',
     sleeveHalf: '',

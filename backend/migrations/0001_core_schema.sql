@@ -166,6 +166,9 @@ CREATE TABLE measurements (
     cuff_size NUMERIC(7, 3),
     neck_width NUMERIC(7, 3),
     armhole NUMERIC(7, 3),
+    -- Armhole is sometimes written as two numbers ("22-33"); this is the
+    -- optional second one.
+    armhole_second NUMERIC(7, 3),
     fo_width NUMERIC(7, 3),
     fo NUMERIC(7, 3),
     bottom NUMERIC(7, 3),

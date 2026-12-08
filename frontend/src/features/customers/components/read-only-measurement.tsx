@@ -1,5 +1,9 @@
 import { ShieldAlert } from 'lucide-react'
-import { MEASUREMENT_GROUPS, fieldsInGroup } from '../data/measurement-fields'
+import {
+  MEASUREMENT_GROUPS,
+  fieldsInGroup,
+  measurementValue,
+} from '../data/measurement-fields'
 import type { Measurement } from '../types/customers'
 import { formatMeasurement } from '../lib/format-measurement'
 import { ThobDiagram } from './thob-diagram'
@@ -19,7 +23,7 @@ export function ReadOnlyMeasurement({
 }) {
   const groups = MEASUREMENT_GROUPS.map((group) => {
     const recorded = fieldsInGroup(group.id)
-      .map((field) => ({ field, value: measurement[field.name] }))
+      .map((field) => ({ field, value: measurementValue(measurement, field) }))
       .filter(
         ({ value }) => value !== undefined && value !== null && value !== '',
       )
@@ -48,10 +52,14 @@ export function ReadOnlyMeasurement({
   }
 
   const values = Object.fromEntries(
-    MEASUREMENT_GROUPS.flatMap(({ id }) => fieldsInGroup(id)).map((field) => [
-      field.name,
-      measurement[field.name],
-    ]),
+    MEASUREMENT_GROUPS.flatMap(({ id }) => fieldsInGroup(id)).flatMap(
+      (field) => [
+        [field.name, measurement[field.name]],
+        ...(field.input.kind === 'pair'
+          ? [[field.input.second, measurement[field.input.second]]]
+          : []),
+      ],
+    ),
   ) as MeasurementValues
 
   return (

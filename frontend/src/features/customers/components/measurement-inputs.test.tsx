@@ -11,6 +11,8 @@ function Harness() {
         ...createEmptyMeasurement(),
         frontHeight: 41.5,
         neckSize: 15.125,
+        armhole: 22.5,
+        armholeSecond: 33.25,
       },
     },
   })

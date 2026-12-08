@@ -63,6 +63,25 @@ class ParsingReportTests(unittest.TestCase):
         report.write_parsing_report(output)
         self.assertEqual(len(self.csv_rows(output)), 15)
 
+    def test_two_number_armhole_imports_both_numbers(self):
+        """A '22-33' armhole fills both armhole columns and is not an issue."""
+        del self.book["Measurments"]
+        sheet = self.book.create_sheet("Measurments")
+        sheet.append(["Measurement No", "Date", "Customer Name", "Customer Telephone",
+                      "Aram Hole"])
+        sheet.append([1, self.date, "Pair", "33333333", "22 ½-33"])
+        sheet.append([2, self.date, "Single", "33333334", 21])
+        sheet.append([3, self.date, "Bad", "33333335", "22-CANCEL"])
+        workbook, report = self.read()
+        values = {m["measurement_no"]: m["values"] for m in workbook["measurements"]}
+        self.assertEqual((values[1]["armhole"], values[1]["armhole_second"]),
+                         (Decimal("22.5"), Decimal("33")))
+        self.assertEqual((values[2]["armhole"], values[2]["armhole_second"]),
+                         (Decimal("21"), None))
+        self.assertEqual((values[3]["armhole"], values[3]["armhole_second"]), (None, None))
+        self.assertEqual([r["cell"] for r in report.parsing_issues], ["E4"])
+        self.assertEqual(report.numeric["Measurments: two-number Aram Hole imported"], 1)
+
     def test_multiple_bad_cells_include_owner_identifiers_and_original_values(self):
         """Multiple bad cells include owner identifiers and original values."""
         name = 'علي, "Ahmed"\nFamily'

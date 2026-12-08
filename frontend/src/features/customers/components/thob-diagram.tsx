@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils'
+import { withPairedValues } from '../data/measurement-fields'
 import type { MeasurementFieldName } from '../data/measurement-fields'
 import { formatMeasurement } from '../lib/format-measurement'
 
@@ -386,7 +387,11 @@ export function ThobDiagram({
   stroke = 'currentColor',
   className,
 }: ThobDiagramProps) {
-  const m = values as Record<string, string | number | null | undefined>
+  // A pair (armhole "22-33") prints both numbers in its one slot.
+  const m = withPairedValues(values) as Record<
+    string,
+    string | number | null | undefined
+  >
   const isRecorded = (key: string) => {
     const v = m[key]
     return v !== undefined && v !== null && v !== ''
