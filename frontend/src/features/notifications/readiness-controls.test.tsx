@@ -2,7 +2,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
-import { ReadinessControls } from './readiness-controls'
+import {
+  MarkReadyDialog,
+  ReadinessControls,
+  canMarkInvoiceReady,
+} from './readiness-controls'
 import type { NotificationDraft } from './types'
 import { STAFF_USER } from '@/features/users/test-fixtures'
 
@@ -273,4 +277,45 @@ describe('readiness notification lifecycle', () => {
       ).toBe(false)
     },
   )
+
+  it('marks an invoice ready from a table row action', async () => {
+    vi.mocked(apiClient.post).mockResolvedValueOnce({
+      data: { becameReady: false },
+    })
+    const onClose = vi.fn()
+    const client = new QueryClient({
+      defaultOptions: { mutations: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <MarkReadyDialog
+          target={{
+            id: 'invoice-1',
+            invoiceId: 'invoice-1',
+            scope: 'invoices',
+            collectionMethod: 'pickup',
+          }}
+          onClose={onClose}
+        />
+      </QueryClientProvider>,
+    )
+    fireEvent.click(
+      screen.getByRole('checkbox', {
+        name: 'I confirm the garments are available at the pickup branch.',
+      }),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm ready' }))
+    await waitFor(() => expect(onClose).toHaveBeenCalled())
+    expect(apiClient.post).toHaveBeenCalledWith('/invoices/invoice-1/ready', {
+      confirmedAtPickupBranch: true,
+    })
+  })
+
+  it('offers the row action only while orders are still in production', () => {
+    expect(canMarkInvoiceReady('in_progress')).toBe(true)
+    expect(canMarkInvoiceReady('partially_ready')).toBe(true)
+    expect(canMarkInvoiceReady('ready')).toBe(false)
+    expect(canMarkInvoiceReady('collected')).toBe(false)
+    expect(canMarkInvoiceReady('not_applicable')).toBe(false)
+  })
 })
