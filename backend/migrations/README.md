@@ -42,9 +42,13 @@ SQLx applies the files in version order:
 3. `0003_readiness_and_revisions.sql` creates the invoice-readiness view and the
    triggers that serialize related writes and invalidate outdated previews.
    Readiness excludes closed orders, and credits/refunds invalidate previews.
- 4. `0004_list_indexes.sql` adds indexes used by list queries and joins, including
-    gift-card sale and return-line lookups, and the unique index allowing one
-    closure per garment.
+4. `0004_list_indexes.sql` adds indexes used by list queries and joins, including
+   gift-card sale and return-line lookups, and the unique index allowing one
+   closure per garment.
+5. `0005_whatsapp_auto_reply.sql` adds disabled-by-default automatic reply
+   settings (including an optional link button), durable per-customer cooldowns,
+   and a message-ID-deduplicated reply queue independent of approved business
+   notifications.
 
 The core schema defines readable customer IDs (`C-6216`) and permanent
 per-customer measurement IDs (`C-6216-001`) alongside their UUID keys.

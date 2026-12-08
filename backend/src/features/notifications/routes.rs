@@ -11,6 +11,14 @@ pub fn router() -> Router<AppState> {
         .route("/notifications/summary", get(handlers::attention_summary))
         .route("/notifications/capabilities", get(handlers::capabilities))
         .route(
+            "/notifications/auto-reply",
+            get(handlers::auto_reply_settings).put(handlers::update_auto_reply),
+        )
+        .route(
+            "/notifications/auto-reply/disable",
+            post(handlers::disable_auto_reply),
+        )
+        .route(
             "/notifications/requests/:id/dismissal",
             post(handlers::dismiss).delete(handlers::restore),
         )
