@@ -264,12 +264,13 @@ together; a test checks that they agree. Defaults are junior below 3 m, normal
 3–4 m inclusive, and large above 4 m.
 
 The server calculates final prices from the catalog plus selected design costs.
-Customer-supplied fabric uses the fixed VAT-inclusive tailoring base configured
-by `CUSTOMER_MATERIAL_BASE_PRICE`, plus design costs. This is one price per order,
-independent of metres used. The form displays the price read-only; client-supplied
-price overrides are ignored. No amount is assumed, so customer-material orders
-cannot be saved until the fixed price is configured. Editing an invoice keeps the saved prices and urgency charge on unchanged
-orders. Changing fabric source, material, quantity, designs, or urgency reprices
+Customer-supplied fabric uses a VAT-inclusive tailoring base plus design costs.
+Sales staff can enter the agreed tailoring price per order (`customerMaterialBasePrice`);
+left blank, the standard `CUSTOMER_MATERIAL_BASE_PRICE` applies. This is one price
+per order, independent of metres used. Shop-fabric prices stay read-only, and other
+client-supplied price overrides are ignored. With no standard price configured,
+staff must enter a tailoring price before a customer-material order can be saved. Editing an invoice keeps the saved prices and urgency charge on unchanged
+orders. Changing fabric source, material, quantity, designs, urgency, or the tailoring price reprices
 that order using the current catalog and configuration; new orders also use
 current prices. Notes, measurements, locations, and delivery details do not
 trigger repricing. Retail and direct-material unit prices remain editable and

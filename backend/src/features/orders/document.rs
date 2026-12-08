@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use crate::{
     config::InvoiceBranding,
-    document::{format_date, format_datetime, format_measurement},
+    document::{format_amount, format_date, format_datetime, format_measurement, CURRENCY},
     error::AppError,
     features::design_options::{service as design_catalog, types::DesignAsset as CatalogAsset},
     state::AppState,
@@ -214,6 +214,9 @@ fn format_meters(value: f64) -> String {
 struct ProductionSheet<'a> {
     order: &'a OrderDetail,
     invoice_date_time: String,
+    /// The invoice's outstanding balance, pre-formatted (`180.000`) so the
+    /// template cannot change how money is written.
+    balance_due: String,
     thob_values: BTreeMap<String, String>,
     rows: Vec<ProductionRow<'a>>,
 }
@@ -244,6 +247,7 @@ fn production_sheets<'a>(
             sheets.push(ProductionSheet {
                 order: detail,
                 invoice_date_time: format_datetime(&detail.order.invoice_date, timezone),
+                balance_due: format_amount(detail.order.invoice_balance_due),
                 thob_values: formatted_measurement(detail),
                 rows: vec![row],
             });
@@ -284,6 +288,7 @@ fn render_document(
     Ok(template.render(context! {
         sheets => minijinja::Value::from_serialize(production_sheets(details, catalog, timezone)),
         company => minijinja::Value::from_serialize(branding),
+        currency => CURRENCY,
         target_date => target_date.as_ref().map(format_date),
         thob_viewbox => THOB_VIEWBOX,
         thob_slots => minijinja::Value::from_serialize(thobe_slots()),
@@ -1310,6 +1315,25 @@ mod tests {
         .unwrap();
         assert!(!html.contains("class=\"target-date\""));
         assert!(!html.contains("Not set"));
+    }
+
+    #[test]
+    fn the_sheet_prints_the_invoice_balance() {
+        let detail = OrderDetail {
+            order: services_order(),
+            invoice_number: 7,
+            measurement: tests_support::measurement(),
+        };
+        let html = render_document(
+            &[detail],
+            &branding(),
+            &empty_catalog(),
+            chrono_tz::Asia::Bahrain,
+            None,
+        )
+        .unwrap();
+        assert!(html.contains("class=\"balance-due\""));
+        assert!(html.contains("BHD 180.000"), "{html}");
     }
 
     #[test]
