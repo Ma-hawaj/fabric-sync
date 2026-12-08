@@ -43,4 +43,23 @@ describe('package thobes', () => {
     expect(customer.orders).toHaveLength(1)
     expect(customer.orders[0].packageKey).toBeUndefined()
   })
+
+  it('keeps an order whose urgency or design was already chosen', () => {
+    const urgent = createEmptyCustomer()
+    urgent.orders[0].isUrgent = true
+    expect(addPackageThobe([urgent], 'a').customers[0].orders).toHaveLength(2)
+
+    const designed = createEmptyCustomer({ collar: 'saudi' })
+    designed.orders[0].collar = 'qatari'
+    expect(
+      addPackageThobe([designed], 'a', { collar: 'saudi' }).customers[0].orders,
+    ).toHaveLength(2)
+  })
+
+  it('still replaces a blank order that carries the design defaults', () => {
+    const customer = createEmptyCustomer({ collar: 'saudi' })
+    customer.orders[0].productionLocationId = 'branch'
+    const { customers } = addPackageThobe([customer], 'a', { collar: 'saudi' })
+    expect(customers[0].orders.map((order) => order.packageKey)).toEqual(['a'])
+  })
 })

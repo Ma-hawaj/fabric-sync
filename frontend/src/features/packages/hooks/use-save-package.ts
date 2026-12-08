@@ -34,6 +34,8 @@ export function useCreatePackage() {
       (await apiClient.post<Package>('/packages', packagePayload(values))).data,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['packages'] })
+      // The invoice form's package picker caches under its own key.
+      void queryClient.invalidateQueries({ queryKey: ['invoice-package'] })
     },
   })
 }
@@ -49,6 +51,8 @@ export function useUpdatePackage() {
       (await apiClient.patch<Package>(`/packages/${id}`, changes)).data,
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['packages'] })
+      // The invoice form's package picker caches under its own key.
+      void queryClient.invalidateQueries({ queryKey: ['invoice-package'] })
     },
   })
 }

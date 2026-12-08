@@ -64,8 +64,17 @@ export const packageFormSchema = z
         ])
       }
       seen.add(line.productId)
-      if (line.quantity === '' || line.quantity <= 0) {
+      if (line.quantity === '' || line.quantity < 0.01) {
         issue('Enter a quantity greater than 0.', [
+          'products',
+          index,
+          'quantity',
+        ])
+      } else if (
+        line.quantity > 99_999_999.99 ||
+        Math.abs(line.quantity * 100 - Math.round(line.quantity * 100)) > 1e-6
+      ) {
+        issue('Enter a quantity with at most two decimal places.', [
           'products',
           index,
           'quantity',

@@ -2063,7 +2063,8 @@ pub async fn edit_packages<'e>(
                 SELECT json_agg(json_build_object(
                     'productId', ii.product_id,
                     'name', ii.description,
-                    'quantity', ii.quantity
+                    'quantity', ii.quantity,
+                    'shareTotal', ii.line_total
                 ) ORDER BY ii.id)
                 FROM invoice_items ii WHERE ii.invoice_package_id = k.id
             ), '[]') AS "products!: sqlx::types::Json<Vec<InvoiceEditPackageProduct>>",

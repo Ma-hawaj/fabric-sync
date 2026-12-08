@@ -195,6 +195,12 @@ async fn editing_keeps_the_package_as_it_was_sold(db: PgPool) {
 
     assert_eq!(updated.total_price, 35.0);
     assert_eq!(stock(&db, shop.shirt).await, 9.0);
+    // Each line keeps the share it was sold at, though its fabric now lists
+    // at 90: a later return must credit what the customer paid for it.
+    let detail = service::get_invoice(&state, created.id).await.unwrap();
+    let mut shares: Vec<f64> = detail.lines.iter().map(|line| line.line_total).collect();
+    shares.sort_by(f64::total_cmp);
+    assert_eq!(shares, vec![5.0, 10.0, 20.0]);
 }
 
 #[sqlx::test]

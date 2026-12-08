@@ -55,4 +55,18 @@ describe('packageFormSchema', () => {
     expect(issue.message).toMatch(/only be added once/i)
     expect(issue.path).toEqual(['products', 1, 'productId'])
   })
+
+  it('matches the server’s two-decimal quantity limit', () => {
+    const line = (quantity: number) => ({
+      ...createEmptyPackageProduct(),
+      productId: 'p',
+      quantity,
+    })
+    expect(issues({ ...valid(), products: [line(1.01)] })).toEqual([])
+    const [issue] = issues({ ...valid(), products: [line(1.001)] })
+    expect(issue.message).toMatch(/two decimal places/i)
+    expect(issue.path).toEqual(['products', 0, 'quantity'])
+    const [tiny] = issues({ ...valid(), products: [line(0.001)] })
+    expect(tiny.message).toMatch(/greater than 0/i)
+  })
 })

@@ -380,6 +380,9 @@ pub struct InvoiceEditPackageProduct {
     pub product_id: Uuid,
     pub name: String,
     pub quantity: f64,
+    /// The share of the package price this line was sold at.
+    #[serde(default)]
+    pub share_total: f64,
 }
 
 /// A package as it was sold, so the edit form can put it back.

@@ -30,25 +30,52 @@ export function createPackageDraft(
   }
 }
 
-/** An order nobody has filled in yet, which a packaged thobe can replace. */
-function isUntouched(order: InvoiceOrderDraft): boolean {
+// What staff can enter on an order. Price, urgent charge and the stock and
+// production locations are left out: the form fills those in by itself.
+const ENTERED_FIELDS = [
+  'thobeType',
+  'fPocket',
+  'sPocket',
+  'collar',
+  'sleeve',
+  'patti',
+  'emd',
+  'moreDetails',
+  'materialSource',
+  'customerMaterialDescription',
+  'customerMaterialBasePrice',
+  'materialId',
+  'materialAmount',
+  'isUrgent',
+] as const satisfies ReadonlyArray<keyof InvoiceOrderDraft>
+
+/**
+ * An order nobody has filled in yet, which a packaged thobe can replace: every
+ * field staff can enter still holds what a blank order starts with.
+ */
+export function isUntouched(
+  order: InvoiceOrderDraft,
+  defaults: DesignDefaults = {},
+): boolean {
+  const blank = createEmptyOrder(defaults)
   return (
     !order.originalOrderId &&
     !order.packageKey &&
-    order.materialSource === 'shop' &&
-    !order.materialId &&
-    order.materialAmount === '' &&
-    !order.moreDetails
+    ENTERED_FIELDS.every((field) => order[field] === blank[field])
   )
 }
 
 function withOrder(
   customer: InvoiceCustomerDraft,
   order: InvoiceOrderDraft,
+  defaults: DesignDefaults,
 ): InvoiceCustomerDraft {
   return {
     ...customer,
-    orders: [...customer.orders.filter((o) => !isUntouched(o)), order],
+    orders: [
+      ...customer.orders.filter((o) => !isUntouched(o, defaults)),
+      order,
+    ],
   }
 }
 
@@ -66,7 +93,7 @@ export function addPackageThobe(
   const target = Math.max(customerIndex, 0)
   return {
     customers: blocks.map((customer, index) =>
-      index === target ? withOrder(customer, order) : customer,
+      index === target ? withOrder(customer, order, defaults) : customer,
     ),
     orderKey: order.key,
   }
@@ -99,7 +126,7 @@ export function movePackageThobe(
       orders: customer.orders.filter((item) => item.key !== orderKey),
     }))
     .map((customer, index) =>
-      index === customerIndex ? withOrder(customer, order) : customer,
+      index === customerIndex ? withOrder(customer, order, defaults) : customer,
     )
     .map((customer) => refill(customer, defaults))
 }

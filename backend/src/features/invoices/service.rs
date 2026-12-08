@@ -608,12 +608,20 @@ fn price_order(
             let prices = materials
                 .get(&id)
                 .ok_or_else(|| AppError::BadRequest(format!("no material with id {id}")))?;
-            let (junior, normal, large) = prices.ok_or_else(|| {
-                AppError::BadRequest(
-                    "configure all three prices for this material before invoicing it".into(),
-                )
-            })?;
-            tier_price(order.material_amount, junior, normal, large)
+            match *prices {
+                Some((junior, normal, large)) => {
+                    tier_price(order.material_amount, junior, normal, large)
+                }
+                // A package's price covers its fabric, and an "Any fabric"
+                // package admits one with no catalog price: it only weighs
+                // nothing when the package price is split.
+                None if order.package_key.is_some() => 0.0,
+                None => {
+                    return Err(AppError::BadRequest(
+                        "configure all three prices for this material before invoicing it".into(),
+                    ));
+                }
+            }
         }
         MaterialSource::Customer => {
             let base = order
@@ -1124,6 +1132,16 @@ mod tests {
         assert_eq!(garment.price, 35.75);
         price_order(&mut garment, &materials, &designs, None).unwrap();
         assert_eq!(garment.price, 35.75);
+    }
+
+    #[test]
+    fn a_package_thobe_can_use_an_unpriced_fabric() {
+        let mut garment: CreateOrderInput = serde_json::from_value(order(0.0)).unwrap();
+        let materials = HashMap::from([(garment.material_id.unwrap(), None)]);
+        assert!(price_order(&mut garment, &materials, &HashMap::new(), None).is_err());
+        garment.package_key = Some("a".into());
+        price_order(&mut garment, &materials, &HashMap::new(), None).unwrap();
+        assert_eq!((garment.base_price, garment.price), (0.0, 0.0));
     }
 
     #[test]
@@ -2485,7 +2503,8 @@ pub async fn create_invoice(
         &HashMap::new(),
     )
     .await?;
-    let sold_packages = packages::resolve_packages(&mut tx, &mut input, &[]).await?;
+    let sold_packages =
+        packages::resolve_packages(&mut tx, &mut input, &[], &HashMap::new()).await?;
     resolve_delivery_charge(&mut input, state.delivery_charge()?, None)?;
     validate(&input)?;
 
@@ -2854,7 +2873,8 @@ pub async fn update_invoice(
     )
     .await?;
     let saved_packages = repository::edit_packages(&mut *tx, invoice_id).await?;
-    let sold_packages = packages::resolve_packages(&mut tx, &mut input, &saved_packages).await?;
+    let sold_packages =
+        packages::resolve_packages(&mut tx, &mut input, &saved_packages, &saved).await?;
     resolve_delivery_charge(&mut input, state.delivery_charge()?, Some(&locked))?;
     validate(&input)?;
 

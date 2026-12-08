@@ -1,0 +1,82 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            k.id,\n            k.package_id,\n            k.name,\n            k.price::float8 AS \"price!\",\n            (SELECT count(*) FROM orders o WHERE o.invoice_package_id = k.id) AS \"thobe_count!\",\n            stock.branch_id AS \"branch_id?\",\n            stock.branch_name AS \"branch_name?\",\n            COALESCE((\n                SELECT json_agg(json_build_object(\n                    'productId', ii.product_id,\n                    'name', ii.description,\n                    'quantity', ii.quantity,\n                    'shareTotal', ii.line_total\n                ) ORDER BY ii.id)\n                FROM invoice_items ii WHERE ii.invoice_package_id = k.id\n            ), '[]') AS \"products!: sqlx::types::Json<Vec<InvoiceEditPackageProduct>>\",\n            k.min_fabric_price::float8 AS min_fabric_price,\n            k.max_fabric_price::float8 AS max_fabric_price,\n            ARRAY(\n                SELECT DISTINCT material_id FROM orders\n                WHERE invoice_package_id = k.id AND material_id IS NOT NULL\n            ) AS \"kept_material_ids!: Vec<Uuid>\"\n        FROM invoice_packages k\n        LEFT JOIN LATERAL (\n            SELECT ii.branch_id, b.name AS branch_name\n            FROM invoice_items ii JOIN branch b ON b.id = ii.branch_id\n            WHERE ii.invoice_package_id = k.id\n            LIMIT 1\n        ) stock ON true\n        WHERE k.invoice_id = $1\n        ORDER BY k.id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "package_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "price!",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 4,
+        "name": "thobe_count!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "branch_id?",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "branch_name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "products!: sqlx::types::Json<Vec<InvoiceEditPackageProduct>>",
+        "type_info": "Json"
+      },
+      {
+        "ordinal": 8,
+        "name": "min_fabric_price",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 9,
+        "name": "max_fabric_price",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 10,
+        "name": "kept_material_ids!: Vec<Uuid>",
+        "type_info": "UuidArray"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      true,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "3ffc3d24c82e07d957f87cc8d37039187d2450de869e298a129f597fe0e31360"
+}
