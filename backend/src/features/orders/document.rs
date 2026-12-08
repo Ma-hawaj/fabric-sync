@@ -14,7 +14,7 @@ use serde::Serialize;
 
 use crate::{
     config::InvoiceBranding,
-    document::{format_date, format_datetime, format_measurement},
+    document::{format_amount, format_date, format_datetime, format_measurement, CURRENCY},
     error::AppError,
     features::design_options::{service as design_catalog, types::DesignAsset as CatalogAsset},
     state::AppState,
@@ -199,6 +199,14 @@ struct ProductionRow<'a> {
     thobe_type: Option<String>,
     designs: Vec<DesignChip<'static>>,
     design_note: Option<String>,
+    /// Fabric to cut, in meters, already formatted (`3.5`, `4`).
+    material_meters: String,
+}
+
+/// Meters with at most two decimals and no trailing zeros.
+fn format_meters(value: f64) -> String {
+    let text = format!("{value:.2}");
+    text.trim_end_matches('0').trim_end_matches('.').to_string()
 }
 
 #[derive(Serialize)]
@@ -206,6 +214,9 @@ struct ProductionRow<'a> {
 struct ProductionSheet<'a> {
     order: &'a OrderDetail,
     invoice_date_time: String,
+    /// The invoice's outstanding balance, pre-formatted (`180.000`) so the
+    /// template cannot change how money is written.
+    balance_due: String,
     thob_values: BTreeMap<String, String>,
     rows: Vec<ProductionRow<'a>>,
 }
@@ -223,6 +234,7 @@ fn production_sheets<'a>(
                 .map(|raw| resolve_design("thob_type", raw, catalog).0),
             designs: order_designs(&detail.order, catalog),
             design_note: design_note(&detail.order),
+            material_meters: format_meters(detail.order.material_amount),
         };
         // Different snapshots must never share a diagram, even for the same
         // customer. Preserve the order-number ordering supplied by the query.
@@ -235,6 +247,7 @@ fn production_sheets<'a>(
             sheets.push(ProductionSheet {
                 order: detail,
                 invoice_date_time: format_datetime(&detail.order.invoice_date, timezone),
+                balance_due: format_amount(detail.order.invoice_balance_due),
                 thob_values: formatted_measurement(detail),
                 rows: vec![row],
             });
@@ -275,6 +288,7 @@ fn render_document(
     Ok(template.render(context! {
         sheets => minijinja::Value::from_serialize(production_sheets(details, catalog, timezone)),
         company => minijinja::Value::from_serialize(branding),
+        currency => CURRENCY,
         target_date => target_date.as_ref().map(format_date),
         thob_viewbox => THOB_VIEWBOX,
         thob_slots => minijinja::Value::from_serialize(thobe_slots()),
@@ -875,9 +889,11 @@ mod tests {
         // The document is titled by the order's own readable number, not an
         // id prefix.
         assert!(html.contains("ORD-12"));
-        // The material name and SKU both remain on the production sheet.
+        // Only the SKU identifies shop fabric, alongside the meters to cut.
         assert!(html.contains("CTN-001"));
-        assert!(html.contains("Cotton"));
+        assert!(!html.contains("Cotton"));
+        assert!(html.contains("3.5 m"));
+        assert!(html.contains("class=\"target-date\""));
         assert!(!html.contains("Quantity:"));
         assert!(!html.contains("Made at:"));
         assert!(!html.contains("Collection:"));
@@ -1134,6 +1150,7 @@ mod tests {
         assert!(!rows[0].contains("Second order only"));
         assert!(rows[1].contains("ORD-13"));
         assert!(rows[1].contains("LIN-002"));
+        assert!(rows[1].contains(">4 m<"));
         assert!(!rows[1].contains("Quantity:"));
         assert!(rows[1].contains("Second order only"));
     }
@@ -1278,11 +1295,11 @@ mod tests {
             .await
             .unwrap();
         let unscheduled = render_order_document(&state, orders[0]).await.unwrap();
-        assert!(unscheduled.contains("<strong dir=\"ltr\">Not set</strong>"));
+        assert!(!unscheduled.contains("class=\"target-date\""));
     }
 
     #[test]
-    fn a_missing_target_date_is_explicit_instead_of_using_another_date() {
+    fn a_missing_target_date_leaves_the_box_off_the_sheet() {
         let detail = OrderDetail {
             order: services_order(),
             invoice_number: 7,
@@ -1296,7 +1313,27 @@ mod tests {
             None,
         )
         .unwrap();
-        assert!(html.contains("<strong dir=\"ltr\">Not set</strong>"));
+        assert!(!html.contains("class=\"target-date\""));
+        assert!(!html.contains("Not set"));
+    }
+
+    #[test]
+    fn the_sheet_prints_the_invoice_balance() {
+        let detail = OrderDetail {
+            order: services_order(),
+            invoice_number: 7,
+            measurement: tests_support::measurement(),
+        };
+        let html = render_document(
+            &[detail],
+            &branding(),
+            &empty_catalog(),
+            chrono_tz::Asia::Bahrain,
+            None,
+        )
+        .unwrap();
+        assert!(html.contains("class=\"balance-due\""));
+        assert!(html.contains("BHD 180.000"), "{html}");
     }
 
     #[test]

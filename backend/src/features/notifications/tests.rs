@@ -235,7 +235,7 @@ async fn repair_ready_notifies_only_its_customer_after_approval_even_after_colle
         .execute(&pool)
         .await
         .unwrap();
-    let repair: Uuid = sqlx::query_scalar("INSERT INTO order_repairs(order_id,reason,charge) VALUES($1,'Shorten sleeves',2.5) RETURNING id").bind(orders[0]).fetch_one(&pool).await.unwrap();
+    let repair: Uuid = test_support::repair(&pool, orders[0], "Shorten sleeves", 2.5, "open").await;
     let (url, mock) = mock_server().await;
     let state = test_support::state(pool.clone(), None, Some(url)).await;
     let mut input = prepare("invoice_ready");
@@ -318,7 +318,7 @@ async fn repair_ready_notifies_only_its_customer_after_approval_even_after_colle
 #[sqlx::test]
 async fn reopened_repairs_cancel_queued_pickup_notices_and_preferences_still_apply(pool: PgPool) {
     let (invoice, orders, _, _) = test_support::invoice(&pool, 1, false).await;
-    let repair: Uuid = sqlx::query_scalar("INSERT INTO order_repairs(order_id,reason,status,completed_at) VALUES($1,'Rework','completed',now()) RETURNING id").bind(orders[0]).fetch_one(&pool).await.unwrap();
+    let repair: Uuid = test_support::repair(&pool, orders[0], "Rework", 0.0, "completed").await;
     let (url, mock) = mock_server().await;
     let state = test_support::state(pool.clone(), None, Some(url)).await;
     let mut input = prepare("invoice_ready");
@@ -1407,10 +1407,10 @@ async fn repair_resends_keep_separate_attention_after_original_collection(pool: 
         .execute(&pool)
         .await
         .unwrap();
-    let first: Uuid = sqlx::query_scalar("INSERT INTO order_repairs(order_id,reason,status,completed_at) VALUES($1,'First repair','completed',now()) RETURNING id")
-        .bind(orders[0]).fetch_one(&pool).await.unwrap();
-    let second: Uuid = sqlx::query_scalar("INSERT INTO order_repairs(order_id,reason,status,completed_at) VALUES($1,'Second repair','completed',now()) RETURNING id")
-        .bind(orders[0]).fetch_one(&pool).await.unwrap();
+    let first: Uuid =
+        test_support::repair(&pool, orders[0], "First repair", 0.0, "completed").await;
+    let second: Uuid =
+        test_support::repair(&pool, orders[0], "Second repair", 0.0, "completed").await;
     let (url, _) = mock_server().await;
     let state = test_support::state(pool.clone(), None, Some(url)).await;
     let mut input = prepare("invoice_ready");

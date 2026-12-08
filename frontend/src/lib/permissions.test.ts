@@ -211,10 +211,10 @@ describe('role policy', () => {
         '/customers',
         '/invoices/1/payments',
         '/invoices/1/collect',
-        '/orders/1/repairs',
         '/gift-cards',
         '/gift-cards/1/send',
         '/invoices/1/notifications',
+        '/repairs',
       ],
     ],
     [

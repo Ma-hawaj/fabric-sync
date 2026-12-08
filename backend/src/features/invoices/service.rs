@@ -81,6 +81,7 @@ pub async fn get_invoice(state: &AppState, invoice_id: Uuid) -> Result<InvoiceDe
     let payments = repository::list_payments(state, invoice_id).await?;
 
     Ok(InvoiceDetail {
+        kind: invoice.kind,
         document_kind: accounting.document_kind,
         readiness: crate::features::orders::readiness::summary(state.db(), invoice_id).await?,
         collection_method: invoice.collection_method,
@@ -526,6 +527,9 @@ fn same_order_pricing(order: &CreateOrderInput, old: &super::types::SavedOrderPr
         && order.material_id == old.material_id
         && order.material_amount == old.material_amount
         && order.is_urgent == old.is_urgent
+        && order
+            .customer_material_base_price
+            .is_none_or(|base| base == old.base_price)
         && normalized(&order.thobe_type) == normalized(&old.thobe_type)
         && normalized(&order.f_pocket) == normalized(&old.f_pocket)
         && normalized(&order.s_pocket) == normalized(&old.s_pocket)
@@ -593,9 +597,20 @@ fn price_order(
             })?;
             tier_price(order.material_amount, junior, normal, large)
         }
-        MaterialSource::Customer => customer_material_base_price.ok_or_else(|| {
-            AppError::BadRequest("customer-material tailoring price is not configured".into())
-        })?,
+        MaterialSource::Customer => {
+            let base = order
+                .customer_material_base_price
+                .or(customer_material_base_price)
+                .ok_or_else(|| {
+                    AppError::BadRequest("enter a tailoring price for the customer material".into())
+                })?;
+            if base <= 0.0 {
+                return Err(AppError::BadRequest(
+                    "the customer-material tailoring price must be greater than zero".into(),
+                ));
+            }
+            base
+        }
         MaterialSource::Unknown => {
             return Err(AppError::BadRequest(
                 "choose the actual material before changing an unknown-material order's fabric or pricing".into(),
@@ -735,6 +750,13 @@ fn validate_order(order: &CreateOrderInput) -> Result<(), AppError> {
     if !order.price.is_finite() || order.price < 0.0 {
         return Err(AppError::BadRequest(
             "an order price cannot be negative".into(),
+        ));
+    }
+    if order.customer_material_base_price.is_some()
+        && order.material_source != MaterialSource::Customer
+    {
+        return Err(AppError::BadRequest(
+            "a tailoring price applies only to customer material".into(),
         ));
     }
     match order.material_source {
@@ -1109,6 +1131,70 @@ mod tests {
             None
         )
         .is_err());
+    }
+
+    #[test]
+    fn staff_can_set_the_customer_fabric_tailoring_price() {
+        let mut raw = order(9999.0);
+        raw["materialSource"] = serde_json::json!("customer");
+        raw["materialLocationId"] = serde_json::Value::Null;
+        raw["materialId"] = serde_json::Value::Null;
+        raw["customerMaterialDescription"] = serde_json::json!("White linen");
+        raw["customerMaterialBasePrice"] = serde_json::json!(22.5);
+        raw["emd"] = serde_json::json!("6");
+        let designs = HashMap::from([(("emd".into(), "6".into()), 2.5)]);
+        // The agreed price wins over the configured default, and works without one.
+        for default in [Some(15.0), None] {
+            let mut garment: CreateOrderInput = serde_json::from_value(raw.clone()).unwrap();
+            price_order(&mut garment, &HashMap::new(), &designs, default).unwrap();
+            assert_eq!(garment.base_price, 22.5);
+            assert_eq!(garment.price, 25.0);
+        }
+        for invalid in [0.0, -1.0, 1.005] {
+            raw["customerMaterialBasePrice"] = serde_json::json!(invalid);
+            let mut garment: CreateOrderInput = serde_json::from_value(raw.clone()).unwrap();
+            assert!(
+                price_order(&mut garment, &HashMap::new(), &designs, Some(15.0)).is_err(),
+                "{invalid}"
+            );
+        }
+        // Shop fabric is priced from the catalog; a tailoring price is a contradiction.
+        let mut shop = order(9999.0);
+        shop["customerMaterialBasePrice"] = serde_json::json!(22.5);
+        let shop: CreateOrderInput = serde_json::from_value(shop).unwrap();
+        assert!(validate_order(&shop).is_err());
+    }
+
+    #[test]
+    fn a_changed_tailoring_price_reprices_a_saved_customer_order() {
+        let mut raw = order(0.0);
+        raw["materialSource"] = serde_json::json!("customer");
+        raw["materialLocationId"] = serde_json::Value::Null;
+        raw["materialId"] = serde_json::Value::Null;
+        raw["customerMaterialDescription"] = serde_json::json!("White linen");
+        let mut garment: CreateOrderInput = serde_json::from_value(raw).unwrap();
+        let saved = super::super::types::SavedOrderPricing {
+            id: Uuid::nil(),
+            material_source: "customer".into(),
+            material_id: None,
+            material_amount: garment.material_amount,
+            is_urgent: garment.is_urgent,
+            thobe_type: garment.thobe_type.clone(),
+            f_pocket: garment.f_pocket.clone(),
+            s_pocket: garment.s_pocket.clone(),
+            collar: garment.collar.clone(),
+            sleeve: garment.sleeve.clone(),
+            patti: garment.patti.clone(),
+            emd: garment.emd.clone(),
+            base_price: 15.0,
+            price: 15.0,
+            urgent_charge: 0.0,
+        };
+        assert!(same_order_pricing(&garment, &saved));
+        garment.customer_material_base_price = Some(15.0);
+        assert!(same_order_pricing(&garment, &saved));
+        garment.customer_material_base_price = Some(18.0);
+        assert!(!same_order_pricing(&garment, &saved));
     }
 
     #[test]
@@ -1621,6 +1707,7 @@ mod tests {
         assert_eq!(totals.taxable, 84.55);
         assert_eq!(totals.vat, 8.45);
         let saved = repository::LockedInvoice {
+            kind: "sale".into(),
             delivery_charge: 3.0,
             collection_method: "delivery".into(),
             vat_rate: 0.1,
@@ -2464,6 +2551,204 @@ pub async fn create_invoice(
     })
 }
 
+/// One garment's line on a repair invoice.
+pub struct RepairLineInput {
+    pub description: String,
+    pub charge: f64,
+}
+
+/// Where a repair invoice is issued and collected, copied from the sale it
+/// repairs, plus one line per garment brought back.
+pub struct RepairInvoiceInput<'a> {
+    pub customer_id: Uuid,
+    pub branch_id: Option<Uuid>,
+    pub issuing_branch_id: Option<Uuid>,
+    pub collection_method: &'a str,
+    pub lines: &'a [RepairLineInput],
+    pub actor: &'a str,
+}
+
+pub struct CreatedRepairInvoice {
+    pub invoice_id: Uuid,
+    pub invoice_number: i64,
+    /// The new lines, in the order they were given.
+    pub item_ids: Vec<Uuid>,
+}
+
+fn validate_repair_charge(charge: f64) -> Result<f64, AppError> {
+    if !charge.is_finite() || charge < 0.0 {
+        return Err(AppError::BadRequest("repair charge is invalid".into()));
+    }
+    Ok(round2(charge))
+}
+
+/// Issues one invoice for everything a customer brought back, free repairs
+/// included, and queues it for the customer. Prices are VAT-inclusive like
+/// every other invoice, so the total is the sum of the charges and VAT is
+/// extracted from it.
+pub async fn create_repair_invoice(
+    tx: &mut sqlx::PgTransaction<'_>,
+    state: &AppState,
+    input: RepairInvoiceInput<'_>,
+) -> Result<CreatedRepairInvoice, AppError> {
+    if input.lines.is_empty() {
+        return Err(AppError::BadRequest(
+            "a repair invoice needs at least one garment".into(),
+        ));
+    }
+    let charges = input
+        .lines
+        .iter()
+        .map(|line| validate_repair_charge(line.charge))
+        .collect::<Result<Vec<_>, _>>()?;
+    let vat_rate = state.vat_rate()?;
+    let totals = breakdown(
+        charges.iter().sum(),
+        0.0,
+        0.0,
+        DiscountUnit::Amount,
+        0.0,
+        vat_rate,
+        0.0,
+    );
+    let created = repository::insert_invoice_header(
+        tx,
+        &repository::InvoiceHeader {
+            kind: "repair",
+            target_date: None,
+            branch_id: input.branch_id,
+            discount: 0.0,
+            discount_unit: "amount",
+            total_price: totals.total,
+            customer_id: Some(input.customer_id),
+            gift_card_redeemed: 0.0,
+            urgent_charge: 0.0,
+            collection_method: input.collection_method,
+            actor: input.actor,
+            vat_rate,
+            taxable_amount: totals.taxable,
+            vat_amount: totals.vat,
+            issuing_branch_id: input.issuing_branch_id,
+            delivery_charge: 0.0,
+        },
+    )
+    .await?;
+    let mut item_ids = Vec::with_capacity(input.lines.len());
+    for (line, charge) in input.lines.iter().zip(charges) {
+        item_ids
+            .push(repository::insert_repair_item(tx, created.id, &line.description, charge).await?);
+    }
+    crate::features::notifications::repository::request_notification(
+        tx, created.id, "invoice", None,
+    )
+    .await?;
+    Ok(CreatedRepairInvoice {
+        invoice_id: created.id,
+        invoice_number: created.invoice_number,
+        item_ids,
+    })
+}
+
+/// Changes what one garment costs and re-totals the invoice. The invoice has
+/// already been issued, so this is only allowed while nothing has been
+/// credited and the new total still covers what was paid. The customer is
+/// sent the corrected invoice.
+pub async fn reprice_repair_line(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    item_id: Uuid,
+    charge: f64,
+    description: &str,
+) -> Result<(), AppError> {
+    let charge = validate_repair_charge(charge)?;
+    let locked = repository::lock_invoice(tx, invoice_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("invoice {invoice_id} not found")))?;
+    if locked.kind != "repair" {
+        return Err(AppError::BadRequest("this is not a repair invoice".into()));
+    }
+    let settled = crate::features::returns::repository::settlement(tx, invoice_id).await?;
+    if settled.amount_credited > 0.0 {
+        return Err(AppError::BadRequest(
+            "a garment on this repair invoice was cancelled, so its prices can no longer change"
+                .into(),
+        ));
+    }
+    // A settled invoice is final: raising the price would reopen a balance on a
+    // document the customer already paid in full.
+    let price_changes = round2(repository::repair_line_total(tx, item_id).await?) != charge;
+    if price_changes
+        && settled.amount_paid > 0.0
+        && round2(settled.amount_paid) >= round2(settled.net_total)
+    {
+        return Err(AppError::BadRequest(
+            "this repair invoice is already paid, so its price can no longer change".into(),
+        ));
+    }
+    repository::reprice_repair_line(tx, item_id, description, charge).await?;
+    let total = round2(repository::repair_lines_total(tx, invoice_id).await?);
+    if settled.amount_paid > total {
+        return Err(AppError::BadRequest(
+            "this price would put the invoice below what has already been paid".into(),
+        ));
+    }
+    let totals = breakdown(
+        total,
+        0.0,
+        0.0,
+        DiscountUnit::Amount,
+        0.0,
+        locked.vat_rate,
+        0.0,
+    );
+    repository::set_invoice_money(tx, invoice_id, totals.total, totals.taxable, totals.vat).await?;
+    crate::features::notifications::repository::request_notification(
+        tx, invoice_id, "invoice", None,
+    )
+    .await?;
+    Ok(())
+}
+
+/// Cancels one garment's line by crediting it, which lowers the invoice's
+/// balance and keeps the issued document on record. Refused when what has been
+/// paid would exceed the remaining total: that needs a refund, not a silent
+/// credit.
+pub async fn void_repair_line(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    item_id: Uuid,
+    repair_id: Uuid,
+    actor: &str,
+) -> Result<(), AppError> {
+    use sha2::{Digest, Sha256};
+
+    let locked = repository::lock_invoice(tx, invoice_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("invoice {invoice_id} not found")))?;
+    if locked.kind != "repair" {
+        return Err(AppError::BadRequest("this is not a repair invoice".into()));
+    }
+    let line = repository::repair_line_total(tx, item_id).await?;
+    let settled = crate::features::returns::repository::settlement(tx, invoice_id).await?;
+    if round2(settled.net_amount_paid) > round2(settled.net_total - line) {
+        return Err(AppError::BadRequest(
+            "a repair that has been paid for cannot be cancelled".into(),
+        ));
+    }
+    let hash = Sha256::digest(format!("repair.cancel.v1:{repair_id}").as_bytes());
+    repository::insert_repair_cancellation(
+        tx,
+        invoice_id,
+        repair_id,
+        item_id,
+        &hash[..],
+        line,
+        actor,
+    )
+    .await?;
+    Ok(())
+}
+
 /// Reads one invoice as the values it was entered with, for the edit form.
 pub async fn get_invoice_for_edit(
     state: &AppState,
@@ -2508,6 +2793,11 @@ pub async fn update_invoice(
     let locked = repository::lock_invoice(&mut tx, invoice_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("invoice {invoice_id} not found")))?;
+    if locked.kind != "sale" {
+        return Err(AppError::BadRequest(
+            "repair invoices cannot be edited through the invoice rebuild flow".into(),
+        ));
+    }
     normalize_fulfilment(&mut input);
     validate_invoice_locations(&mut tx, &input, Some(invoice_id)).await?;
     validate_expected_vat(input.expected_vat_rate, locked.vat_rate)?;

@@ -875,6 +875,7 @@ mod tests_support {
 
     pub fn detail() -> InvoiceDetail {
         InvoiceDetail {
+            kind: "sale".into(),
             document_kind: "tax_invoice".into(),
             created_by: None,
             readiness: Default::default(),

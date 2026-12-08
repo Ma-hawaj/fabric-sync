@@ -100,8 +100,7 @@ async fn attention_does_not_invent_work_for_imported_invoices_or_repairs(pool: P
         .execute(&pool)
         .await
         .unwrap();
-    sqlx::query("INSERT INTO order_repairs(order_id,reason,status,completed_at) VALUES($1,'Imported repair','completed',now())")
-        .bind(orders[0]).execute(&pool).await.unwrap();
+    test_support::repair(&pool, orders[0], "Imported repair", 0.0, "completed").await;
     sqlx::query("UPDATE customers SET name='Corrected historical name'")
         .execute(&pool)
         .await
@@ -848,8 +847,12 @@ async fn attention_filters_notification_types_while_summary_includes_all_types(p
 }
 
 async fn repair(pool: &PgPool, order: Uuid) -> Uuid {
-    let id = sqlx::query_scalar("INSERT INTO order_repairs(order_id,reason,status,completed_at) VALUES($1,'Shorten sleeve','completed',now()-interval '15 minutes') RETURNING id")
-        .bind(order).fetch_one(pool).await.unwrap();
+    let id = test_support::repair(pool, order, "Shorten sleeve", 0.0, "completed").await;
+    sqlx::query("UPDATE order_repairs SET completed_at=now()-interval '15 minutes' WHERE id=$1")
+        .bind(id)
+        .execute(pool)
+        .await
+        .unwrap();
     let invoice = crate::features::orders::readiness::invoice_for_order(pool, order)
         .await
         .unwrap();
@@ -992,4 +995,46 @@ async fn attention_requires_a_fresh_notice_when_a_repair_is_completed_again(pool
     assert_eq!(row.status, "not_sent");
     assert!(row.needs_attention);
     assert_eq!(row.delivered_count, 0);
+}
+
+#[sqlx::test]
+async fn dismissed_requests_leave_the_queue_until_restored_or_sent(pool: PgPool) {
+    let (invoice, _, _, _) = test_support::invoice(&pool, 1, false).await;
+    let request = rows(&pool).await[0].request_id;
+    super::repository::dismiss_request(&pool, request, "staff")
+        .await
+        .unwrap();
+    let result = rows(&pool).await;
+    assert_eq!(result.len(), 1, "dismissed rows stay visible in history");
+    assert!(result[0].dismissed_at.is_some());
+    assert!(!result[0].needs_attention);
+    assert_eq!(attention::summary(&pool).await.unwrap().total, 0);
+
+    // Dismissing twice is harmless, and restoring puts it back in the queue.
+    super::repository::dismiss_request(&pool, request, "staff")
+        .await
+        .unwrap();
+    super::repository::restore_request(&pool, request)
+        .await
+        .unwrap();
+    assert!(rows(&pool).await[0].needs_attention);
+
+    // A send approved after a dismissal supersedes it, so failures resurface.
+    super::repository::dismiss_request(&pool, request, "staff")
+        .await
+        .unwrap();
+    let failed = approved(&pool, invoice, "invoice_created", 0).await;
+    recipient(&pool, failed, "+97333112233", "failed").await;
+    let result = rows(&pool).await;
+    assert!(result[0].dismissed_at.is_none());
+    assert!(result[0].needs_attention);
+
+    // Messages still queued for delivery can't be dismissed: they would send anyway.
+    let queued = approved(&pool, invoice, "invoice_updated", 0).await;
+    recipient(&pool, queued, "+97333445566", "queued").await;
+    let blocked = super::repository::dismiss_request(&pool, request, "staff").await;
+    assert!(matches!(blocked, Err(crate::error::AppError::Conflict(_))));
+
+    let missing = super::repository::dismiss_request(&pool, Uuid::new_v4(), "staff").await;
+    assert!(matches!(missing, Err(crate::error::AppError::NotFound(_))));
 }

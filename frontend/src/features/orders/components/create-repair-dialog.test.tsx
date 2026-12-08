@@ -18,6 +18,7 @@ const order = {
   customerMobile: '39001234',
   material: 'Cotton',
   outcome: 'active',
+  status: 'collected',
   measurement: {
     id: 'measurement-1',
     readableId: 'C-100-001',
@@ -31,7 +32,9 @@ const order = {
 beforeEach(() => {
   vi.mocked(apiClient.get).mockReset()
   vi.mocked(apiClient.post).mockReset()
-  vi.mocked(apiClient.post).mockResolvedValue({ data: {} })
+  vi.mocked(apiClient.post).mockResolvedValue({
+    data: { invoiceId: '', invoiceNumber: 1, repairIds: [] },
+  })
 })
 
 function renderDialog(selectedOrder: OrderDetail = order, seedDetail = true) {
@@ -68,7 +71,7 @@ function renderDialog(selectedOrder: OrderDetail = order, seedDetail = true) {
 }
 
 async function selectOrder() {
-  fireEvent.keyDown(screen.getByRole('combobox', { name: 'Order' }), {
+  fireEvent.keyDown(screen.getByRole('combobox', { name: 'Garment' }), {
     key: 'ArrowDown',
   })
   fireEvent.click(await screen.findByRole('option', { name: /ORD-101/ }))
@@ -83,7 +86,7 @@ describe('CreateRepairDialog', () => {
       )
       renderDialog()
       const picker = screen.getByRole<HTMLInputElement>('combobox', {
-        name: 'Order',
+        name: 'Garment',
       })
       act(() => typeSearchText(picker, search))
       await waitFor(() => expect(apiClient.get).toHaveBeenCalled())
@@ -123,13 +126,66 @@ describe('CreateRepairDialog', () => {
     })
     fireEvent.click(submit)
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
-    expect(apiClient.post).toHaveBeenCalledWith('/orders/order-1/repairs', {
-      reason: 'Shorten sleeves',
-      charge: 2.5,
-      notes: 'Customer will collect Friday',
+    expect(apiClient.post).toHaveBeenCalledWith('/repairs', {
+      items: [
+        {
+          orderId: 'order-1',
+          reason: 'Shorten sleeves',
+          charge: 2.5,
+          notes: 'Customer will collect Friday',
+        },
+      ],
+      amountPaid: 0,
+      paymentType: undefined,
     })
     expect(client.getQueryState(['repairs', ''])?.isInvalidated).toBe(true)
     expect(client.getQueryState(['orders', order.id])?.isInvalidated).toBe(true)
+  })
+
+  it('sends the payment taken when the repair is booked in', async () => {
+    renderDialog()
+    await selectOrder()
+    fireEvent.change(screen.getByLabelText('Reason'), {
+      target: { value: 'Shorten sleeves' },
+    })
+    fireEvent.change(screen.getByLabelText(/^Charge/), {
+      target: { value: '10' },
+    })
+    fireEvent.change(screen.getByLabelText(/^Paid Now/), {
+      target: { value: '4' },
+    })
+    const submit = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Create Repair',
+    })
+    // A method is required once an amount is entered.
+    expect(submit.disabled).toBe(true)
+    fireEvent.click(
+      document.getElementById('repair-paid-payment-type') as HTMLElement,
+    )
+    const cash = await screen.findByRole('option', { name: 'Cash' })
+    fireEvent.pointerDown(cash, { pointerType: 'mouse' })
+    fireEvent.click(cash)
+    await waitFor(() => expect(submit.disabled).toBe(false))
+    fireEvent.click(submit)
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalled())
+    expect(apiClient.post).toHaveBeenCalledWith(
+      '/repairs',
+      expect.objectContaining({
+        items: [expect.objectContaining({ orderId: 'order-1', charge: 10 })],
+        amountPaid: 4,
+        paymentType: 'cash',
+      }),
+    )
+  })
+
+  it('blocks repair creation until the order is collected', async () => {
+    renderDialog({ ...order, status: 'ready' })
+    await selectOrder()
+    expect(screen.getByRole('alert').textContent).toContain(
+      'not been collected',
+    )
+    expect(screen.queryByLabelText('Reason')).toBeNull()
+    expect(apiClient.post).not.toHaveBeenCalled()
   })
 
   it.each(['cancelled', 'returned'] as const)(
@@ -151,10 +207,13 @@ describe('CreateRepairDialog', () => {
 
   it('loads the selected order measurements before allowing a repair', async () => {
     let resolveOrder!: (value: { data: unknown }) => void
-    vi.mocked(apiClient.get).mockReturnValue(
-      new Promise((resolve) => {
-        resolveOrder = resolve
-      }),
+    const detail = new Promise<{ data: unknown }>((resolve) => {
+      resolveOrder = resolve
+    })
+    const pickers = apiGetMock({ '/orders': [order] })
+    // Only the order-detail request is held back; the pickers still list.
+    vi.mocked(apiClient.get).mockImplementation((url: string) =>
+      /^\/orders\/[^/?]+$/.test(url) ? detail : pickers(url),
     )
     renderDialog(order, false)
     await selectOrder()

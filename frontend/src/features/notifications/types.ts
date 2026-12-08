@@ -30,6 +30,7 @@ export interface NotificationDraft {
   snapshot: {
     repairId?: string | null
     invoiceNumber: number
+    invoiceKind?: 'sale' | 'repair'
     body: string
     language: string
     exclusions: {
@@ -66,6 +67,7 @@ export type AttentionStatus =
   | 'delivered'
 
 export interface NotificationAttentionRow {
+  requestId: string
   entityId: string
   reference: string
   invoiceId: string | null
@@ -98,6 +100,8 @@ export interface NotificationAttentionRow {
     recipients: Recipient[]
     errorMessage: string | null
   } | null
+  /** Set when staff chose not to send this request. */
+  dismissedAt: string | null
 }
 
 export interface NotificationAttentionSummary {

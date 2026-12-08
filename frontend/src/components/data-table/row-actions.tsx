@@ -1,5 +1,6 @@
 import { useAuth } from '@/lib/auth'
-import { canAccess } from '@/lib/permissions'
+import { canAccess, hasRole } from '@/lib/permissions'
+import type { Role } from '@/lib/permissions'
 import type { ComponentType } from 'react'
 import { MoreHorizontalIcon } from 'lucide-react'
 import type { Menu } from '@base-ui/react/menu'
@@ -14,6 +15,8 @@ import { cn } from '@/lib/utils'
 
 export interface RowActionItem {
   permission?: { method: string; path: string }
+  /** Further limits the item to these roles (managers and admins override). */
+  role?: Role | readonly Role[]
   label: string
   icon?: ComponentType<{ className?: string }>
   onClick?: () => void
@@ -35,8 +38,9 @@ export function RowActions({
   const { user } = useAuth()
   const allowedItems = items.filter(
     (item) =>
-      !item.permission ||
-      canAccess(user, item.permission.method, item.permission.path),
+      (!item.permission ||
+        canAccess(user, item.permission.method, item.permission.path)) &&
+      (!item.role || hasRole(user, item.role)),
   )
   if (!allowedItems.length) return null
   return (

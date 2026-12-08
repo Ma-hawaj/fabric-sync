@@ -89,14 +89,17 @@ pub struct AssignmentRow {
 pub struct RepairRow {
     pub id: Uuid,
     pub order_id: Uuid,
+    pub invoice_id: Uuid,
+    pub invoice_number: i64,
     pub reason: String,
     pub reported_on: NaiveDate,
     pub charge: f64,
+    pub invoice_total: f64,
+    pub balance_due: f64,
+    pub payment_status: String,
     pub status: String,
     pub completed_at: Option<DateTime<Utc>>,
     pub received_at: Option<DateTime<Utc>>,
-    pub received_amount: f64,
-    pub received_payment_type: Option<String>,
     pub fixed_measurement_id: Option<Uuid>,
     pub notes: Option<String>,
 }
@@ -206,14 +209,18 @@ pub struct OrderStageEntry {
 #[serde(rename_all = "camelCase")]
 pub struct OrderRepair {
     pub id: Uuid,
+    pub invoice_id: Uuid,
+    pub invoice_number: i64,
     pub reason: String,
     pub reported_on: NaiveDate,
+    /// What the customer is charged, VAT included: the repair invoice's total.
     pub charge: f64,
+    pub invoice_total: f64,
+    pub balance_due: f64,
+    pub payment_status: String,
     pub status: String,
     pub completed_at: Option<DateTime<Utc>>,
     pub received_at: Option<DateTime<Utc>>,
-    pub received_amount: f64,
-    pub received_payment_type: Option<String>,
     pub fixed_measurement_id: Option<Uuid>,
     pub notes: Option<String>,
 }
@@ -359,6 +366,8 @@ pub struct AssignStageInput {
     pub assignee_id: Option<String>,
 }
 
+/// One-order shorthand for tests; the API only takes `CreateRepairsInput`.
+#[cfg(test)]
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateRepairInput {
@@ -366,7 +375,44 @@ pub struct CreateRepairInput {
     pub reason: String,
     #[serde(default)]
     pub charge: f64,
+    /// Money the customer pays when the repair is booked in; optional.
+    #[serde(default)]
+    pub amount_paid: f64,
+    #[serde(default)]
+    pub payment_type: Option<PaymentType>,
     pub notes: Option<String>,
+}
+
+/// One garment in a repair visit.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateRepairItemInput {
+    pub order_id: Uuid,
+    pub reason: String,
+    #[serde(default)]
+    pub charge: f64,
+    pub notes: Option<String>,
+    pub measurement: Option<crate::features::customers::types::CreateMeasurementInput>,
+}
+
+/// Body for `POST /repairs`: everything one customer brought back in a visit,
+/// billed on a single invoice.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateRepairsInput {
+    pub items: Vec<CreateRepairItemInput>,
+    #[serde(default)]
+    pub amount_paid: f64,
+    #[serde(default)]
+    pub payment_type: Option<PaymentType>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreatedRepairs {
+    pub invoice_id: Uuid,
+    pub invoice_number: i64,
+    pub repair_ids: Vec<Uuid>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -381,7 +427,7 @@ pub struct UpdateRepairInput {
 /// Body for `POST /orders/:id/repairs/:repairId/receive` — hands the repaired
 /// garment back to the customer after completion. `amount` may be zero (hand
 /// over with no money); when positive a `payment_type` is required. The money
-/// is recorded on the repair row itself; the invoice ledger is untouched.
+/// is a payment on the repair's invoice.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReceiveRepairInput {
@@ -413,17 +459,20 @@ pub struct RepairListItem {
     pub order_number: i64,
     pub invoice_id: Uuid,
     pub invoice_number: i64,
+    pub repair_invoice_id: Uuid,
+    pub repair_invoice_number: i64,
     pub customer_name: String,
     pub customer_mobile: String,
     pub material: String,
     pub reason: String,
     pub reported_on: NaiveDate,
     pub charge: f64,
+    pub invoice_total: f64,
+    pub balance_due: f64,
+    pub payment_status: String,
     pub status: String,
     pub completed_at: Option<DateTime<Utc>>,
     pub received_at: Option<DateTime<Utc>>,
-    pub received_amount: f64,
-    pub received_payment_type: Option<String>,
     pub fixed_measurement_id: Option<Uuid>,
     pub notes: Option<String>,
 }

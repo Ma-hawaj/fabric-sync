@@ -106,6 +106,7 @@ pub struct Customer {
 #[serde(rename_all = "camelCase")]
 pub struct CustomerInvoiceSummary {
     pub id: Uuid,
+    pub kind: String,
     pub invoice_number: i64,
     pub invoice_date: DateTime<Utc>,
     pub target_date: Option<NaiveDate>,

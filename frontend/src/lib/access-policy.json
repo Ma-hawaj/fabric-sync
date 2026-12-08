@@ -231,7 +231,7 @@
   },
   {
     "method": "POST",
-    "path": "/orders/:id/repairs",
+    "path": "/repairs",
     "roles": ["sales"]
   },
   {
@@ -402,6 +402,16 @@
   {
     "method": "POST",
     "path": "/notifications/:id/cancel",
+    "roles": ["sales"]
+  },
+  {
+    "method": "POST",
+    "path": "/notifications/requests/:id/dismissal",
+    "roles": ["sales"]
+  },
+  {
+    "method": "DELETE",
+    "path": "/notifications/requests/:id/dismissal",
     "roles": ["sales"]
   },
   {

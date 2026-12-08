@@ -1,3 +1,4 @@
+import { invoiceReference } from '@/features/invoices/lib/invoice-reference'
 import { useEffect, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -159,7 +160,11 @@ function Preview({
               </p>
             )}
             <p className="text-sm font-medium">
-              INV-{draft.snapshot.invoiceNumber} · {selectedCount} unique mobile
+              {invoiceReference(
+                draft.snapshot.invoiceKind,
+                draft.snapshot.invoiceNumber,
+              )}{' '}
+              · {selectedCount} unique mobile
               {selectedCount === 1 ? '' : 's'} selected
             </p>
             <fieldset
@@ -264,7 +269,7 @@ function Preview({
                       />
                       <a
                         href={attachmentUrl}
-                        download={`INV-${draft.snapshot.invoiceNumber}.pdf`}
+                        download={`${invoiceReference(draft.snapshot.invoiceKind, draft.snapshot.invoiceNumber)}.pdf`}
                         className="text-sm underline"
                       >
                         Open or download the full PDF

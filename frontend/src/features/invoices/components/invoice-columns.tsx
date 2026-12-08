@@ -1,3 +1,4 @@
+import { invoiceReference } from '@/features/invoices/lib/invoice-reference'
 import { ReadinessBadge } from '@/features/notifications/readiness-controls'
 import { defineColumns } from '@/lib/define-columns'
 import { Link } from '@tanstack/react-router'
@@ -66,7 +67,7 @@ export const getInvoiceColumns = (
             variant="ghost"
             size="icon-sm"
             type="button"
-            aria-label={`${row.getIsExpanded() ? 'Hide' : 'Show'} orders for invoice INV-${row.original.invoiceNumber}`}
+            aria-label={`${row.getIsExpanded() ? 'Hide' : 'Show'} orders for invoice ${invoiceReference(row.original.kind, row.original.invoiceNumber)}`}
             aria-expanded={row.getIsExpanded()}
             aria-controls={`invoice-orders-${row.original.id}`}
             onClick={row.getToggleExpandedHandler()}
@@ -91,7 +92,10 @@ export const getInvoiceColumns = (
             params={{ invoiceId: row.original.id }}
             className="font-mono font-medium text-info hover:underline"
           >
-            INV-{row.getValue<number>('invoiceNumber')}
+            {invoiceReference(
+              row.original.kind,
+              row.getValue<number>('invoiceNumber'),
+            )}
           </Link>
         </div>
       ),
@@ -101,6 +105,30 @@ export const getInvoiceColumns = (
         label: 'Invoice',
         placeholder: 'Filter invoice...',
         variant: 'number',
+      },
+    },
+    {
+      accessorKey: 'kind',
+      size: 90,
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} label="Type" />
+      ),
+      cell: ({ row }) =>
+        row.original.kind === 'repair' ? (
+          <StatusBadge tone="info">Repair</StatusBadge>
+        ) : (
+          <span className="text-muted-foreground">Sale</span>
+        ),
+      enableSorting: false,
+      enableColumnFilter: true,
+      meta: {
+        label: 'Type',
+        placeholder: 'Filter type...',
+        variant: 'multiSelect',
+        options: [
+          { label: 'Sale', value: 'sale' },
+          { label: 'Repair', value: 'repair' },
+        ],
       },
     },
     {
@@ -581,6 +609,8 @@ export const getInvoiceColumns = (
                 permission: { method: 'PUT', path: '/invoices/:id' },
                 label: 'Edit',
                 icon: PencilIcon,
+                // A repair invoice is repriced from its repair, not rebuilt.
+                disabled: invoice.kind === 'repair',
                 onClick: () => onEdit(invoice),
               },
               {

@@ -1,3 +1,4 @@
+import { invoiceReference } from '@/features/invoices/lib/invoice-reference'
 import * as React from 'react'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
@@ -172,7 +173,10 @@ export function CustomerDetailsSheet({
                               params={{ invoiceId: invoice.id }}
                               className="font-mono text-info hover:underline"
                             >
-                              INV-{invoice.invoiceNumber}
+                              {invoiceReference(
+                                invoice.kind,
+                                invoice.invoiceNumber,
+                              )}
                             </Link>
                           </TableCell>
                           <TableCell>

@@ -97,6 +97,10 @@ pub struct CreateOrderInput {
     pub material_source: MaterialSource,
     pub material_id: Option<Uuid>,
     pub customer_material_description: Option<String>,
+    // Tailoring base staff agreed for customer-supplied fabric. Omitted, the
+    // configured CUSTOMER_MATERIAL_BASE_PRICE applies; ignored for shop fabric.
+    #[serde(default)]
+    pub customer_material_base_price: Option<f64>,
     pub material_amount: f64,
     // Stock source and production are independent. Customer fabric has no stock source.
     #[serde(default)]
@@ -497,6 +501,13 @@ pub struct InvoiceParty {
     pub address: Option<String>,
 }
 
+/// The printed identity of an invoice. Sales and repairs are numbered
+/// separately, so the prefix is what tells `INV-5` and `REP-5` apart.
+pub fn reference(kind: &str, number: i64) -> String {
+    let prefix = if kind == "repair" { "REP" } else { "INV" };
+    format!("{prefix}-{number}")
+}
+
 /// What kind of line this is. Tailoring orders and `invoice_items` rows are
 /// two different tables with two different shapes, but a printed invoice lists
 /// them in one table, so they are flattened into a single line type here and
@@ -508,6 +519,8 @@ pub enum InvoiceLineKind {
     Product,
     Material,
     GiftCard,
+    /// A repair charge recorded as a separate invoice (kind='repair').
+    Repair,
 }
 
 /// One printed line. `quantity` is metres of material for an order and a unit
@@ -613,6 +626,7 @@ pub struct InvoiceTotalsBreakdown {
 /// the table no longer stores them.
 #[derive(Clone, Debug)]
 pub struct InvoiceRecord {
+    pub kind: String,
     pub delivery_charge: f64,
     pub issuing_branch_name: Option<String>,
     pub vat_rate: f64,
@@ -664,6 +678,7 @@ pub struct InvoiceRecord {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InvoiceDetail {
+    pub kind: String,
     pub document_kind: String,
     pub issuing_branch_name: Option<String>,
     pub created_by: Option<String>,
@@ -707,6 +722,8 @@ pub struct InvoiceDetail {
 #[derive(Clone, Debug, Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct InvoiceListItem {
+    /// `sale` or `repair`: a repair is billed on its own invoice.
+    pub kind: String,
     pub document_kind: String,
     pub sales_amount: f64,
     pub created_by: Option<String>,

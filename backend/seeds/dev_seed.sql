@@ -187,13 +187,43 @@ INSERT INTO invoice_items (
     ('019a0000-000c-7000-8000-000000000004', '019a0000-0008-7000-8000-000000000008', 'gift_card', NULL, '019a0000-000a-7000-8000-000000000002', NULL, 'Single-purpose gift card GC-8BNQ-5SVX-3FYJ', 1.00, 250.00, 250.00),
     ('019a0000-000c-7000-8000-000000000005', '019a0000-0008-7000-8000-000000000009', 'product', '019a0000-0005-7000-8000-000000000001', NULL, '019a0000-0001-7000-8000-000000000001', 'Ghutra (Classic White)', 1.00, 250.00, 250.00);
 
+-- Every repair is billed on its own invoice (kind 'repair'), free ones included,
+-- so the customer always gets a document. Prices are VAT-inclusive, so a repair
+-- invoice's total is exactly the sum of its lines. Order 06's two repairs share
+-- invoice 0x21, one line each, as when a customer brings back several garments
+-- in a visit. Invoice 0x23 (the chargeable repair) is
+-- part-paid so the receive dialog has a balance to collect.
+INSERT INTO invoices (
+    id, kind, total_price, invoice_date, branch_id, issuing_branch_id, customer_id,
+    vat_rate, taxable_amount, vat_amount
+)
+SELECT v.id, 'repair', v.total, CURRENT_DATE - v.age, i.branch_id, i.issuing_branch_id,
+       m.customer_id, 0.10, round(v.total / 1.10, 2), v.total - round(v.total / 1.10, 2)
+FROM (VALUES
+    ('019a0000-0008-7000-8000-000000000021'::uuid, '019a0000-0009-7000-8000-000000000006'::uuid,  0.00,  4),
+    ('019a0000-0008-7000-8000-000000000023'::uuid, '019a0000-0009-7000-8000-000000000007'::uuid, 35.00, 14),
+    ('019a0000-0008-7000-8000-000000000024'::uuid, '019a0000-0009-7000-8000-000000000005'::uuid,  0.00,  1)
+) AS v(id, order_id, total, age)
+JOIN orders o ON o.id = v.order_id
+JOIN invoices i ON i.id = o.invoice_id
+JOIN measurements m ON m.id = o.measurement_id;
+
+INSERT INTO invoice_items (id, invoice_id, kind, description, quantity, unit_price, line_total) VALUES
+    ('019a0000-000c-7000-8000-000000000021', '019a0000-0008-7000-8000-000000000021', 'repair', 'Repair: Sleeve length needs shortening',        1.00,  0.00,  0.00),
+    ('019a0000-000c-7000-8000-000000000022', '019a0000-0008-7000-8000-000000000021', 'repair', 'Repair: Collar stitching came loose',           1.00,  0.00,  0.00),
+    ('019a0000-000c-7000-8000-000000000023', '019a0000-0008-7000-8000-000000000023', 'repair', 'Repair: Customer requested wider cuffs',        1.00, 35.00, 35.00),
+    ('019a0000-000c-7000-8000-000000000024', '019a0000-0008-7000-8000-000000000024', 'repair', 'Repair: Reported stain, found to be pre-existing', 1.00,  0.00,  0.00);
+
+INSERT INTO invoice_payments (id, invoice_id, order_id, amount, payment_type, paid_at) VALUES
+    ('019a0000-000e-7000-8000-000000000021', '019a0000-0008-7000-8000-000000000023', NULL, 10.00, 'cash', CURRENT_DATE - 14);
+
 -- One repair in each status. Order 06 carries two, which is the case the
 -- per-repair history exists for: a second return does not overwrite the first.
-INSERT INTO order_repairs (id, order_id, reason, reported_on, charge, status, completed_at, notes) VALUES
-    ('019a0000-000d-7000-8000-000000000001', '019a0000-0009-7000-8000-000000000006', 'Sleeve length needs shortening',        CURRENT_DATE - 4,   0.00, 'open',        NULL,                       'Customer will collect on Thursday.'),
-    ('019a0000-000d-7000-8000-000000000002', '019a0000-0009-7000-8000-000000000006', 'Collar stitching came loose',           CURRENT_DATE - 8,   0.00, 'in_progress', NULL,                       NULL),
-    ('019a0000-000d-7000-8000-000000000003', '019a0000-0009-7000-8000-000000000007', 'Customer requested wider cuffs',        CURRENT_DATE - 14, 35.00, 'completed',   now() - interval '5 days',  'Chargeable — a change of mind rather than a fault.'),
-    ('019a0000-000d-7000-8000-000000000004', '019a0000-0009-7000-8000-000000000005', 'Reported stain, found to be pre-existing', CURRENT_DATE - 1, 0.00, 'cancelled',   NULL,                       'Nothing to rework.');
+INSERT INTO order_repairs (id, order_id, invoice_id, invoice_item_id, reason, reported_on, status, completed_at, notes) VALUES
+    ('019a0000-000d-7000-8000-000000000001', '019a0000-0009-7000-8000-000000000006', '019a0000-0008-7000-8000-000000000021', '019a0000-000c-7000-8000-000000000021', 'Sleeve length needs shortening',        CURRENT_DATE - 4,  'open',        NULL,                      'Customer will collect on Thursday.'),
+    ('019a0000-000d-7000-8000-000000000002', '019a0000-0009-7000-8000-000000000006', '019a0000-0008-7000-8000-000000000021', '019a0000-000c-7000-8000-000000000022', 'Collar stitching came loose',           CURRENT_DATE - 8,  'in_progress', NULL,                      NULL),
+    ('019a0000-000d-7000-8000-000000000003', '019a0000-0009-7000-8000-000000000007', '019a0000-0008-7000-8000-000000000023', '019a0000-000c-7000-8000-000000000023', 'Customer requested wider cuffs',        CURRENT_DATE - 14, 'completed',   now() - interval '5 days', 'Chargeable — a change of mind rather than a fault.'),
+    ('019a0000-000d-7000-8000-000000000004', '019a0000-0009-7000-8000-000000000005', '019a0000-0008-7000-8000-000000000024', '019a0000-000c-7000-8000-000000000024', 'Reported stain, found to be pre-existing', CURRENT_DATE - 1,  'cancelled',   NULL,                      'Nothing to rework.');
 
 -- Only stages actually acted on are stored; everything else is derived as
 -- pending. Stages are looked up by name because the reference seed lets

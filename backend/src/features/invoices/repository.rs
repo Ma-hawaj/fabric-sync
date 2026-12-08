@@ -103,7 +103,7 @@ fn order_specification(
     (!parts.is_empty()).then(|| parts.join(" · "))
 }
 
-/// Assemble invoice party, saved pricing, merchandise/card lines, and redemption records.
+/// Assemble invoice party, saved pricing, merchandise/card/repair lines, and redemption records.
 pub async fn fetch_invoice_detail(
     state: &AppState,
     invoice_id: Uuid,
@@ -111,6 +111,7 @@ pub async fn fetch_invoice_detail(
     let Some(invoice) = sqlx::query!(
         r#"
         SELECT
+            i.kind AS "kind!",
             i.id,
             i.invoice_number,
             i.invoice_date,
@@ -307,15 +308,14 @@ pub async fn fetch_invoice_detail(
         .collect();
 
     lines.extend(items.into_iter().map(|row| {
-        let is_gift_card = row.kind == "gift_card";
+        let kind = match row.kind.as_str() {
+            "gift_card" => InvoiceLineKind::GiftCard,
+            "material" => InvoiceLineKind::Material,
+            "repair" => InvoiceLineKind::Repair,
+            _ => InvoiceLineKind::Product,
+        };
         InvoiceDetailLine {
-            kind: if is_gift_card {
-                InvoiceLineKind::GiftCard
-            } else if row.kind == "material" {
-                InvoiceLineKind::Material
-            } else {
-                InvoiceLineKind::Product
-            },
+            kind,
             order_id: None,
             is_urgent: false,
             urgent_charge: 0.0,
@@ -333,6 +333,7 @@ pub async fn fetch_invoice_detail(
 
     Ok(Some(InvoiceDetailRows {
         invoice: InvoiceRecord {
+            kind: invoice.kind,
             id: invoice.id,
             invoice_number: invoice.invoice_number,
             date: invoice.invoice_date,
@@ -400,6 +401,7 @@ pub async fn fetch_invoice_detail(
 const SPEC: ListSpec = ListSpec {
     base_sql: r#"
         SELECT
+            i.kind,
             voucher.document_kind,
             voucher.sales_amount::float8 AS sales_amount,
             i.id,
@@ -484,8 +486,7 @@ const SPEC: ListSpec = ListSpec {
             LEFT JOIN branch prod ON prod.id = o.production_branch_id
             WHERE o.invoice_id = i.id
         ) agg ON true
-        -- Material, product and gift card lines live in their own table, so they need a
-        -- second aggregate to be counted alongside the tailoring orders.
+        -- Material, product, gift card and repair lines live in their own table.
         LEFT JOIN LATERAL (
             SELECT count(*) AS item_count,
                 array_agg(DISTINCT ii.description) FILTER (WHERE ii.kind = 'material') AS material_names
@@ -509,6 +510,7 @@ const SPEC: ListSpec = ListSpec {
     "#,
     columns: &[
         ("id", ColumnDef::new("id", ColumnKind::Uuid)),
+        ("kind", ColumnDef::new("kind", ColumnKind::Text)),
         (
             "invoiceNumber",
             ColumnDef::new("invoice_number", ColumnKind::Number),
@@ -604,46 +606,106 @@ pub async fn insert_invoice(
     // invoice_date is server-set (DEFAULT now()) and never taken from
     // input — staff promise a target_date instead. Returned so gift card
     // expiry is checked against the actual creation date.
-    sqlx::query!(
+    let created = insert_invoice_header(
+        tx,
+        &InvoiceHeader {
+            kind: "sale",
+            target_date: input.target_date,
+            branch_id: input.branch_id,
+            discount: input.discount,
+            discount_unit: input.discount_unit.as_str(),
+            total_price,
+            customer_id: input.customer_id,
+            gift_card_redeemed,
+            urgent_charge,
+            collection_method: input.collection_method.as_str(),
+            actor,
+            vat_rate,
+            taxable_amount,
+            vat_amount,
+            issuing_branch_id: input.issuing_branch_id,
+            delivery_charge: input.delivery_charge,
+        },
+    )
+    .await?;
+    Ok((created.id, created.invoice_date))
+}
+
+/// Everything a new `invoices` row is written with, so the sale and repair
+/// paths share one INSERT without a positional argument list.
+pub struct InvoiceHeader<'a> {
+    pub kind: &'a str,
+    pub target_date: Option<chrono::NaiveDate>,
+    pub branch_id: Option<Uuid>,
+    pub discount: f64,
+    pub discount_unit: &'a str,
+    pub total_price: f64,
+    pub customer_id: Option<Uuid>,
+    pub gift_card_redeemed: f64,
+    pub urgent_charge: f64,
+    pub collection_method: &'a str,
+    pub actor: &'a str,
+    pub vat_rate: f64,
+    pub taxable_amount: f64,
+    pub vat_amount: f64,
+    pub issuing_branch_id: Option<Uuid>,
+    pub delivery_charge: f64,
+}
+
+pub struct CreatedInvoice {
+    pub id: Uuid,
+    pub invoice_number: i64,
+    pub invoice_date: chrono::DateTime<chrono::Utc>,
+}
+
+pub async fn insert_invoice_header(
+    tx: &mut sqlx::PgTransaction<'_>,
+    header: &InvoiceHeader<'_>,
+) -> Result<CreatedInvoice, sqlx::Error> {
+    sqlx::query_as!(
+        CreatedInvoice,
         r#"
         INSERT INTO invoices (
+            kind,
             target_date, branch_id, discount, discount_unit,
             total_price, customer_id, gift_card_redeemed,
             urgent_charge, collection_method, created_by, vat_rate, taxable_amount, vat_amount,
             issuing_branch_id, issuing_branch_name, delivery_charge
         )
         VALUES (
-            $1, $2, $3::float8, $4, $5::float8, $6, $7::float8,
-            $8::float8, $9, $10, $11::float8, $12::float8, $13::float8,
-            $14, (SELECT name FROM branch WHERE id = $14), $15::float8
+            $1,
+            $2, $3, $4::float8, $5, $6::float8, $7, $8::float8,
+            $9::float8, $10, $11, $12::float8, $13::float8, $14::float8,
+            $15, (SELECT name FROM branch WHERE id = $15), $16::float8
         )
-        RETURNING id, invoice_date
+        RETURNING id, invoice_number AS "invoice_number!", invoice_date
         "#,
-        input.target_date,
-        input.branch_id,
-        input.discount,
-        input.discount_unit.as_str(),
-        total_price,
-        input.customer_id,
-        gift_card_redeemed,
-        urgent_charge,
-        input.collection_method.as_str(),
-        actor,
-        vat_rate,
-        taxable_amount,
-        vat_amount,
-        input.issuing_branch_id,
-        input.delivery_charge,
+        header.kind,
+        header.target_date,
+        header.branch_id,
+        header.discount,
+        header.discount_unit,
+        header.total_price,
+        header.customer_id,
+        header.gift_card_redeemed,
+        header.urgent_charge,
+        header.collection_method,
+        header.actor,
+        header.vat_rate,
+        header.taxable_amount,
+        header.vat_amount,
+        header.issuing_branch_id,
+        header.delivery_charge,
     )
     .fetch_one(&mut **tx)
     .await
-    .map(|row| (row.id, row.invoice_date))
 }
 
 /// Locks the invoice before reading its ledger in a separate statement.
 /// That later read observes any changes committed while lock acquisition
 /// waited. `None` means the invoice does not exist.
 pub struct LockedInvoice {
+    pub kind: String,
     pub delivery_charge: f64,
     pub collection_method: String,
     pub vat_rate: f64,
@@ -658,7 +720,7 @@ pub async fn lock_invoice(
 ) -> Result<Option<LockedInvoice>, sqlx::Error> {
     let row = sqlx::query!(
         r#"
-        SELECT invoice_date, vat_rate::float8 AS "vat_rate!", delivery_charge::float8 AS "delivery_charge!", collection_method
+        SELECT kind AS "kind!", invoice_date, vat_rate::float8 AS "vat_rate!", delivery_charge::float8 AS "delivery_charge!", collection_method
         FROM invoices
         WHERE id = $1
         FOR UPDATE
@@ -669,6 +731,7 @@ pub async fn lock_invoice(
     .await?;
 
     Ok(row.map(|row| LockedInvoice {
+        kind: row.kind,
         delivery_charge: row.delivery_charge,
         collection_method: row.collection_method,
         vat_rate: row.vat_rate,
@@ -971,6 +1034,147 @@ pub async fn insert_gift_card_item(
         invoice_id,
         gift_card_id,
         description,
+        amount,
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(())
+}
+
+/// Adds one garment's line to a repair invoice and returns its id.
+pub async fn insert_repair_item(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    description: &str,
+    amount: f64,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        INSERT INTO invoice_items (
+            invoice_id, kind, description, quantity, unit_price, line_total
+        )
+        VALUES ($1, 'repair', $2, 1, $3::float8, $3::float8)
+        RETURNING id
+        "#,
+        invoice_id,
+        description,
+        amount,
+    )
+    .fetch_one(&mut **tx)
+    .await
+}
+
+pub async fn reprice_repair_line(
+    tx: &mut sqlx::PgTransaction<'_>,
+    item_id: Uuid,
+    description: &str,
+    amount: f64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        UPDATE invoice_items
+        SET description = $2, unit_price = $3::float8, line_total = $3::float8
+        WHERE id = $1 AND kind = 'repair'
+        "#,
+        item_id,
+        description,
+        amount,
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(())
+}
+
+pub async fn repair_line_total(
+    tx: &mut sqlx::PgTransaction<'_>,
+    item_id: Uuid,
+) -> Result<f64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"SELECT line_total::float8 AS "total!" FROM invoice_items WHERE id = $1 AND kind = 'repair'"#,
+        item_id,
+    )
+    .fetch_one(&mut **tx)
+    .await
+}
+
+/// What the repair lines on an invoice add up to, VAT included.
+pub async fn repair_lines_total(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<f64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT COALESCE(SUM(line_total), 0)::float8 AS "total!"
+        FROM invoice_items WHERE invoice_id = $1 AND kind = 'repair'
+        "#,
+        invoice_id,
+    )
+    .fetch_one(&mut **tx)
+    .await
+}
+
+/// Writes the total and its VAT snapshot together so they cannot disagree.
+pub async fn set_invoice_money(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    total: f64,
+    taxable: f64,
+    vat: f64,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        UPDATE invoices
+        SET total_price = $2::float8, taxable_amount = $3::float8, vat_amount = $4::float8
+        WHERE id = $1
+        "#,
+        invoice_id,
+        total,
+        taxable,
+        vat,
+    )
+    .execute(&mut **tx)
+    .await?;
+
+    Ok(())
+}
+
+/// Credits one repair's line. `request_id` is the repair's id, so cancelling
+/// twice is a unique violation instead of a second credit.
+pub async fn insert_repair_cancellation(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    repair_id: Uuid,
+    item_id: Uuid,
+    hash: &[u8],
+    amount: f64,
+    actor: &str,
+) -> Result<(), sqlx::Error> {
+    let return_id = sqlx::query!(
+        r#"
+        INSERT INTO invoice_returns (invoice_id, request_id, request_hash, reason, amount, created_by, kind)
+        VALUES ($1, $2, $3, 'Repair cancelled', $4::float8, $5, 'cancellation')
+        RETURNING id
+        "#,
+        invoice_id,
+        repair_id,
+        hash,
+        amount,
+        actor,
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    // The history reads a return's lines, so the credit names what it voided.
+    sqlx::query!(
+        r#"
+        INSERT INTO invoice_return_lines
+            (return_id, item_id, description, quantity, amount, restocked)
+        SELECT $1, i.id, i.description, 1, $3::float8, false
+        FROM invoice_items i WHERE i.id = $2
+        "#,
+        return_id.id,
+        item_id,
         amount,
     )
     .execute(&mut **tx)

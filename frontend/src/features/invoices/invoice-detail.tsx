@@ -1,3 +1,4 @@
+import { invoiceReference } from '@/features/invoices/lib/invoice-reference'
 import { NotificationDialog } from '@/features/notifications/notification-dialog'
 import { NotificationHistory } from '@/features/notifications/notification-history'
 import {
@@ -52,6 +53,7 @@ const LINE_KIND_LABELS: Record<InvoiceLine['kind'], string> = {
   product: 'Product',
   material: 'Material',
   gift_card: 'Gift Card',
+  repair: 'Repair',
 }
 
 /** Render saved tax, prepaid value, tender, and the document kind for one invoice. */
@@ -106,7 +108,7 @@ export function InvoiceDetailPage({ invoiceId }: { invoiceId: string }) {
           </div>
           <div>
             <h1 className="text-2xl font-semibold leading-tight tracking-tight">
-              Invoice INV-{detail.invoiceNumber}
+              Invoice {invoiceReference(detail.kind, detail.invoiceNumber)}
             </h1>
             <p className="text-muted-foreground">
               {new Date(invoice.date).toLocaleString()}
@@ -173,7 +175,12 @@ export function InvoiceDetailPage({ invoiceId }: { invoiceId: string }) {
 
           <Button
             variant="outline"
-            disabled={detail.hasAdjustments}
+            disabled={detail.hasAdjustments || detail.kind === 'repair'}
+            title={
+              detail.kind === 'repair'
+                ? 'Change a repair invoice from its repair.'
+                : undefined
+            }
             onClick={() =>
               void navigate({
                 to: '/invoices/$invoiceId/edit',

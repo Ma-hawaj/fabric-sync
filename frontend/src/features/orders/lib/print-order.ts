@@ -7,10 +7,11 @@ import { printHtmlDocument } from '@/lib/print-document'
  * request goes through `apiClient` and carries an Authorization header.
  */
 export async function printOrderDocument(orderId: string): Promise<void> {
-  const { data: html } = await apiClient.get<string>(
-    `/orders/${orderId}/document`,
-    { responseType: 'text' },
-  )
-
-  await printHtmlDocument(html, 'order')
+  await printHtmlDocument(async () => {
+    const { data: html } = await apiClient.get<string>(
+      `/orders/${orderId}/document`,
+      { responseType: 'text' },
+    )
+    return html
+  }, 'order')
 }

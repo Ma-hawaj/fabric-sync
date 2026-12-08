@@ -19,7 +19,10 @@ SQLx applies the files in version order:
    the stock location, and a description/unit snapshot; they share the existing
    return-credit and refund tables. Gift-card issuer attribution, replacement
    links, original-card traversal, and the invoice voucher-accounting view are
-   part of this original baseline. A card may have at most one direct replacement;
+   part of this original baseline. A repair is billed on its own invoice
+   (`invoices.kind = 'repair'`, one `repair` line per garment, several repairs per
+   invoice); `order_repairs.invoice_id`/`invoice_item_id` are required and the
+   repair holds no money of its own. A card may have at most one direct replacement;
    sale history stays attached to the original card. Legacy orders may have an
     unknown fabric source with a null material reference; shop/customer material
     constraints remain enforced. The staff-editable design catalog carries a
@@ -32,7 +35,10 @@ SQLx applies the files in version order:
     attempts, and webhook storage. Invoice, pickup, repair-ready, and gift-card
    sends use the same delivery queue and require a parent request through
    mandatory foreign keys. Manual previews create no outstanding work
-   until approved, and existing/imported records are not backfilled.
+   until approved, and existing/imported records are not backfilled. Staff
+   dismissals of outstanding requests are stored beside the immutable requests;
+   a dismissed request leaves the attention queue until restored, superseded by
+   a newer request, or followed by an approved send.
 3. `0003_readiness_and_revisions.sql` creates the invoice-readiness view and the
    triggers that serialize related writes and invalidate outdated previews.
    Readiness excludes closed orders, and credits/refunds invalidate previews.

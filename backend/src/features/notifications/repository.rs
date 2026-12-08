@@ -26,7 +26,7 @@ pub async fn repair_ready_context(
 ) -> Result<RepairReadyContext, AppError> {
     sqlx::query_as(
         "SELECT o.order_number, i.invoice_number, r.status, oc.outcome, r.completed_at,
-                GREATEST(r.charge - r.received_amount, 0)::float8 AS balance,
+                COALESCE((SELECT balance_due::float8 FROM invoice_balances WHERE invoice_id = r.invoice_id), 0)::float8 AS balance,
                 b.name AS branch_name, c.id AS customer_id, c.name, c.mobile_no,
                 c.whatsapp_notifications_enabled AS enabled,
                 readable_measurement_id(c.customer_number, m.measurement_number) AS measurement
@@ -773,7 +773,9 @@ pub async fn select_recipients(
 
 pub async fn approve(conn: &mut PgConnection, id: Uuid, actor: &str) -> Result<(), AppError> {
     sqlx::query(
-        "UPDATE notifications SET state='approved',approved_by=$2,approved_at=now() WHERE id=$1",
+        // The write time, not the transaction start: dismissals are ordered
+        // against it, and one can commit while this transaction is open.
+        "UPDATE notifications SET state='approved',approved_by=$2,approved_at=clock_timestamp() WHERE id=$1",
     )
     .bind(id)
     .bind(actor)
@@ -1181,4 +1183,47 @@ pub async fn sends(db: &PgPool, id: Uuid) -> Result<Vec<History>, AppError> {
          ORDER BY n.approved_at DESC, n.id DESC
         "#,
     ).bind(id).fetch_all(db).await?)
+}
+
+/// Hide an outstanding request from the attention queue without sending it.
+pub async fn dismiss_request(db: &PgPool, request: Uuid, by: &str) -> Result<(), AppError> {
+    // Dismissing doesn't cancel delivery, so it must not hide messages the
+    // worker is still going to send.
+    let queued: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM notifications n \
+         JOIN notification_recipients r ON r.notification_id = n.id \
+         WHERE n.notification_request_id = $1 AND r.selected \
+           AND r.status IN ('queued', 'submitting'))",
+    )
+    .bind(request)
+    .fetch_one(db)
+    .await?;
+    if queued {
+        return Err(AppError::Conflict(
+            "Messages for this notification are still queued for delivery.".into(),
+        ));
+    }
+    let result = sqlx::query(
+        "INSERT INTO notification_dismissals(request_id, dismissed_by) \
+         SELECT id, $2 FROM notification_requests WHERE id = $1 \
+         ON CONFLICT (request_id) DO UPDATE \
+         SET dismissed_by = EXCLUDED.dismissed_by, dismissed_at = clock_timestamp()",
+    )
+    .bind(request)
+    .bind(by)
+    .execute(db)
+    .await?;
+    if result.rows_affected() == 0 {
+        return Err(AppError::NotFound("Notification request not found.".into()));
+    }
+    Ok(())
+}
+
+/// Undo a dismissal so the request needs attention again.
+pub async fn restore_request(db: &PgPool, request: Uuid) -> Result<(), AppError> {
+    sqlx::query("DELETE FROM notification_dismissals WHERE request_id = $1")
+        .bind(request)
+        .execute(db)
+        .await?;
+    Ok(())
 }

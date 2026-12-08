@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT line_total::float8 AS \"total!\" FROM invoice_items WHERE id = $1 AND kind = 'repair'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "total!",
+        "type_info": "Float8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "86e48456379b2d34349f41fcfd1ec58b2ae68a72a33cd3d980707ce6e45896b9"
+}

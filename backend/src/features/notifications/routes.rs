@@ -19,6 +19,10 @@ pub fn router() -> Router<AppState> {
             post(handlers::disable_auto_reply),
         )
         .route(
+            "/notifications/requests/:id/dismissal",
+            post(handlers::dismiss).delete(handlers::restore),
+        )
+        .route(
             "/invoices/:id/notifications",
             get(handlers::history).post(handlers::prepare),
         )

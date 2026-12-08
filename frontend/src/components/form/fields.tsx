@@ -129,10 +129,14 @@ export function NumberField({
   step,
   format,
   showControls = false,
+  inputMode,
 }: FieldProps &
   Pick<NumberFieldPrimitive.Root.Props, 'min' | 'max' | 'step' | 'format'> & {
     unit?: string
     showControls?: boolean
+    /** Overrides the on-screen keyboard Base UI picks. Without a `min >= 0`
+     * it falls back to the full text keyboard on iOS (for the minus key). */
+    inputMode?: 'numeric' | 'decimal'
   }) {
   return (
     <form.Field name={name as never}>
@@ -165,6 +169,7 @@ export function NumberField({
               <NumberFieldPrimitive.Input
                 render={<InputGroupInput />}
                 id={field.name}
+                inputMode={inputMode}
                 aria-invalid={field.state.meta.errors.length > 0}
                 onBlur={field.handleBlur}
               />

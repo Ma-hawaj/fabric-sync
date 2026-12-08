@@ -1,7 +1,8 @@
 import type { ReadinessFields } from '@/features/notifications/readiness-controls'
 import type { PaymentStatus, PaymentType } from './invoices'
 
-export type InvoiceLineKind = 'order' | 'product' | 'material' | 'gift_card'
+export type InvoiceLineKind =
+  'order' | 'product' | 'material' | 'gift_card' | 'repair'
 
 export interface InvoiceParty {
   name: string
@@ -82,6 +83,8 @@ export interface InvoicePayment {
 
 /** Shape of GET /invoices/:id. */
 export interface InvoiceDetail extends ReadinessFields {
+  /** A repair is billed on its own invoice, separate from the sale. */
+  kind?: 'sale' | 'repair'
   documentKind?: 'tax_invoice' | 'redemption_receipt'
   issuingBranchName?: string | null
   createdBy: string | null

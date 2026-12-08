@@ -45,20 +45,25 @@ export interface OrderStageEntry {
 // A return for rework. An order can accumulate several over its life. A
 // repair is tracked by its own record and status, not a second pass through
 // the order's stage checklist. Once completed it is handed back via the
-// receive step (`received`), optionally with money taken at handover (stored
-// on the repair itself — the invoice ledger is untouched). A measurement fix
+// receive step (`received`). Every repair has its own invoice, free ones
+// included: the invoice is the only place the price lives, and handover money
+// is a payment on it. A measurement fix
 // is a new customer measurement row referenced by `fixedMeasurementId`; the
 // order's own snapshot never moves.
 export interface OrderRepair {
   id: string
+  invoiceId: string
+  invoiceNumber: number
   reason: string
   reportedOn: string
+  /** What the customer pays for the repair, VAT included. */
   charge: number
+  invoiceTotal: number
+  balanceDue: number
+  paymentStatus: 'paid' | 'partial' | 'unpaid'
   status: RepairStatus
   completedAt: string | null
   receivedAt: string | null
-  receivedAmount: number
-  receivedPaymentType: PaymentType | null
   fixedMeasurementId: string | null
   notes: string | null
 }
@@ -71,17 +76,20 @@ export interface RepairListItem {
   orderNumber: number
   invoiceId: string
   invoiceNumber: number
+  repairInvoiceId: string
+  repairInvoiceNumber: number
   customerName: string
   customerMobile: string
   material: string
   reason: string
   reportedOn: string
   charge: number
+  invoiceTotal: number
+  balanceDue: number
+  paymentStatus: 'paid' | 'partial' | 'unpaid'
   status: RepairStatus
   completedAt: string | null
   receivedAt: string | null
-  receivedAmount: number
-  receivedPaymentType: PaymentType | null
   fixedMeasurementId: string | null
   notes: string | null
 }

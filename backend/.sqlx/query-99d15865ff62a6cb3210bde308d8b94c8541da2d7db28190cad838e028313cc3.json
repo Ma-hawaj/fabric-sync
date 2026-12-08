@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT unit_price::float8 AS \"charge!\"\n        FROM invoice_items\n        WHERE id = $1 AND kind = 'repair'\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "charge!",
+        "type_info": "Float8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "99d15865ff62a6cb3210bde308d8b94c8541da2d7db28190cad838e028313cc3"
+}

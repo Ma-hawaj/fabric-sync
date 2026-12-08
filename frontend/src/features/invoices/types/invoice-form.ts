@@ -22,6 +22,7 @@ export interface InvoiceOrderDraft {
       InvoiceOrderDraft,
       | 'materialSource'
       | 'materialId'
+      | 'customerMaterialBasePrice'
       | 'materialAmount'
       | 'thobeType'
       | 'fPocket'
@@ -48,6 +49,9 @@ export interface InvoiceOrderDraft {
 
   materialSource: 'shop' | 'customer' | 'unknown'
   customerMaterialDescription: string
+  // Tailoring base for customer fabric, set by staff. Blank uses the
+  // configured default.
+  customerMaterialBasePrice: NumberInput
   materialId: string
   materialAmount: NumberInput
   // Shop stock source and production workshop are chosen independently.
@@ -186,6 +190,7 @@ export function createEmptyOrder(
     moreDetails: '',
     materialSource: 'shop',
     customerMaterialDescription: '',
+    customerMaterialBasePrice: '',
     materialId: '',
     materialAmount: '',
     materialLocationId: '',

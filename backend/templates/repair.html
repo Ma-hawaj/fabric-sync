@@ -1,5 +1,7 @@
 {#
-  The repair slip. Edit this file to change how a printed repair receipt looks.
+  The repair slip: the workshop's work ticket. It carries no money — the
+  customer's document is the repair invoice (printed from the invoice endpoint).
+  Edit this file to change how it looks.
 
   Set INVOICE_TEMPLATE_DIR to the templates directory and the changes show up
   on the next request, with no rebuild. Unset, the copy compiled into the
@@ -12,15 +14,13 @@
 
   Available:
     repair   — one OrderRepair (see orders/types.rs): reason, reportedOn,
-               charge, status, completedAt, receivedAt, receivedAmount,
-               receivedPaymentType, fixedMeasurementId, notes
+               invoiceNumber, status, completedAt, receivedAt,
+               fixedMeasurementId, notes
     order    — GET /orders/:id (OrderDetail, flattened): orderNumber,
                customerName, customerMobile, material, invoiceNumber, …
     reported_on — the repair's reported date, pre-formatted (YYYY-MM-DD)
     completed_at / received_at — timestamps, pre-formatted, or empty
     company  — COMPANY_* env vars (see config.rs InvoiceBranding)
-    currency — "BHD"
-    amounts  — pre-formatted money: charge, receivedAmount
     measurement_changes — before→after diff for the fix: field, label,
                before, after (only changed fields; empty when no fix)
     has_fix  — true once a measurement fix has been recorded
@@ -263,10 +263,8 @@
         <dd>{{ completed_at or '—' }}</dd>
         <dt>Collected</dt>
         <dd>{{ received_at or '—' }}</dd>
-        <dt>Charge ({{ currency }})</dt>
-        <dd class="num">{{ amounts.charge }}</dd>
-        <dt>Collected ({{ currency }})</dt>
-        <dd class="num">{{ amounts.receivedAmount }}{% if repair.receivedPaymentType %} · {{ repair.receivedPaymentType }}{% endif %}</dd>
+        <dt>Repair invoice</dt>
+        <dd class="num">REP-{{ repair.invoiceNumber }}</dd>
       </dl>
     </section>
     </div>

@@ -2,7 +2,9 @@
    use one large diagram with the first order's designs, then compact order rows.
    `sheets`: order (OrderDetail), invoiceDateTime, thobValues, rows.
    Each row contains order, thobeType, designs and designNote.
-   `target_date` is the invoice's formatted promised date, or absent. #}
+   Each row also carries materialMeters, the pre-formatted fabric length.
+   `target_date` is the invoice's formatted promised date, or absent (the box is then omitted).
+   Each sheet carries balanceDue, the invoice's pre-formatted outstanding balance; `currency` is its code. #}
 {%- macro thobe_ellipse(e) -%}
   <ellipse class="thob-garment" cx="{{ e.cx }}" cy="{{ e.cy }}" rx="{{ e.rx }}" ry="{{ e.ry }}"{% if e.transform %} transform="{{ e.transform }}"{% endif %}{% if e.stroke_width %} stroke-width="{{ e.stroke_width }}"{% endif %} />
 {%- endmacro -%}
@@ -16,9 +18,11 @@
     {% endif %}
   </div>
 {%- endmacro -%}
-{%- macro material_name(item) -%}
-  <span class="material-name">{{ item.material }}</span>
-  {% if item.materialSku %}<strong class="material-sku">SKU: {{ item.materialSku }}</strong>{% endif %}
+{%- macro material_name(row) -%}
+  {% set item = row.order %}
+  {% if item.materialSku %}<strong class="material-sku">{{ item.materialSku }}</strong>
+  {% else %}<span class="material-name">{{ item.material }}</span>{% endif %}
+  <span class="material-meters" dir="ltr">{{ row.materialMeters }} m</span>
   {% if item.materialSource == 'customer' %}<span class="material-source">Customer material</span>{% endif %}
 {%- endmacro -%}
 {%- macro order_reference(item) -%}
@@ -77,6 +81,9 @@
       .target-date { display: inline-flex; align-items: baseline; gap: 8px; max-width: 100%; margin-top: 5px; padding: 4px 6px; border: 1px solid var(--accent); color: var(--accent); background: #faf3f4; }
       .target-date span { font-size: 10px; font-weight: 600; }
       .target-date strong { font-size: 16px; font-weight: 700; }
+      .balance-due { display: flex; justify-content: flex-end; align-items: baseline; gap: 8px; margin-top: 4px; }
+      .balance-due span { font-size: 10px; font-weight: 600; }
+      .balance-due strong { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
       .sheet-summary { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 14px; padding: 3px 0 5px; margin-bottom: 6px; border-bottom: 1px dotted var(--rule); break-after: avoid; }
       .order-count { font-size: 13px; }
       .measurement-summary { display: flex; flex-wrap: wrap; gap: 14px; margin: 0; }
@@ -88,7 +95,8 @@
       .primary-order { display: grid; grid-template-columns: 140px minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
       .primary-material { grid-column: 1; grid-row: 1; padding: 4px 6px; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); text-align: center; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
       .material-name { display: block; }
-      .material-sku { display: block; color: var(--accent); font-size: 11px; font-weight: 700; }
+      .material-sku { display: block; color: var(--accent); font-size: 14px; font-weight: 700; }
+      .material-meters { display: block; font-size: 13px; font-weight: 700; }
       .material-source { display: block; color: var(--muted); font-size: 8px; font-weight: 400; }
       .primary-type { grid-column: 2; grid-row: 1; display: flex; align-items: center; gap: 12px; padding: 4px 8px; border-bottom: 1px solid var(--rule); }
       .primary-note { grid-column: 2; grid-row: 2; display: flex; align-items: baseline; gap: 12px; padding: 4px 8px; border-bottom: 1px solid var(--rule); }
@@ -151,7 +159,8 @@
           <h2>Orders No</h2>
           <div class="doc-number">INV-{{ order.invoiceNumber }}</div>
           <div class="doc-date">{{ sheet.invoiceDateTime }}</div>
-          <div class="target-date"><span>Target date</span><strong dir="ltr">{{ target_date or 'Not set' }}</strong></div>
+          {% if target_date %}<div class="target-date"><span>Target date</span><strong dir="ltr">{{ target_date }}</strong></div>{% endif %}
+          <div class="balance-due"><span>Balance</span><strong dir="ltr">{{ currency }} {{ sheet.balanceDue }}</strong></div>
         </div>
       </header>
       <section class="sheet-summary">
@@ -167,7 +176,7 @@
         <article class="order-row" data-order-id="{{ item.id }}" aria-label="Order ORD-{{ item.orderNumber }}">
           {% if loop.first %}
           <div class="primary-order">
-            <div class="primary-material" dir="auto">{{ material_name(item) }}</div>
+            <div class="primary-material" dir="auto">{{ material_name(row) }}</div>
             <div class="primary-type">{{ thobe_type(row) }}{{ order_reference(item) }}</div>
             <div class="primary-note"><span class="note-label">More details</span>{{ order_note(row) }}</div>
             <div class="primary-designs" style="--design-count: {{ row.designs | length or 1 }}">
@@ -220,7 +229,7 @@
           {% else %}
           <div class="compact-heading">
             <div class="compact-type">{{ thobe_type(row, true) }}</div>
-            <div class="compact-material" dir="auto">{{ material_name(item) }}</div>
+            <div class="compact-material" dir="auto">{{ material_name(row) }}</div>
             <div class="compact-note"><span class="note-label">More details</span>{{ order_note(row) }}</div>
           </div>
           <div class="compact-designs" style="--design-count: {{ row.designs | length or 1 }}">

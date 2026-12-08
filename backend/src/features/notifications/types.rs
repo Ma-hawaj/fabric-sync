@@ -28,6 +28,9 @@ pub struct Snapshot {
     pub repair_id: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invoice_number: Option<i64>,
+    /// `repair` for a repair invoice, which is numbered in its own series.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub invoice_kind: Option<String>,
     pub source_hash: String,
     pub revision: i64,
     pub body: String,
@@ -133,6 +136,7 @@ pub struct History {
 #[derive(Debug, Serialize, FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct AttentionRow {
+    pub request_id: Uuid,
     pub entity_id: Uuid,
     pub reference: String,
     pub invoice_id: Option<Uuid>,
@@ -164,6 +168,7 @@ pub struct AttentionRow {
     pub error_message: Option<String>,
     #[sqlx(json)]
     pub previous_version: Value,
+    pub dismissed_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Serialize, FromRow)]

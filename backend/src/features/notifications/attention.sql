@@ -134,7 +134,7 @@ WITH current_requests AS NOT MATERIALIZED (
         AND coalesce(chosen.invoice_id, chosen.gift_card_id) = coalesce(current.invoice_id, current.gift_card_id)
     LEFT JOIN outcomes result ON result.request_id = chosen.request_id
 ), attention AS (
-    SELECT c.entity_id, c.reference, c.invoice_id, c.invoice_number, c.branch_name,
+    SELECT c.request_id, c.entity_id, c.reference, c.invoice_id, c.invoice_number, c.branch_name,
            c.gift_card_id, c.gift_card_code, c.repair_id, c.order_id, c.repair_reason,
            c.customers, c.customer_name, c.customer_mobile, c.kind, c.eligible,
            r.notification_id, r.approved_at AS last_attempt_at,
@@ -152,9 +152,14 @@ WITH current_requests AS NOT MATERIALIZED (
            CASE WHEN r.request_id = c.request_id THEN r.error_message END AS error_message,
            CASE WHEN r.request_id <> c.request_id THEN jsonb_build_object('status', r.status,
                'recipients', r.recipients, 'errorMessage', r.error_message)
-               ELSE 'null'::jsonb END AS previous_version
+               ELSE 'null'::jsonb END AS previous_version,
+           -- A send approved after the dismissal means staff changed their mind.
+           CASE WHEN d.dismissed_at > coalesce(CASE WHEN r.request_id = c.request_id THEN r.approved_at END, '-infinity')
+               THEN d.dismissed_at END AS dismissed_at
     FROM contexts c LEFT JOIN chosen_results r ON r.current_request_id = c.request_id
+    LEFT JOIN notification_dismissals d ON d.request_id = c.request_id
     WHERE c.eligible OR r.notification_id IS NOT NULL
 )
-SELECT *, eligible AND status IN ('not_sent', 'failed', 'uncertain', 'delayed') AS needs_attention
+SELECT *, eligible AND dismissed_at IS NULL
+           AND status IN ('not_sent', 'failed', 'uncertain', 'delayed') AS needs_attention
 FROM attention

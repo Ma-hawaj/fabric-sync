@@ -48,6 +48,7 @@ export const orderDraftSchema = z
     moreDetails: z.string(),
     materialSource: z.enum(['shop', 'customer', 'unknown']),
     customerMaterialDescription: z.string(),
+    customerMaterialBasePrice: numberInputSchema,
     materialId: z.string(),
     materialAmount: numberInputSchema,
     materialLocationId: z.string(),
@@ -89,6 +90,19 @@ export const orderDraftSchema = z
         code: 'custom',
         message: 'Describe the customer material.',
         path: ['customerMaterialDescription'],
+      })
+    }
+    if (
+      order.materialSource === 'customer' &&
+      order.customerMaterialBasePrice !== '' &&
+      (!isMoney(order.customerMaterialBasePrice) ||
+        order.customerMaterialBasePrice <= 0)
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        message:
+          'Enter a tailoring price above zero with at most two decimal places.',
+        path: ['customerMaterialBasePrice'],
       })
     }
     if (
