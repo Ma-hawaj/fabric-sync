@@ -3,7 +3,7 @@
 export interface MaterialFamily {
   id: string
   name: string
-  // Null only on a family migrated from colours that had no price.
+  // Null only on a family imported from a sheet with no prices.
   juniorPrice: number | null
   normalPrice: number | null
   largePrice: number | null

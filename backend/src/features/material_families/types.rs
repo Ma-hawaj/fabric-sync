@@ -9,7 +9,7 @@ pub struct MaterialFamily {
     pub id: Uuid,
     pub name: String,
     /// The price every colour in the family sells at unless it has its own.
-    /// `None` only on a family migrated from colours that had no price.
+    /// `None` only on a family imported from a sheet with no prices.
     pub junior_price: Option<f64>,
     pub normal_price: Option<f64>,
     pub large_price: Option<f64>,

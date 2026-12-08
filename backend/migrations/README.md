@@ -15,7 +15,10 @@ SQLx applies the files in version order:
    taxable/VAT amounts so later configuration changes cannot alter issued tax figures. The invoice charge column stores the computed sum of its
    order charges. Numeric measurements use three decimal places to preserve
    eighth-inch fractions. Armhole has an optional second number
-   (`armhole_second`) for armholes recorded as two ("22-33"). Gift card recipient names and phone numbers are
+   (`armhole_second`) for armholes recorded as two ("22-33"). Fabric families
+   (`material_families`) own the junior/normal/large price their colours share;
+   `materials.family_id` links a colour to its family, and a colour's own
+   prices are an optional override (effective price `COALESCE(colour, family)`). Gift card recipient names and phone numbers are
    declared here. Direct material sales are invoice items with a material reference,
    the stock location, and a description/unit snapshot; they share the existing
    return-credit and refund tables. Gift-card issuer attribution, replacement
@@ -54,13 +57,6 @@ SQLx applies the files in version order:
    settings (including an optional link button), durable per-customer cooldowns,
    and a message-ID-deduplicated reply queue independent of approved business
    notifications.
-6. `0006_material_families.sql` adds `material_families`, which carry the
-   garment price shared by a fabric's colours, and replaces the free-text
-   `materials.family` with a `family_id` reference. A colour's own prices
-   become an optional override. Existing families are created from the old
-   text values, priced at their colours' most common price; no priced
-   colour's effective price changes, and an unpriced colour in a priced
-   family now sells at the family price.
 
 The core schema also holds each production stage's staff list
 (`order_stage_workers`: stage id + Zitadel user id). Only those people can be

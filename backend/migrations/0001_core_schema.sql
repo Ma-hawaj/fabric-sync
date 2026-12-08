@@ -26,15 +26,30 @@ CREATE TABLE customers (
     UNIQUE (name, mobile_no)
 );
 
+-- A fabric family ("Zabrjad") groups the colours of one fabric ("Zabrjad 1",
+-- "Zabrjad 2", ...) and owns the junior/normal/large price they share.
+-- Repricing a family reprices every colour without its own price; issued
+-- invoices are unaffected because they snapshot unit prices.
+CREATE TABLE material_families (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    name TEXT NOT NULL UNIQUE CHECK (btrim(name) <> ''),
+    junior_price NUMERIC(10, 2) CHECK (junior_price >= 0),
+    normal_price NUMERIC(10, 2) CHECK (normal_price >= 0),
+    large_price NUMERIC(10, 2) CHECK (large_price >= 0),
+    CHECK ((junior_price IS NULL AND normal_price IS NULL AND large_price IS NULL)
+        OR (junior_price IS NOT NULL AND normal_price IS NOT NULL AND large_price IS NOT NULL))
+);
+
 CREATE TABLE materials (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     name TEXT NOT NULL,
     sku TEXT,
     unit TEXT NOT NULL DEFAULT 'meters',
-    -- Fabric family grouping a fabric's colour variants ("Zabrjad 1" and
-    -- "Zabrjad 2" are both family "Zabrjad"), so the inventory table can
-    -- cluster them behind one filter. NULL on rows that need no grouping.
-    family TEXT,
+    -- The family this colour belongs to; NULL for a material outside any
+    -- family, which prices itself.
+    family_id UUID REFERENCES material_families(id),
+    -- A colour's own price: an optional override of its family's. The price
+    -- a colour sells at is COALESCE(colour, family).
     junior_price NUMERIC(10, 2) CHECK (junior_price >= 0),
     normal_price NUMERIC(10, 2) CHECK (normal_price >= 0),
     large_price NUMERIC(10, 2) CHECK (large_price >= 0),
