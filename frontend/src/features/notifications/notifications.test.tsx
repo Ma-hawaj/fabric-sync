@@ -213,6 +213,19 @@ describe('notification attention queue', () => {
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 
+  it('does not offer dismissal while messages are still queued', () => {
+    mount([
+      row('invoice-42', {
+        status: 'delayed',
+        notificationId: 'n1',
+        recipientCount: 1,
+        queuedCount: 1,
+      }),
+    ])
+    fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
+    expect(screen.queryByRole('menuitem', { name: "Don't send" })).toBeNull()
+  })
+
   it('restores a dismissed notification from history', async () => {
     vi.mocked(apiClient.delete).mockResolvedValue({ data: undefined })
     mount(

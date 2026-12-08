@@ -10,6 +10,7 @@ import {
   attentionLabels,
   attentionLabel,
   attentionTones,
+  canDismiss,
   needsDeliveryCheck,
   notificationTypeLabels,
   notificationTypeOptions,
@@ -228,7 +229,7 @@ export function getAttentionColumns({
             </Button>
             <RowActions
               items={[
-                ...(item.needsAttention
+                ...(canDismiss(item)
                   ? [
                       {
                         label: "Don't send",
@@ -253,8 +254,7 @@ export function getAttentionColumns({
                       {
                         label: open.label,
                         icon: ExternalLinkIcon,
-                        separatorBefore:
-                          item.needsAttention || !!item.dismissedAt,
+                        separatorBefore: canDismiss(item) || !!item.dismissedAt,
                         render: open.link,
                       },
                     ]

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
+import { ApiError } from '@/lib/api'
 import { parseAsInteger, parseAsStringLiteral, useQueryStates } from 'nuqs'
 import { RefreshCwIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -38,21 +39,30 @@ export function NotificationsPage() {
   const { mutateAsync: setDismissed } = dismissal
   const onDismiss = useCallback(
     (row: NotificationAttentionRow, dismissed: boolean) => {
-      const change = (value: boolean) =>
-        setDismissed({ requestId: row.requestId, dismissed: value })
-      toast.promise(change(dismissed), {
-        loading: dismissed ? 'Dismissing…' : 'Restoring…',
-        success: dismissed
-          ? {
-              message: `${row.reference} dismissed. It won't be sent.`,
-              action: {
-                label: 'Undo',
-                onClick: () => void change(false),
-              },
-            }
-          : `${row.reference} needs attention again.`,
-        error: 'The notification could not be updated. Try again.',
-      })
+      const change = (value: boolean) => {
+        const pending = setDismissed({
+          requestId: row.requestId,
+          dismissed: value,
+        })
+        toast.promise(pending, {
+          loading: value ? 'Dismissing…' : 'Restoring…',
+          success: value
+            ? {
+                message: `${row.reference} dismissed. It won't be sent.`,
+                action: { label: 'Undo', onClick: () => change(false) },
+              }
+            : `${row.reference} needs attention again.`,
+          error: (error) =>
+            error instanceof ApiError && error.status === 409
+              ? `${row.reference} still has messages queued for delivery, so it can't be dismissed.`
+              : value
+                ? 'The notification could not be dismissed. Try again.'
+                : 'The notification could not be restored. Try again.',
+        })
+        // toast.promise reports the failure; nothing else awaits it.
+        pending.catch(() => undefined)
+      }
+      change(dismissed)
     },
     [setDismissed],
   )

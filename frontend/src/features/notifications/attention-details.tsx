@@ -16,6 +16,7 @@ import {
   attentionLabels,
   attentionLabel,
   attentionTones,
+  canDismiss,
   needsDeliveryCheck,
   notificationTypeLabels,
 } from './attention-labels'
@@ -213,7 +214,7 @@ export function AttentionDetails({
               </Button>
             )
           )}
-          {row.needsAttention && (
+          {canDismiss(row) && (
             <Button variant="ghost" onClick={() => onDismiss(row, true)}>
               <BellOffIcon />
               Don’t send

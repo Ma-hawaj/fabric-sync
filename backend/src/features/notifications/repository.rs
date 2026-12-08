@@ -773,7 +773,9 @@ pub async fn select_recipients(
 
 pub async fn approve(conn: &mut PgConnection, id: Uuid, actor: &str) -> Result<(), AppError> {
     sqlx::query(
-        "UPDATE notifications SET state='approved',approved_by=$2,approved_at=now() WHERE id=$1",
+        // The write time, not the transaction start: dismissals are ordered
+        // against it, and one can commit while this transaction is open.
+        "UPDATE notifications SET state='approved',approved_by=$2,approved_at=clock_timestamp() WHERE id=$1",
     )
     .bind(id)
     .bind(actor)
@@ -1183,6 +1185,22 @@ pub async fn sends(db: &PgPool, id: Uuid) -> Result<Vec<History>, AppError> {
 
 /// Hide an outstanding request from the attention queue without sending it.
 pub async fn dismiss_request(db: &PgPool, request: Uuid, by: &str) -> Result<(), AppError> {
+    // Dismissing doesn't cancel delivery, so it must not hide messages the
+    // worker is still going to send.
+    let queued: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM notifications n \
+         JOIN notification_recipients r ON r.notification_id = n.id \
+         WHERE n.notification_request_id = $1 AND r.selected \
+           AND r.status IN ('queued', 'submitting'))",
+    )
+    .bind(request)
+    .fetch_one(db)
+    .await?;
+    if queued {
+        return Err(AppError::Conflict(
+            "Messages for this notification are still queued for delivery.".into(),
+        ));
+    }
     let result = sqlx::query(
         "INSERT INTO notification_dismissals(request_id, dismissed_by) \
          SELECT id, $2 FROM notification_requests WHERE id = $1 \

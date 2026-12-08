@@ -1026,6 +1026,12 @@ async fn dismissed_requests_leave_the_queue_until_restored_or_sent(pool: PgPool)
     assert!(result[0].dismissed_at.is_none());
     assert!(result[0].needs_attention);
 
+    // Messages still queued for delivery can't be dismissed: they would send anyway.
+    let queued = approved(&pool, invoice, "invoice_updated", 0).await;
+    recipient(&pool, queued, "+97333445566", "queued").await;
+    let blocked = super::repository::dismiss_request(&pool, request, "staff").await;
+    assert!(matches!(blocked, Err(crate::error::AppError::Conflict(_))));
+
     let missing = super::repository::dismiss_request(&pool, Uuid::new_v4(), "staff").await;
     assert!(matches!(missing, Err(crate::error::AppError::NotFound(_))));
 }
