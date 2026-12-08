@@ -188,6 +188,7 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
       return {
         key: crypto.randomUUID(),
         originalOrderId: line.originalOrderId,
+        packageKey: line.packageKey ?? undefined,
         originalPricing: {
           inputs,
           basePrice: line.basePrice,
@@ -335,6 +336,11 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
     paymentType: payment.paymentType ?? '',
   }))
 
+  const packages = edit.packages.map(({ branchName, branchId, ...item }) => {
+    if (branchId) seeds.locationLabels.set(branchId, branchName ?? '')
+    return { ...item, branchId: branchId ?? '' }
+  })
+
   const values: InvoiceFormValues = {
     expectedVatRate: edit.vatRate,
     deliveryCharge: edit.deliveryCharge ?? 0,
@@ -350,6 +356,7 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
     discountUnit: edit.discountUnit,
     payments,
     customers,
+    packages,
     products,
     materials,
     giftCards,

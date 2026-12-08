@@ -179,6 +179,7 @@ Current backend routes, by feature module:
 | `orders`       | `GET /orders`, `PATCH /orders/:id`, `POST /orders/:id/collect`, `POST /orders/:id/stages/:stageId`, `PUT /orders/:id/stages/:stageId/assignee`, `GET /repairs`, `POST /repairs`, `PATCH /orders/:id/repairs/:repairId` |
 | `order_stages` | `GET /order-stages`, `POST /order-stages`, `PATCH /order-stages/:id`                                                                                                                                              |
 | `design_options` | `GET /design-options`, `POST /design-options`, `PATCH /design-options/:id`, `GET /design-options/:id/image` (public — an `<img>` can't send auth)                                                               |
+| `packages`     | `GET /packages`, `POST /packages`, `GET /packages/:id`, `PATCH /packages/:id`                                                                                                                                     |
 | `products`     | `GET /products`, `POST /products`, `PATCH /products/:id`, `POST /products/:id/stock`                                                                                                                              |
 | `gift_cards`   | `GET /gift-cards`, `POST /gift-cards`, `PATCH /gift-cards/:id`, `GET /gift-cards/by-code/:code`                                                                                                                   |
 | `users`        | `GET /users`                                                                                                                                                                                                      |
@@ -210,6 +211,12 @@ Path params use axum 0.7's `:id` syntax (0.8 switched to `{id}` — don't copy t
 - `invoices.invoice_number` and `created_at` exist for this: a tax invoice needs a human-readable number and an issue time, and the uuidv7 key and bare `invoice_date` gave neither.
 
 On the frontend, `features/invoices/lib/print-invoice.ts` fetches that HTML and writes it into a hidden iframe via `srcdoc`, then prints the frame. Two reasons it isn't a `<iframe src>` or a print route: the app shell (`__root.tsx` wraps _every_ route in the sidebar) never reaches the print output, and an ordinary `fetch` can carry an `Authorization` header once one exists. Reached from three places — the invoices table row action, the details sheet, and the invoice form's `Save & Export PDF`.
+
+## Packages
+
+A package is a staff-edited bundle (`packages` + `package_products`, administered at `/packages`): fixed products, `thobe_count` garments cut from shop fabric, one price. Fabrics qualify by their **normal** price falling in `min_fabric_price`..`max_fabric_price` (inclusive; both `NULL` means any fabric) — `FabricPriceRange::allows`, mirrored by the frontend's `fabricInRange`. The range is copied onto `invoice_packages`, and fabrics already on a saved sale stay selectable. Designs are covered by that price; the urgent charge is extra.
+
+Selling one writes **ordinary** orders and product lines that point at an `invoice_packages` row (name and price as sold), so stock, production tracking, totals and returns have no package-specific path. Each of those rows is priced at its **share** of the package price, split by list value (`invoices/packages.rs::allocate_package`) — which is what a return credits. The client sends only `packages[]` and a `packageKey` on each garment; the server expands the products. An edit that sends `originalPackageId` keeps the price and contents as sold. The printed invoice shows one priced row per package with its contents unpriced beneath it (`document.rs::printed_rows`). A packaged order's saved `price` is never retained as a catalog price on edit (`retained_pricing`).
 
 ## Thob design catalog
 

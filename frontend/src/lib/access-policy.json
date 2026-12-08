@@ -91,6 +91,26 @@
   },
   {
     "method": "GET",
+    "path": "/packages",
+    "roles": ["sales", "inventory"]
+  },
+  {
+    "method": "GET",
+    "path": "/packages/:id",
+    "roles": ["sales", "inventory"]
+  },
+  {
+    "method": "POST",
+    "path": "/packages",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "PATCH",
+    "path": "/packages/:id",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "GET",
     "path": "/locations",
     "roles": ["sales", "production", "inventory"]
   },

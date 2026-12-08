@@ -13,8 +13,16 @@ export function numberOrZero(value: NumberInput): number {
 
 // Each garment carries its calculated preview; an incomplete price counts
 // as zero in the summary and prevents submission.
+// A packaged thobe adds nothing itself: its package's price covers it.
 export function computeOrderLineTotal(order: InvoiceOrderDraft): number {
+  if (order.packageKey) return 0
   return typeof order.price === 'number' && order.price > 0 ? order.price : 0
+}
+
+export function computePackageTotal(
+  packages: ReadonlyArray<{ price: number }>,
+): number {
+  return Math.round(packages.reduce((sum, p) => sum + p.price, 0) * 100) / 100
 }
 
 export function computeOrderUrgentCharge(order: InvoiceOrderDraft): number {

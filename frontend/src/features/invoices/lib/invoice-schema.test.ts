@@ -920,3 +920,66 @@ describe('invoice customer identity and duplicates', () => {
     ).toEqual([])
   })
 })
+
+describe('packages', () => {
+  const item = {
+    key: 'a',
+    packageId: 'package-1',
+    name: 'Eid',
+    price: 30,
+    thobeCount: 1,
+    branchId: 'store',
+    products: [{ productId: 'prod-1', name: 'Ghutra', quantity: 1 }],
+    minFabricPrice: null,
+    maxFabricPrice: null,
+    keptMaterialIds: [],
+  }
+  const withThobe = (overrides: Partial<InvoiceFormValues> = {}) =>
+    values({
+      packages: [item],
+      customers: [
+        {
+          ...createEmptyCustomer(),
+          existingCustomerId: 'customer-1',
+          measurement: validMeasurement(),
+          orders: [{ ...validOrder(), packageKey: 'a' }],
+        },
+      ],
+      ...overrides,
+    })
+
+  it('caps payments at the package price, not its contents', () => {
+    const payment = { ...createEmptyPayment(), paymentType: 'cash' as const }
+    expect(
+      invoiceFormSchema.safeParse(
+        withThobe({ payments: [{ ...payment, amount: 30 }] }),
+      ).success,
+    ).toBe(true)
+    const issue = firstErrorFor(
+      withThobe({ payments: [{ ...payment, amount: 31 }] }),
+    )
+    expect(issue?.path).toEqual(['payments'])
+  })
+
+  it('needs its thobes', () => {
+    const issue = firstErrorFor(withThobe({ customers: [], payments: [] }))
+    expect(issue?.message).toMatch(/includes 1 thobe, but 0/i)
+    expect(issue?.path).toEqual(['packages', 0, 'thobeCount'])
+  })
+
+  it('needs a stock location for its products', () => {
+    const issue = firstErrorFor(
+      withThobe({ packages: [{ ...item, branchId: '' }], payments: [] }),
+    )
+    expect(issue?.path).toEqual(['packages', 0, 'branchId'])
+  })
+
+  it('needs shop fabric', () => {
+    const input = withThobe({ payments: [] })
+    input.customers[0].orders[0].materialSource = 'customer'
+    const result = invoiceFormSchema.safeParse(input)
+    expect(
+      result.error?.issues.some((issue) => /shop fabric/i.test(issue.message)),
+    ).toBe(true)
+  })
+})

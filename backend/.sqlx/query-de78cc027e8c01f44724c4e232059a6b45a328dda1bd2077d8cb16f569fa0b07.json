@@ -1,0 +1,70 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            k.id,\n            k.name,\n            k.price::float8 AS \"price!\",\n            k.thobe_count,\n            k.is_active,\n            ARRAY(SELECT product_id FROM package_products\n                  WHERE package_id = k.id ORDER BY id) AS \"product_ids!\",\n            ARRAY(SELECT quantity::float8 FROM package_products\n                  WHERE package_id = k.id ORDER BY id) AS \"quantities!: Vec<f64>\",\n            k.min_fabric_price::float8 AS min_fabric_price,\n            k.max_fabric_price::float8 AS max_fabric_price\n        FROM packages k\n        WHERE k.id = ANY($1)\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "price!",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 3,
+        "name": "thobe_count",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 4,
+        "name": "is_active",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "product_ids!",
+        "type_info": "UuidArray"
+      },
+      {
+        "ordinal": 6,
+        "name": "quantities!: Vec<f64>",
+        "type_info": "Float8Array"
+      },
+      {
+        "ordinal": 7,
+        "name": "min_fabric_price",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 8,
+        "name": "max_fabric_price",
+        "type_info": "Float8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "de78cc027e8c01f44724c4e232059a6b45a328dda1bd2077d8cb16f569fa0b07"
+}

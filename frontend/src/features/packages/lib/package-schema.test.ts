@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest'
+import { packageFormSchema } from './package-schema'
+import {
+  createEmptyPackageForm,
+  createEmptyPackageProduct,
+} from '../types/package-form'
+
+function valid() {
+  return {
+    ...createEmptyPackageForm(),
+    name: 'Eid',
+    price: 30,
+    maxFabricPrice: 40,
+  }
+}
+
+function issues(value: unknown) {
+  const result = packageFormSchema.safeParse(value)
+  return result.success ? [] : result.error.issues
+}
+
+describe('packageFormSchema', () => {
+  it('accepts a thobe in a price range or any fabric', () => {
+    expect(issues(valid())).toEqual([])
+    expect(issues({ ...valid(), anyFabric: true, maxFabricPrice: '' })).toEqual(
+      [],
+    )
+  })
+
+  it('needs a limit unless any fabric is chosen', () => {
+    const [issue] = issues({ ...valid(), maxFabricPrice: '' })
+    expect(issue.message).toMatch(/lowest or highest/i)
+    expect(issue.path).toEqual(['maxFabricPrice'])
+  })
+
+  it('rejects a range that ends below its start', () => {
+    const [issue] = issues({
+      ...valid(),
+      minFabricPrice: 40,
+      maxFabricPrice: 20,
+    })
+    expect(issue.message).toMatch(/at or above/i)
+    expect(issue.path).toEqual(['maxFabricPrice'])
+  })
+
+  it('needs something in it', () => {
+    const [issue] = issues({ ...valid(), thobeCount: 0 })
+    expect(issue.message).toMatch(/at least one/i)
+    expect(issue.path).toEqual(['thobeCount'])
+  })
+
+  it('rejects a repeated product', () => {
+    const line = { ...createEmptyPackageProduct(), productId: 'p' }
+    const [issue] = issues({ ...valid(), products: [line, line] })
+    expect(issue.message).toMatch(/only be added once/i)
+    expect(issue.path).toEqual(['products', 1, 'productId'])
+  })
+})

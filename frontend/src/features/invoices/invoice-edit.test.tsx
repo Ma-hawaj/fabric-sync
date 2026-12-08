@@ -57,6 +57,7 @@ const EDIT_FIXTURE: InvoiceEdit = {
   payments: [],
   customerId: null,
   materials: [],
+  packages: [],
   customers: [],
   products: [],
   giftCards: [

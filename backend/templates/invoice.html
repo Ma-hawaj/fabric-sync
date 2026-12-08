@@ -29,6 +29,10 @@
                    (Thobe / Collar / Sleeve / Front Pocket / Side Pocket /
                    Patti / EMD)
     line_notes — per line, the free-text more-details note, or empty
+    rows       — print order of the items table: a package heading (line is
+                 none; packageName, packageAmount) followed by its contents
+                 (packaged is true, printed without prices), then the rest.
+                 `line` indexes invoice.lines (see document.rs printed_rows)
 
   Amount keys: subtotal, urgentCharge, discountAmount, discountPercent, taxable,
   vat, giftCardSales, totalWithoutVat, total, giftCardRedeemed, amountPaid,
@@ -197,6 +201,9 @@
         white-space: nowrap;
       }
       .line-desc { font-weight: 600; }
+      /* A package's contents sit indented under its one priced row. */
+      .invoice-lines tr.packaged td:nth-child(2),
+      .invoice-lines tr.design-row.packaged td { padding-left: 16px; }
       .line-note {
         display: block;
         color: var(--muted);
@@ -419,10 +426,21 @@
               <th class="num" style="width: 19%">Amount</th>
             </tr>
           </thead>
-          {% for line in invoice.lines %}
+          {% for row in rows %}
             <tbody class="invoice-item">
-              <tr{% if line_designs[loop.index0] %} class="has-designs"{% endif %}>
-                <td class="num">{{ loop.index }}</td>
+            {% if row.line is none %}
+              <tr class="package-row">
+                <td class="num">{{ row.number }}</td>
+                <td><span class="line-desc">{{ row.packageName }}</span></td>
+                <td class="num">1</td>
+                <td class="num">{{ row.packageAmount }}</td>
+                <td class="num">{{ row.packageAmount }}</td>
+              </tr>
+            {% else %}
+              {% set index = row.line %}
+              {% set line = invoice.lines[index] %}
+              <tr class="{% if line_designs[index] %}has-designs{% endif %}{% if row.packaged %} packaged{% endif %}">
+                <td class="num">{{ row.number if row.number }}</td>
                 <td>
                   <span class="line-desc">{{ line.description }}</span>
                   {% if line.customer %}
@@ -432,31 +450,32 @@
                     <span class="line-note">Urgent order</span>
                   {% endif %}
                   {% if line.urgentCharge > 0 %}
-                    <span class="line-note">Urgent charge for this order (incl. VAT): {{ currency }} {{ amounts["line" ~ loop.index0 ~ "UrgentCharge"] }}</span>
+                    <span class="line-note">Urgent charge for this order (incl. VAT): {{ currency }} {{ amounts["line" ~ index ~ "UrgentCharge"] }}</span>
                   {% endif %}
-                  {% if line_notes[loop.index0] %}
-                    <span class="line-note">{{ line_notes[loop.index0] }}</span>
+                  {% if line_notes[index] %}
+                    <span class="line-note">{{ line_notes[index] }}</span>
                   {% endif %}
                   {% if not line.taxable %}
                     <span class="exempt">Not subject to VAT</span>
                   {% endif %}
                 </td>
                 <td class="num">
-                  {{ amounts["line" ~ loop.index0 ~ "Quantity"] }}
+                  {{ amounts["line" ~ index ~ "Quantity"] }}
                   {%- if line.unit %} {{ line.unit }}{% endif %}
                 </td>
                 <td class="num">
-                  {{ amounts["line" ~ loop.index0 ~ "UnitPrice"] }}
+                  {% if not row.packaged %}{{ amounts["line" ~ index ~ "UnitPrice"] }}{% endif %}
                 </td>
-                <td class="num">{{ amounts["line" ~ loop.index0 ~ "Total"] }}</td>
+                <td class="num">{% if not row.packaged %}{{ amounts["line" ~ index ~ "Total"] }}{% endif %}</td>
               </tr>
-              {% if line_designs[loop.index0] %}
-                <tr class="design-row">
+              {% if line_designs[index] %}
+                <tr class="design-row{% if row.packaged %} packaged{% endif %}">
                   <td colspan="5">
-                    <div class="design-list">{% for chip in line_designs[loop.index0] %}{% if not loop.first %}, {% endif %}{{ chip.titleEn }}: {{ chip.label }}{% endfor %}</div>
+                    <div class="design-list">{% for chip in line_designs[index] %}{% if not loop.first %}, {% endif %}{{ chip.titleEn }}: {{ chip.label }}{% endfor %}</div>
                   </td>
                 </tr>
               {% endif %}
+            {% endif %}
             </tbody>
           {% endfor %}
         </table>

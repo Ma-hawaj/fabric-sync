@@ -35,8 +35,25 @@ export interface InvoiceEditMeasurement {
   mobilePocketLengthByWidth: string | null
 }
 
+export interface InvoiceEditPackage {
+  key: string
+  originalPackageId: string
+  packageId: string
+  name: string
+  price: number
+  thobeCount: number
+  branchId: string | null
+  branchName: string | null
+  products: Array<{ productId: string; name: string; quantity: number }>
+  minFabricPrice: number | null
+  maxFabricPrice: number | null
+  keptMaterialIds: string[]
+}
+
 export interface InvoiceEditOrder {
   originalOrderId: string
+  /** The `InvoiceEditPackage.key` this thobe was sold in. */
+  packageKey?: string | null
   isUrgent: boolean
   materialSource: 'shop' | 'customer' | 'unknown'
   customerMaterialDescription: string | null
@@ -135,6 +152,7 @@ export interface InvoiceEdit {
   payments: InvoicePayment[]
   customerId: string | null
   customers: InvoiceEditCustomer[]
+  packages: InvoiceEditPackage[]
   products: InvoiceEditProductLine[]
   materials: InvoiceEditMaterialLine[]
   giftCards: InvoiceEditGiftCardLine[]

@@ -29,6 +29,10 @@ SQLx applies the files in version order:
     per-category default flag, backed by a partial unique index so new invoices
     preselect exactly one choice per design slot.
 
+    Packages (a staff-edited catalog of products and garments at one price) are
+    part of the baseline: a sold package is an `invoice_packages` row that its
+    orders and product lines point back to.
+
  2. `0002_notification_schema.sql` creates immutable notification requests, PDF and
     JPEG artifacts (invoice PDFs, invoice-linked ready cards and gift-card JPEGs),
     shared notification previews and approvals, recipients, delivery

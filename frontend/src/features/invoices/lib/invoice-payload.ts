@@ -29,6 +29,7 @@ function blankToNull(value: string): string | null {
 function orderPayload(order: InvoiceOrderDraft) {
   return {
     originalOrderId: order.originalOrderId ?? null,
+    packageKey: order.packageKey ?? null,
     materialSource: order.materialSource,
     materialId: order.materialSource === 'shop' ? order.materialId : null,
     customerMaterialDescription:
@@ -126,6 +127,14 @@ export function invoicePayload(values: InvoiceFormValues) {
     // it is left blank otherwise.
     customerId: values.customerId || null,
     customers: values.customers.map(customerPayload),
+    // Only the choice goes up: the server expands a package's products and
+    // prices it from its own catalog.
+    packages: values.packages.map((item) => ({
+      key: item.key,
+      originalPackageId: item.originalPackageId ?? null,
+      packageId: item.packageId,
+      branchId: item.branchId || null,
+    })),
     materials: values.materials.map((line) => ({
       originalItemId: line.originalItemId ?? null,
       materialId: line.materialId,
