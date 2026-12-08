@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { CustomerDetail, CustomerDetailPage } from './customer-detail'
-import type { Customer } from '../types/customers'
+import type { Customer } from './types/customers'
 
 // The page links back to the list, to the edit page and to each invoice;
 // stub Link so the tests don't need a router, building the href from `to` and
@@ -85,6 +85,22 @@ describe('CustomerDetailPage', () => {
     expect(
       screen.getByRole('link', { name: 'Edit' }).getAttribute('href'),
     ).toBe('/customers/cust-1/edit')
+  })
+
+  it('links to updating measurements, or adding the first ones', () => {
+    const { unmount } = renderSheet(CUSTOMER)
+    expect(
+      screen
+        .getByRole('link', { name: 'Update measurements' })
+        .getAttribute('href'),
+    ).toBe('/customers/cust-1/measurements')
+    unmount()
+
+    renderSheet({ ...CUSTOMER, measurements: [] })
+    // Both the header and the empty state offer it.
+    expect(
+      screen.getAllByRole('link', { name: 'Add measurements' }),
+    ).toHaveLength(2)
   })
 
   it('keeps the picked measurement visit when the customer refetches', () => {

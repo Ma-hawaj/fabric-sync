@@ -13,7 +13,7 @@ use crate::{
 
 use super::{
     service,
-    types::{CreateCustomerInput, Customer, UpdateCustomerInput},
+    types::{CreateCustomerInput, CreateMeasurementInput, Customer, UpdateCustomerInput},
 };
 
 pub async fn list_customers(
@@ -52,5 +52,16 @@ pub async fn update_customer(
 ) -> Result<Json<Customer>, AppError> {
     Ok(Json(
         service::update_customer(&state, customer_id, input).await?,
+    ))
+}
+
+pub async fn add_measurement(
+    State(state): State<AppState>,
+    Extension(_user): Extension<AuthenticatedUser>,
+    Path(customer_id): Path<Uuid>,
+    Json(input): Json<CreateMeasurementInput>,
+) -> Result<Json<Customer>, AppError> {
+    Ok(Json(
+        service::add_measurement(&state, customer_id, input).await?,
     ))
 }

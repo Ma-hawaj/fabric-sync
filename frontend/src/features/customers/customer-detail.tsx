@@ -133,6 +133,20 @@ export function CustomerDetail({ customer }: { customer: Customer }) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <Button
+            nativeButton={false}
+            render={
+              <Link
+                to="/customers/$customerId/measurements"
+                params={{ customerId: customer.id }}
+                // Start from the visit on screen, not always the newest.
+                search={activeMeasurement ? { from: activeMeasurement.id } : {}}
+              />
+            }
+          >
+            <Ruler className="h-4 w-4" />
+            {activeMeasurement ? 'Update measurements' : 'Add measurements'}
+          </Button>
           {activeMeasurement && (
             <Button
               variant="outline"
@@ -236,6 +250,20 @@ export function CustomerDetail({ customer }: { customer: Customer }) {
           <p className="text-xs text-foreground mt-1">
             This customer doesn't have any measurement records recorded yet.
           </p>
+          <Button
+            size="sm"
+            className="mt-3"
+            nativeButton={false}
+            render={
+              <Link
+                to="/customers/$customerId/measurements"
+                params={{ customerId: customer.id }}
+              />
+            }
+          >
+            <Ruler className="h-4 w-4" />
+            Add measurements
+          </Button>
         </div>
       ) : (
         <div className="space-y-6">
@@ -276,7 +304,7 @@ export function CustomerDetail({ customer }: { customer: Customer }) {
 
           {activeMeasurement && (
             <div className="@container animate-in fade-in slide-in-from-bottom-2 duration-200">
-              <div className="grid gap-5 @2xl:grid-cols-[minmax(0,1fr)_16rem] @4xl:grid-cols-[minmax(0,1fr)_21rem]">
+              <div className="grid gap-5 @2xl:grid-cols-2 @6xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
                 <div className="order-2 space-y-6 @2xl:order-1">
                   {/* Record-level choices, not lengths: what was
                       measured and how to cut it. Legacy snapshots
@@ -314,7 +342,7 @@ export function CustomerDetail({ customer }: { customer: Customer }) {
                   })}
                 </div>
 
-                <aside className="order-1 h-fit rounded-xl border border-border/60 bg-card p-3 shadow-sm @2xl:order-2 @2xl:sticky @2xl:top-4">
+                <aside className="order-1 h-fit rounded-xl border border-border/60 bg-card p-4 shadow-sm @2xl:order-2 @2xl:sticky @2xl:top-4">
                   <ThobDiagram
                     activeField={hoveredField}
                     values={activeMeasurement}

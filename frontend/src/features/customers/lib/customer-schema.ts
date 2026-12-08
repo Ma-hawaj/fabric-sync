@@ -16,6 +16,31 @@ export const customerIdentitySchema = z.object({
   mobileNo: z.string().trim().min(1, 'Enter a phone number.'),
 })
 
+/**
+ * Type and fit describe the record itself, so they are the only measurement
+ * fields a form requires — legacy snapshots predate them and arrive blank, to
+ * be entered on the next save. Shared by every form that records a visit.
+ */
+function checkMeasurementRecord(
+  measurement: MeasurementDraft,
+  ctx: z.RefinementCtx,
+) {
+  if (!MEASUREMENT_TYPE_VALUES.includes(measurement.type)) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Pick a measurement type.',
+      path: ['measurement', 'type'],
+    })
+  }
+  if (!measurement.fit.trim()) {
+    ctx.addIssue({
+      code: 'custom',
+      message: 'Enter a fit.',
+      path: ['measurement', 'fit'],
+    })
+  }
+}
+
 export const customerFormSchema = customerIdentitySchema
   .extend({
     whatsappNotificationsEnabled: z.boolean(),
@@ -24,22 +49,13 @@ export const customerFormSchema = customerIdentitySchema
     measurement: measurementDraftSchema,
   })
   .superRefine((value, ctx) => {
-    // Type and fit describe the record itself, so they are the only
-    // measurement fields the form requires — legacy snapshots predate them
-    // and arrive blank, to be entered on the next save.
     if (!value.addMeasurement) return
-    if (!MEASUREMENT_TYPE_VALUES.includes(value.measurement.type)) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'Pick a measurement type.',
-        path: ['measurement', 'type'],
-      })
-    }
-    if (!value.measurement.fit.trim()) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'Enter a fit.',
-        path: ['measurement', 'fit'],
-      })
-    }
+    checkMeasurementRecord(value.measurement, ctx)
+  })
+
+/** The update-measurements page: one new visit for an existing customer. */
+export const measurementRecordSchema = z
+  .object({ measurement: measurementDraftSchema })
+  .superRefine((value, ctx) => {
+    checkMeasurementRecord(value.measurement, ctx)
   })

@@ -9,8 +9,9 @@ use crate::{
 use super::{
     repository,
     types::{
-        normalize_customer_identity, normalized_field, validate_measurement, CreateCustomerInput,
-        Customer, UpdateCustomerInput,
+        measurement_values_equal, normalize_customer_identity, normalized_field,
+        validate_measurement, CreateCustomerInput, CreateMeasurementInput, Customer,
+        UpdateCustomerInput,
     },
 };
 
@@ -96,9 +97,132 @@ pub async fn update_customer(
     Ok(customer)
 }
 
+/// Records a new measurement visit. Existing records are never edited: orders
+/// and repairs point at the exact snapshot a garment was cut to, so "updating"
+/// a customer's measurements means adding the visit that becomes current.
+/// A copy of the latest record is refused rather than stored twice.
+pub async fn add_measurement(
+    state: &AppState,
+    customer_id: Uuid,
+    input: CreateMeasurementInput,
+) -> Result<Customer, AppError> {
+    validate_measurement(&input)?;
+
+    let mut tx = state.db().begin().await?;
+    if !repository::lock_customer(&mut tx, customer_id).await? {
+        return Err(AppError::NotFound(format!(
+            "customer {customer_id} not found"
+        )));
+    }
+    if let Some((_, latest)) = repository::latest_measurement(&mut tx, customer_id).await? {
+        if measurement_values_equal(&latest, &input) {
+            return Err(AppError::BadRequest(
+                "these measurements match the latest record; change at least one value".to_string(),
+            ));
+        }
+    }
+    repository::insert_measurement(&mut tx, customer_id, &input).await?;
+    tx.commit().await?;
+
+    tracing::info!(customer_id = %customer_id, "measurement recorded");
+
+    get_customer(state, customer_id).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[sqlx::test]
+    async fn adding_a_measurement_records_a_new_current_visit(pool: sqlx::PgPool) {
+        let state = crate::test_support::state(pool, None, None).await;
+        let customer = create_customer(
+            &state,
+            serde_json::from_value(serde_json::json!({
+                "name": "Remeasured customer", "mobileNo": "33112233",
+                "measurement": {
+                    "date": "2026-01-10", "type": "thobe", "fit": "regular", "chest": 44.0,
+                },
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        let original = customer.measurements[0].id;
+
+        let updated = add_measurement(
+            &state,
+            customer.id,
+            serde_json::from_value(serde_json::json!({
+                "date": "2026-11-20", "type": "thobe", "fit": "regular", "chest": 45.5,
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+
+        // The new visit is current; the old one is kept untouched beneath it.
+        assert_eq!(updated.measurements.len(), 2);
+        assert_eq!(updated.measurements[0].chest, Some(45.5));
+        assert_eq!(updated.measurements[1].id, original);
+        assert_eq!(updated.measurements[1].chest, Some(44.0));
+    }
+
+    #[sqlx::test]
+    async fn adding_a_measurement_refuses_an_unchanged_copy_and_bad_input(pool: sqlx::PgPool) {
+        let state = crate::test_support::state(pool, None, None).await;
+        let customer = create_customer(
+            &state,
+            serde_json::from_value(serde_json::json!({
+                "name": "Same customer", "mobileNo": "33112233",
+                "measurement": {
+                    "date": "2026-01-10", "type": "thobe", "fit": "regular", "chest": 44.0,
+                },
+            }))
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+        let input = |value: serde_json::Value| serde_json::from_value(value).unwrap();
+
+        // Only the date differs: nothing was actually re-measured.
+        let same = add_measurement(
+            &state,
+            customer.id,
+            input(serde_json::json!({
+                "date": "2026-11-20", "type": "thobe", "fit": "regular", "chest": 44.0,
+            })),
+        )
+        .await;
+        assert!(matches!(same, Err(AppError::BadRequest(_))));
+
+        let no_fit = add_measurement(
+            &state,
+            customer.id,
+            input(serde_json::json!({ "date": "2026-11-20", "type": "thobe", "chest": 46.0 })),
+        )
+        .await;
+        assert!(matches!(no_fit, Err(AppError::BadRequest(_))));
+
+        let missing = add_measurement(
+            &state,
+            Uuid::nil(),
+            input(serde_json::json!({
+                "date": "2026-11-20", "type": "thobe", "fit": "regular", "chest": 46.0,
+            })),
+        )
+        .await;
+        assert!(matches!(missing, Err(AppError::NotFound(_))));
+
+        assert_eq!(
+            get_customer(&state, customer.id)
+                .await
+                .unwrap()
+                .measurements
+                .len(),
+            1
+        );
+    }
 
     #[test]
     fn normalize_customer_identity_trims_both_fields() {

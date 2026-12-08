@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyCustomerForm } from '../types/customer-form'
 import type { CustomerFormValues } from '../types/customer-form'
-import { customerFormSchema } from './customer-schema'
+import { customerFormSchema, measurementRecordSchema } from './customer-schema'
+import { createEmptyMeasurement } from '../types/measurement-form'
 
 function values(overrides: Partial<CustomerFormValues>): CustomerFormValues {
   return {
@@ -85,5 +86,30 @@ describe('customerFormSchema', () => {
       },
     })
     expect(issues(input)).toEqual([])
+  })
+})
+
+describe('measurementRecordSchema', () => {
+  it('requires a type and a fit on a new visit', () => {
+    const result = measurementRecordSchema.safeParse({
+      measurement: { ...createEmptyMeasurement(), type: '', fit: '  ' },
+    })
+
+    expect(result.success).toBe(false)
+    const found = result.success ? [] : result.error.issues
+    expect(found.map((issue) => issue.path)).toEqual([
+      ['measurement', 'type'],
+      ['measurement', 'fit'],
+    ])
+    expect(found[0].message).toMatch(/pick a measurement type/i)
+    expect(found[1].message).toMatch(/enter a fit/i)
+  })
+
+  it('passes a complete visit', () => {
+    expect(
+      measurementRecordSchema.safeParse({
+        measurement: createEmptyMeasurement(),
+      }).success,
+    ).toBe(true)
   })
 })
