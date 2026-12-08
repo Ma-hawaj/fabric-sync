@@ -31,6 +31,16 @@ END $$;
 CREATE TRIGGER notification_request_immutable BEFORE UPDATE ON notification_requests
     FOR EACH ROW EXECUTE FUNCTION immutable_notification_request();
 
+-- Staff can dismiss an outstanding request they do not intend to send. Requests
+-- are immutable, so the decision lives beside them. A dismissal covers only that
+-- request: a later business event creates a new request that needs attention
+-- again, and a send approved after the dismissal supersedes it.
+CREATE TABLE notification_dismissals (
+    request_id UUID PRIMARY KEY REFERENCES notification_requests(id) ON DELETE CASCADE,
+    dismissed_by TEXT NOT NULL,
+    dismissed_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
+);
+
 CREATE TABLE document_artifacts (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     invoice_id UUID REFERENCES invoices(id),

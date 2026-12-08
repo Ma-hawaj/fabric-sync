@@ -391,6 +391,16 @@
   },
   {
     "method": "POST",
+    "path": "/notifications/requests/:id/dismissal",
+    "roles": ["sales"]
+  },
+  {
+    "method": "DELETE",
+    "path": "/notifications/requests/:id/dismissal",
+    "roles": ["sales"]
+  },
+  {
+    "method": "POST",
     "path": "/notifications/:id/resend",
     "roles": ["sales"]
   },

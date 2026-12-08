@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
+import { BellOffIcon, RotateCcwIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { StatusBadge } from '@/components/status-badge'
@@ -15,6 +16,7 @@ import {
   attentionLabels,
   attentionLabel,
   attentionTones,
+  canDismiss,
   needsDeliveryCheck,
   notificationTypeLabels,
 } from './attention-labels'
@@ -24,10 +26,12 @@ export function AttentionDetails({
   row,
   onClose,
   onPreview,
+  onDismiss,
 }: {
   row: NotificationAttentionRow
   onClose: () => void
   onPreview: (row: NotificationAttentionRow) => void
+  onDismiss: (row: NotificationAttentionRow, dismissed: boolean) => void
 }) {
   const [checkedDelivery, setCheckedDelivery] = useState(false)
   const canPreview =
@@ -50,6 +54,12 @@ export function AttentionDetails({
           <StatusBadge tone={attentionTones[row.status]}>
             {attentionLabel(row)}
           </StatusBadge>
+          {row.dismissedAt && (
+            <p className="text-muted-foreground">
+              Dismissed {new Date(row.dismissedAt).toLocaleString()}. It won’t
+              appear in the attention queue unless restored or sent.
+            </p>
+          )}
           {row.previousVersion && (
             <div className="space-y-2">
               <p>
@@ -203,6 +213,18 @@ export function AttentionDetails({
                 Open invoice
               </Button>
             )
+          )}
+          {canDismiss(row) && (
+            <Button variant="ghost" onClick={() => onDismiss(row, true)}>
+              <BellOffIcon />
+              Don’t send
+            </Button>
+          )}
+          {row.dismissedAt && (
+            <Button variant="ghost" onClick={() => onDismiss(row, false)}>
+              <RotateCcwIcon />
+              Restore to queue
+            </Button>
           )}
         </SheetFooter>
       </SheetContent>

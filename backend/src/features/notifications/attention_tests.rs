@@ -996,3 +996,45 @@ async fn attention_requires_a_fresh_notice_when_a_repair_is_completed_again(pool
     assert!(row.needs_attention);
     assert_eq!(row.delivered_count, 0);
 }
+
+#[sqlx::test]
+async fn dismissed_requests_leave_the_queue_until_restored_or_sent(pool: PgPool) {
+    let (invoice, _, _, _) = test_support::invoice(&pool, 1, false).await;
+    let request = rows(&pool).await[0].request_id;
+    super::repository::dismiss_request(&pool, request, "staff")
+        .await
+        .unwrap();
+    let result = rows(&pool).await;
+    assert_eq!(result.len(), 1, "dismissed rows stay visible in history");
+    assert!(result[0].dismissed_at.is_some());
+    assert!(!result[0].needs_attention);
+    assert_eq!(attention::summary(&pool).await.unwrap().total, 0);
+
+    // Dismissing twice is harmless, and restoring puts it back in the queue.
+    super::repository::dismiss_request(&pool, request, "staff")
+        .await
+        .unwrap();
+    super::repository::restore_request(&pool, request)
+        .await
+        .unwrap();
+    assert!(rows(&pool).await[0].needs_attention);
+
+    // A send approved after a dismissal supersedes it, so failures resurface.
+    super::repository::dismiss_request(&pool, request, "staff")
+        .await
+        .unwrap();
+    let failed = approved(&pool, invoice, "invoice_created", 0).await;
+    recipient(&pool, failed, "+97333112233", "failed").await;
+    let result = rows(&pool).await;
+    assert!(result[0].dismissed_at.is_none());
+    assert!(result[0].needs_attention);
+
+    // Messages still queued for delivery can't be dismissed: they would send anyway.
+    let queued = approved(&pool, invoice, "invoice_updated", 0).await;
+    recipient(&pool, queued, "+97333445566", "queued").await;
+    let blocked = super::repository::dismiss_request(&pool, request, "staff").await;
+    assert!(matches!(blocked, Err(crate::error::AppError::Conflict(_))));
+
+    let missing = super::repository::dismiss_request(&pool, Uuid::new_v4(), "staff").await;
+    assert!(matches!(missing, Err(crate::error::AppError::NotFound(_))));
+}
