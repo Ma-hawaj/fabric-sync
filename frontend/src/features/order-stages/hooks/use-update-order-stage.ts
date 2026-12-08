@@ -1,6 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
-import { byPosition } from '../lib/order-stage-order'
 import type { OrderStage } from '../types/order-stage'
 
 // PATCH accepts any subset of the fields, so this serves both the edit form
@@ -12,6 +11,8 @@ export interface UpdateOrderStageInput {
   sortOrder?: number
   requiresDelivery?: boolean
   isActive?: boolean
+  /** Replaces the stage's staff list; omit to leave it unchanged. */
+  workerIds?: string[]
 }
 
 async function updateOrderStage({
@@ -30,12 +31,10 @@ export function useUpdateOrderStage() {
 
   return useMutation({
     mutationFn: updateOrderStage,
-    onSuccess: (stage) => {
-      queryClient.setQueryData<OrderStage[]>(['order-stages'], (stages = []) =>
-        stages
-          .map((entry) => (entry.id === stage.id ? stage : entry))
-          .sort(byPosition),
-      )
+    onSuccess: () => {
+      // The list cache holds one envelope per request, so invalidate rather
+      // than patch — this also refreshes the assignee pickers' staff lists.
+      void queryClient.invalidateQueries({ queryKey: ['order-stages'] })
       // Retiring or reordering a stage rewrites every order's checklist, since
       // the checklist is derived from this list rather than stored per order.
       void queryClient.invalidateQueries({ queryKey: ['orders'] })

@@ -22,7 +22,9 @@ import { useApplicableDefaultLocation } from '@/features/locations/hooks/use-def
 import { useUsers } from '@/features/users/hooks/use-users'
 import { UserAvatar } from '@/features/users/components/user-avatar'
 import type { Location } from '@/features/locations/types/location'
+import { useOrderStages } from '@/features/order-stages/hooks/use-order-stages'
 import {
+  assignableUsers,
   isRepairFinished,
   repairStatusLabel,
   stageBadgeVariant,
@@ -414,12 +416,23 @@ function AssigneePicker({
   stage: OrderStageEntry
 }) {
   const { data: users = [] } = useUsers()
+  const { data: catalog = [] } = useOrderStages()
   const setAssignee = useSetAssignee()
 
-  const options = React.useMemo(
-    () => users.map((user) => ({ value: user.id, label: user.name, user })),
-    [users],
+  const workerIds = React.useMemo(
+    () => catalog.find((entry) => entry.id === stage.stageId)?.workerIds ?? [],
+    [catalog, stage.stageId],
   )
+  const options = React.useMemo(
+    () =>
+      assignableUsers(users, workerIds, stage.assigneeId).map((user) => ({
+        value: user.id,
+        label: user.name,
+        user,
+      })),
+    [users, workerIds, stage.assigneeId],
+  )
+  const noStaff = options.length === 0 && !stage.assigneeId
 
   const handleChange = async (value: string) => {
     const assigneeId = value === UNASSIGNED ? undefined : value
@@ -440,6 +453,17 @@ function AssigneePicker({
     } catch {
       return
     }
+  }
+
+  if (noStaff) {
+    return (
+      <span
+        className="px-2 text-xs text-muted-foreground"
+        title={`Nobody can do ${stage.name} yet. Add staff to it on the Order Stages page.`}
+      >
+        No staff set up
+      </span>
+    )
   }
 
   return (

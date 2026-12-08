@@ -99,6 +99,22 @@ export const getOrderStageColumns = (
     },
   },
   {
+    id: 'staff',
+    header: 'Staff',
+    size: 96,
+    cell: ({ row }) => {
+      const count = row.original.workerIds.length
+      return count === 0 ? (
+        <span className="text-muted-foreground">Nobody</span>
+      ) : (
+        <span>{count === 1 ? '1 person' : `${count} people`}</span>
+      )
+    },
+    enableSorting: false,
+    enableColumnFilter: false,
+    meta: { label: 'Staff' },
+  },
+  {
     id: 'status',
     accessorFn: (stage) => [stage.isActive ? 'Active' : 'Retired'],
     size: 96,

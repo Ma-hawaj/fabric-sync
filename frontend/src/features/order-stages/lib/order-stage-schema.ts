@@ -10,4 +10,5 @@ export const orderStageFormSchema = z.object({
   ]),
   requiresDelivery: z.boolean(),
   isActive: z.boolean(),
+  workerIds: z.array(z.string()),
 })
