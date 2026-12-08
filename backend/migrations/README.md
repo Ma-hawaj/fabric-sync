@@ -43,9 +43,9 @@ SQLx applies the files in version order:
     gift-card sale and return-line lookups, and the unique index allowing one
     closure per garment.
 
-5. `0005_order_stage_workers.sql` adds each production stage's staff list
-   (`order_stage_workers`: stage id + Zitadel user id). Only these people can be
-   assigned to the stage; a stage with no rows can't be assigned.
+The core schema also holds each production stage's staff list
+(`order_stage_workers`: stage id + Zitadel user id). Only those people can be
+assigned to the stage; a stage with no rows can't be assigned.
 
 The core schema defines readable customer IDs (`C-6216`) and permanent
 per-customer measurement IDs (`C-6216-001`) alongside their UUID keys.
