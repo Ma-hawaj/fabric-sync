@@ -248,7 +248,23 @@ pub async fn create_material(
     entries: &[StockEntryInput],
 ) -> Result<Uuid, sqlx::Error> {
     let mut tx = state.db().begin().await?;
+    let material_id = insert_material(&mut tx, name, sku, unit, family_id, prices, entries).await?;
+    tx.commit().await?;
+    Ok(material_id)
+}
 
+/// Inserts one material and its opening stock inside the caller's
+/// transaction — shared by `create_material` and by creating a family
+/// together with its colours.
+pub(crate) async fn insert_material(
+    tx: &mut sqlx::PgTransaction<'_>,
+    name: &str,
+    sku: Option<&str>,
+    unit: &str,
+    family_id: Option<Uuid>,
+    prices: Option<&MaterialPrices>,
+    entries: &[StockEntryInput],
+) -> Result<Uuid, sqlx::Error> {
     let material_id = sqlx::query_scalar!(
         r#"
         INSERT INTO materials (name, sku, unit, family_id, junior_price, normal_price, large_price)
@@ -263,12 +279,10 @@ pub async fn create_material(
         prices.map(|p| p.normal_price),
         prices.map(|p| p.large_price),
     )
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await?;
 
-    upsert_stock(&mut tx, material_id, entries).await?;
-
-    tx.commit().await?;
+    upsert_stock(tx, material_id, entries).await?;
 
     Ok(material_id)
 }

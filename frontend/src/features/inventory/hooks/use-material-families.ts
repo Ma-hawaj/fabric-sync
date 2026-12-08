@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ListResponse } from '@/hooks/use-list-query'
 import { apiClient } from '@/lib/api'
 import type { MaterialFamilyFormValues } from '../lib/material-family-schema'
+import { newFamilyPayload } from '../lib/new-family-schema'
+import type { NewFamilyFormValues } from '../lib/new-family-schema'
 import type { MaterialFamily } from '../types/material-family'
 
 /**
@@ -32,7 +34,7 @@ export function useMaterialFamily(familyId: string) {
  * material lookups are refreshed with it.
  */
 export function useSaveMaterialFamily() {
-  const queryClient = useQueryClient()
+  const refresh = useRefreshAfterFamilyChange()
   return useMutation({
     mutationFn: async ({
       familyId,
@@ -57,15 +59,35 @@ export function useSaveMaterialFamily() {
         : (await apiClient.post<MaterialFamily>('/material-families', body))
             .data
     },
-    onSuccess: () => {
-      for (const key of [
-        'material-families',
-        'materials',
-        'material-groups',
-        'inventory-material-picker',
-        'invoice-order-material',
-      ])
-        void queryClient.invalidateQueries({ queryKey: [key] })
-    },
+    onSuccess: refresh,
   })
+}
+
+/** Creates a family and its colours (with their opening stock) in one go. */
+export function useCreateFamilyWithColours() {
+  const refresh = useRefreshAfterFamilyChange()
+  return useMutation({
+    mutationFn: async (values: NewFamilyFormValues) =>
+      (
+        await apiClient.post<MaterialFamily>(
+          '/material-families',
+          newFamilyPayload(values),
+        )
+      ).data,
+    onSuccess: refresh,
+  })
+}
+
+function useRefreshAfterFamilyChange() {
+  const queryClient = useQueryClient()
+  return () => {
+    for (const key of [
+      'material-families',
+      'materials',
+      'material-groups',
+      'inventory-material-picker',
+      'invoice-order-material',
+    ])
+      void queryClient.invalidateQueries({ queryKey: [key] })
+  }
 }

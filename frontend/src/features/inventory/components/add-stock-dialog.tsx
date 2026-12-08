@@ -51,9 +51,13 @@ export function AddStockDialog({
   onOpenChange,
   material,
   colourOf,
+  mode,
 }: {
   open: boolean
   material?: Material | null
+  // Fixes the form to stocking an existing material or registering a new
+  // one, hiding the choice; left out, staff pick.
+  mode?: StockEntryMode
   // Registers a new colour in this family: the family and its unit are
   // carried over and the colour follows the family's price by default.
   colourOf?: NewColourTarget | null
@@ -64,7 +68,9 @@ export function AddStockDialog({
     ? `Add a new colour to the ${colourOf.familyName} family. It sells at the family price unless you give it its own.`
     : material
       ? `Add stock for ${materialOptionLabel(material)} across one or more locations.`
-      : 'Add stock to an existing material or register a new material, across one or more locations at once.'
+      : mode === 'existing'
+        ? 'Add stock to an existing material, across one or more locations at once.'
+        : 'Add stock to an existing material or register a new material, across one or more locations at once.'
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
@@ -81,6 +87,7 @@ export function AddStockDialog({
             }
             material={colourOf ? null : material}
             colourOf={colourOf}
+            fixedMode={mode}
             onClose={() => onOpenChange(false)}
           />
         )}
@@ -89,14 +96,16 @@ export function AddStockDialog({
   )
 }
 
-function AddStockForm({
+export function AddStockForm({
   onClose,
   material,
   colourOf,
+  fixedMode,
 }: {
   onClose: () => void
   material?: Material | null
   colourOf?: NewColourTarget | null
+  fixedMode?: StockEntryMode
 }) {
   const addStock = useAddStock()
 
@@ -104,6 +113,7 @@ function AddStockForm({
     defaultValues: {
       ...createEmptyInventoryForm(),
       materialId: material?.id ?? '',
+      ...(fixedMode && { mode: fixedMode }),
       ...(colourOf && {
         mode: 'new' as const,
         familyId: colourOf.familyId,
@@ -153,7 +163,7 @@ function AddStockForm({
       className="space-y-4"
     >
       <div className="space-y-4">
-        {!material && !colourOf && (
+        {!material && !colourOf && !fixedMode && (
           <form.Field name="mode">
             {(modeField) => (
               <SegmentedOptions

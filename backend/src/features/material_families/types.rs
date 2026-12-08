@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::features::materials::types::PriceInput;
+use crate::features::materials::types::{PriceInput, StockEntryInput};
 
 #[derive(Clone, Debug, Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
@@ -28,6 +28,25 @@ pub struct CreateMaterialFamilyInput {
     /// Required: a new family exists to carry a price.
     #[serde(flatten)]
     pub prices: PriceInput,
+    /// Colours created with the family, in the same transaction. Each follows
+    /// the family's price unless it sends its own.
+    #[serde(default)]
+    pub colours: Vec<NewColourInput>,
+}
+
+/// A colour created together with its family — a material without
+/// `familyId`, since the family doesn't exist until the same request.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewColourInput {
+    pub name: String,
+    pub sku: Option<String>,
+    pub unit: String,
+    /// The colour's own price; omitted follows the family.
+    #[serde(flatten)]
+    pub prices: PriceInput,
+    #[serde(default)]
+    pub entries: Vec<StockEntryInput>,
 }
 
 /// Every field is optional so one endpoint renames, reprices, or both.

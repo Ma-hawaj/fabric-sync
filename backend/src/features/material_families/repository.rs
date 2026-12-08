@@ -2,12 +2,12 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
-    features::materials::types::MaterialPrices,
+    features::materials::{self, types::MaterialPrices},
     list::{self, ColumnDef, ColumnKind, ListParams, ListSpec},
     state::AppState,
 };
 
-use super::types::MaterialFamily;
+use super::{service::NewColour, types::MaterialFamily};
 
 // Stock is summed per colour first, so joining several stock rows per colour
 // can't multiply the colour and override counts.
@@ -68,12 +68,16 @@ pub async fn get_family(
     list::fetch_by_id(state.db(), &SPEC, family_id).await
 }
 
+/// Creates a family and, in the same transaction, any colours listed with it
+/// — a failing colour (say a bad stock location) leaves no family behind.
 pub async fn create_family(
     state: &AppState,
     name: &str,
     prices: &MaterialPrices,
+    colours: &[NewColour<'_>],
 ) -> Result<Uuid, sqlx::Error> {
-    sqlx::query_scalar!(
+    let mut tx = state.db().begin().await?;
+    let family_id = sqlx::query_scalar!(
         r#"
         INSERT INTO material_families (name, junior_price, normal_price, large_price)
         VALUES ($1, $2::float8, $3::float8, $4::float8)
@@ -84,8 +88,22 @@ pub async fn create_family(
         prices.normal_price,
         prices.large_price,
     )
-    .fetch_one(state.db())
-    .await
+    .fetch_one(&mut *tx)
+    .await?;
+    for colour in colours {
+        materials::repository::insert_material(
+            &mut tx,
+            &colour.name,
+            colour.sku,
+            colour.unit,
+            Some(family_id),
+            colour.prices.as_ref(),
+            &colour.input.entries,
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(family_id)
 }
 
 pub enum UpdateResult {
@@ -183,7 +201,7 @@ mod tests {
     #[sqlx::test]
     async fn repricing_a_family_reprices_colours_without_their_own_price(pool: PgPool) {
         let state = crate::test_support::state(pool.clone(), None, None).await;
-        let family = create_family(&state, "Zabrjad", &prices(20.0))
+        let family = create_family(&state, "Zabrjad", &prices(20.0), &[])
             .await
             .unwrap();
         let follows = colour(&pool, family, "Zabrjad 1", None).await;

@@ -14,6 +14,7 @@ import { EditMaterialDialog } from './components/edit-material-dialog'
 import { TransferStockDialog } from './components/transfer-stock-dialog'
 import { RemoveStockDialog } from './components/remove-stock-dialog'
 import { FamilyFormDialog } from './components/family-form-dialog'
+import { NewMaterialDialog } from './components/new-material-dialog'
 import { useAllLocations } from '@/features/locations/hooks/use-locations'
 import { useListParams } from '@/hooks/use-list-params'
 import { useInventoryGroups } from './hooks/use-inventory'
@@ -38,9 +39,8 @@ export function InventoryPage() {
   const [transferMaterial, setTransferMaterial] = useState<Material | null>(
     null,
   )
-  const [editFamily, setEditFamily] = useState<MaterialFamily | 'new' | null>(
-    null,
-  )
+  const [editFamily, setEditFamily] = useState<MaterialFamily | null>(null)
+  const [newMaterialOpen, setNewMaterialOpen] = useState(false)
 
   const columns = useMemo(
     () =>
@@ -113,13 +113,13 @@ export function InventoryPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <PermissionGuard method="POST" path="/material-families">
-            <Button variant="outline" onClick={() => setEditFamily('new')}>
+          <PermissionGuard method="POST" path="/materials">
+            <Button variant="outline" onClick={() => setNewMaterialOpen(true)}>
               <LayersIcon className="h-4 w-4" />
-              New Family
+              New Material
             </Button>
           </PermissionGuard>
-          <PermissionGuard method="POST" path="/materials">
+          <PermissionGuard method="POST" path="/materials/:id/stock">
             <Button
               onClick={() => {
                 setAddStockMaterial(null)
@@ -143,6 +143,12 @@ export function InventoryPage() {
         onOpenChange={setAddStockOpen}
         material={addStockMaterial}
         colourOf={addColourTo}
+        mode={addStockMaterial || addColourTo ? undefined : 'existing'}
+      />
+
+      <NewMaterialDialog
+        open={newMaterialOpen}
+        onOpenChange={setNewMaterialOpen}
       />
 
       <FamilyFormDialog

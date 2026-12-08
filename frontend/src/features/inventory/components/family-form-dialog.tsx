@@ -22,7 +22,8 @@ import {
 import type { MaterialFamily } from '../types/material-family'
 
 /**
- * Creates a fabric family, or renames/reprices one. Repricing reprices every
+ * Renames/reprices a fabric family (new families, with their colours, come
+ * from the New Material dialog). Repricing reprices every
  * colour that follows the family; colours with their own price keep it unless
  * the edit also asks to apply the family price to them.
  */
@@ -30,8 +31,8 @@ export function FamilyFormDialog({
   family,
   onOpenChange,
 }: {
-  // 'new' creates; a family edits it; null keeps the dialog closed.
-  family: MaterialFamily | 'new' | null
+  // null keeps the dialog closed.
+  family: MaterialFamily | null
   onOpenChange: (open: boolean) => void
 }) {
   return (
@@ -42,8 +43,8 @@ export function FamilyFormDialog({
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
         {family !== null && (
           <FamilyForm
-            key={family === 'new' ? 'new' : family.id}
-            family={family === 'new' ? null : family}
+            key={family.id}
+            family={family}
             onDone={() => onOpenChange(false)}
           />
         )}
