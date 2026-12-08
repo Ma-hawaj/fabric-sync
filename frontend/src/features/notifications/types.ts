@@ -78,7 +78,14 @@ export interface NotificationAttentionRow {
   orderId: string | null
   repairReason: string | null
   branchName: string | null
-  customers: { id: string; name: string; mobileNo: string }[]
+  // `customerId` is set only for a stored customer; a gift card recipient's
+  // `id` is the card's, so it must not be linked as a customer.
+  customers: {
+    id: string
+    customerId?: string | null
+    name: string
+    mobileNo: string
+  }[]
   kind: 'invoice' | 'invoice_ready' | 'repair_ready' | 'gift_card'
   status: AttentionStatus
   eligible: boolean

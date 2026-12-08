@@ -1,3 +1,4 @@
+import { CustomerLink } from '@/features/customers/components/customer-link'
 import {
   BanIcon,
   RotateCcwIcon,
@@ -148,7 +149,11 @@ export const getGiftCardColumns = (
       ),
       cell: ({ row }) => (
         <div>
-          {row.original.customerName ?? (
+          {row.original.customerName ? (
+            <CustomerLink customerId={row.original.customerId}>
+              {row.original.customerName}
+            </CustomerLink>
+          ) : (
             <span className="text-muted-foreground">—</span>
           )}
         </div>

@@ -78,6 +78,7 @@ export interface RepairListItem {
   invoiceNumber: number
   repairInvoiceId: string
   repairInvoiceNumber: number
+  customerId: string
   customerName: string
   customerMobile: string
   material: string
@@ -114,6 +115,7 @@ export interface Order {
   invoiceNumber: number
   invoiceDate: Date
   measurementId: string
+  customerId: string
   customerNumber: number
   customerName: string
   customerMobile: string

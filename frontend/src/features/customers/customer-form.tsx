@@ -74,12 +74,16 @@ function CustomerForm({ existing }: { existing?: Customer }) {
             : 'Could not save this customer. Please try again.',
       })
 
+      let saved: Customer
       try {
-        await pending
+        saved = await pending
       } catch {
         return
       }
-      await navigate({ to: '/customers' })
+      await navigate({
+        to: '/customers/$customerId',
+        params: { customerId: saved.id },
+      })
     },
   })
 
@@ -183,7 +187,14 @@ function CustomerForm({ existing }: { existing?: Customer }) {
           <Button
             type="button"
             variant="outline"
-            onClick={() => navigate({ to: '/customers' })}
+            onClick={() =>
+              existing
+                ? navigate({
+                    to: '/customers/$customerId',
+                    params: { customerId: existing.id },
+                  })
+                : navigate({ to: '/customers' })
+            }
           >
             Cancel
           </Button>

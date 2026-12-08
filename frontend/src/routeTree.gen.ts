@@ -44,6 +44,7 @@ import { Route as AuthenticatedDesignOptionsNewRouteImport } from './routes/_aut
 import { Route as AuthenticatedCustomersNewRouteImport } from './routes/_authenticated/customers/new'
 import { Route as AuthenticatedInvoicesInvoiceIdRouteRouteImport } from './routes/_authenticated/invoices/$invoiceId/route'
 import { Route as AuthenticatedInvoicesInvoiceIdIndexRouteImport } from './routes/_authenticated/invoices/$invoiceId/index'
+import { Route as AuthenticatedCustomersCustomerIdIndexRouteImport } from './routes/_authenticated/customers/$customerId/index'
 import { Route as AuthenticatedProductsProductIdEditRouteImport } from './routes/_authenticated/products/$productId/edit'
 import { Route as AuthenticatedOrderStagesStageIdEditRouteImport } from './routes/_authenticated/order-stages/$stageId/edit'
 import { Route as AuthenticatedLocationsLocationIdEditRouteImport } from './routes/_authenticated/locations/$locationId/edit'
@@ -257,6 +258,12 @@ const AuthenticatedInvoicesInvoiceIdIndexRoute =
     path: '/',
     getParentRoute: () => AuthenticatedInvoicesInvoiceIdRouteRoute,
   } as any)
+const AuthenticatedCustomersCustomerIdIndexRoute =
+  AuthenticatedCustomersCustomerIdIndexRouteImport.update({
+    id: '/$customerId/',
+    path: '/$customerId/',
+    getParentRoute: () => AuthenticatedCustomersRouteRoute,
+  } as any)
 const AuthenticatedProductsProductIdEditRoute =
   AuthenticatedProductsProductIdEditRouteImport.update({
     id: '/$productId/edit',
@@ -334,6 +341,7 @@ export interface FileRoutesByFullPath {
   '/locations/$locationId/edit': typeof AuthenticatedLocationsLocationIdEditRoute
   '/order-stages/$stageId/edit': typeof AuthenticatedOrderStagesStageIdEditRoute
   '/products/$productId/edit': typeof AuthenticatedProductsProductIdEditRoute
+  '/customers/$customerId/': typeof AuthenticatedCustomersCustomerIdIndexRoute
   '/invoices/$invoiceId/': typeof AuthenticatedInvoicesInvoiceIdIndexRoute
 }
 export interface FileRoutesByTo {
@@ -366,6 +374,7 @@ export interface FileRoutesByTo {
   '/locations/$locationId/edit': typeof AuthenticatedLocationsLocationIdEditRoute
   '/order-stages/$stageId/edit': typeof AuthenticatedOrderStagesStageIdEditRoute
   '/products/$productId/edit': typeof AuthenticatedProductsProductIdEditRoute
+  '/customers/$customerId': typeof AuthenticatedCustomersCustomerIdIndexRoute
   '/invoices/$invoiceId': typeof AuthenticatedInvoicesInvoiceIdIndexRoute
 }
 export interface FileRoutesById {
@@ -410,6 +419,7 @@ export interface FileRoutesById {
   '/_authenticated/locations/$locationId/edit': typeof AuthenticatedLocationsLocationIdEditRoute
   '/_authenticated/order-stages/$stageId/edit': typeof AuthenticatedOrderStagesStageIdEditRoute
   '/_authenticated/products/$productId/edit': typeof AuthenticatedProductsProductIdEditRoute
+  '/_authenticated/customers/$customerId/': typeof AuthenticatedCustomersCustomerIdIndexRoute
   '/_authenticated/invoices/$invoiceId/': typeof AuthenticatedInvoicesInvoiceIdIndexRoute
 }
 export interface FileRouteTypes {
@@ -454,6 +464,7 @@ export interface FileRouteTypes {
     | '/locations/$locationId/edit'
     | '/order-stages/$stageId/edit'
     | '/products/$productId/edit'
+    | '/customers/$customerId/'
     | '/invoices/$invoiceId/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -486,6 +497,7 @@ export interface FileRouteTypes {
     | '/locations/$locationId/edit'
     | '/order-stages/$stageId/edit'
     | '/products/$productId/edit'
+    | '/customers/$customerId'
     | '/invoices/$invoiceId'
   id:
     | '__root__'
@@ -529,6 +541,7 @@ export interface FileRouteTypes {
     | '/_authenticated/locations/$locationId/edit'
     | '/_authenticated/order-stages/$stageId/edit'
     | '/_authenticated/products/$productId/edit'
+    | '/_authenticated/customers/$customerId/'
     | '/_authenticated/invoices/$invoiceId/'
   fileRoutesById: FileRoutesById
 }
@@ -784,6 +797,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedInvoicesInvoiceIdIndexRouteImport
       parentRoute: typeof AuthenticatedInvoicesInvoiceIdRouteRoute
     }
+    '/_authenticated/customers/$customerId/': {
+      id: '/_authenticated/customers/$customerId/'
+      path: '/$customerId'
+      fullPath: '/customers/$customerId/'
+      preLoaderRoute: typeof AuthenticatedCustomersCustomerIdIndexRouteImport
+      parentRoute: typeof AuthenticatedCustomersRouteRoute
+    }
     '/_authenticated/products/$productId/edit': {
       id: '/_authenticated/products/$productId/edit'
       path: '/$productId/edit'
@@ -833,6 +853,7 @@ interface AuthenticatedCustomersRouteRouteChildren {
   AuthenticatedCustomersNewRoute: typeof AuthenticatedCustomersNewRoute
   AuthenticatedCustomersIndexRoute: typeof AuthenticatedCustomersIndexRoute
   AuthenticatedCustomersCustomerIdEditRoute: typeof AuthenticatedCustomersCustomerIdEditRoute
+  AuthenticatedCustomersCustomerIdIndexRoute: typeof AuthenticatedCustomersCustomerIdIndexRoute
 }
 
 const AuthenticatedCustomersRouteRouteChildren: AuthenticatedCustomersRouteRouteChildren =
@@ -841,6 +862,8 @@ const AuthenticatedCustomersRouteRouteChildren: AuthenticatedCustomersRouteRoute
     AuthenticatedCustomersIndexRoute: AuthenticatedCustomersIndexRoute,
     AuthenticatedCustomersCustomerIdEditRoute:
       AuthenticatedCustomersCustomerIdEditRoute,
+    AuthenticatedCustomersCustomerIdIndexRoute:
+      AuthenticatedCustomersCustomerIdIndexRoute,
   }
 
 const AuthenticatedCustomersRouteRouteWithChildren =

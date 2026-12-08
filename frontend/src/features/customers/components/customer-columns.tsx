@@ -2,13 +2,11 @@ import { Link } from '@tanstack/react-router'
 import { defineColumns } from '@/lib/define-columns'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
 import { RowActions } from '@/components/data-table/row-actions'
+import { CustomerLink } from './customer-link'
 import type { Customer } from '../types/customers'
 import { EyeIcon, PencilIcon, PrinterIcon } from 'lucide-react'
 
-export const getCustomerColumns = (
-  onViewDetails: (customer: Customer) => void,
-  onPrint: (customer: Customer) => void,
-) =>
+export const getCustomerColumns = (onPrint: (customer: Customer) => void) =>
   defineColumns<Customer>()([
     {
       accessorKey: 'customerNumber',
@@ -17,13 +15,12 @@ export const getCustomerColumns = (
         <DataTableColumnHeader column={column} label="Customer ID" />
       ),
       cell: ({ row }) => (
-        <button
-          type="button"
-          onClick={() => onViewDetails(row.original)}
-          className="font-mono font-medium text-info hover:underline"
+        <CustomerLink
+          customerId={row.original.id}
+          className="font-mono font-medium"
         >
           C-{row.getValue<number>('customerNumber')}
-        </button>
+        </CustomerLink>
       ),
       enableSorting: true,
       enableColumnFilter: true,
@@ -40,13 +37,9 @@ export const getCustomerColumns = (
         <DataTableColumnHeader column={column} label="Name" />
       ),
       cell: ({ row }) => (
-        <button
-          type="button"
-          onClick={() => onViewDetails(row.original)}
-          className="font-medium text-info hover:underline"
-        >
+        <CustomerLink customerId={row.original.id} className="font-medium">
           {row.getValue('name')}
-        </button>
+        </CustomerLink>
       ),
       enableSorting: true,
       enableColumnFilter: true,
@@ -109,7 +102,12 @@ export const getCustomerColumns = (
               {
                 label: 'View Details',
                 icon: EyeIcon,
-                onClick: () => onViewDetails(customer),
+                render: (
+                  <Link
+                    to="/customers/$customerId"
+                    params={{ customerId: customer.id }}
+                  />
+                ),
               },
               {
                 label: 'Edit',

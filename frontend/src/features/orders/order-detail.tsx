@@ -1,3 +1,4 @@
+import { CustomerLink } from '@/features/customers/components/customer-link'
 import { PermissionGuard } from '@/components/permission-guard'
 import { ReadinessControls } from '@/features/notifications/readiness-controls'
 import * as React from 'react'
@@ -83,7 +84,9 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
                 Order ORD-{order.orderNumber}
               </h1>
               <p className="text-muted-foreground">
-                {order.customerName}
+                <CustomerLink customerId={order.customerId}>
+                  {order.customerName}
+                </CustomerLink>
                 {' · '}
                 {new Date(order.invoiceDate).toLocaleDateString()}
                 {' · '}
@@ -214,11 +217,25 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
           <dl className="space-y-1 text-sm">
             <div className="flex justify-between gap-4">
               <dt className="text-muted-foreground">Customer ID</dt>
-              <dd className="font-mono">C-{order.customerNumber}</dd>
+              <dd>
+                <CustomerLink
+                  customerId={order.customerId}
+                  className="font-mono"
+                >
+                  C-{order.customerNumber}
+                </CustomerLink>
+              </dd>
             </div>
             <div className="flex justify-between gap-4">
               <dt className="text-muted-foreground">Name</dt>
-              <dd className="font-medium">{order.customerName}</dd>
+              <dd>
+                <CustomerLink
+                  customerId={order.customerId}
+                  className="font-medium"
+                >
+                  {order.customerName}
+                </CustomerLink>
+              </dd>
             </div>
             <div className="flex justify-between gap-4">
               <dt className="text-muted-foreground">Mobile</dt>

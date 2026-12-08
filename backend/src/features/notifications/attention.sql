@@ -4,7 +4,7 @@ WITH current_requests AS NOT MATERIALIZED (
     SELECT * FROM notification_current_requests
 ), customers_by_invoice AS MATERIALIZED (
     SELECT invoice_id,
-           jsonb_agg(jsonb_build_object('id', id, 'name', name, 'mobileNo', mobile_no) ORDER BY name, id) AS customers,
+           jsonb_agg(jsonb_build_object('id', id, 'customerId', id, 'name', name, 'mobileNo', mobile_no) ORDER BY name, id) AS customers,
            string_agg(name, ', ' ORDER BY name, id) AS customer_name,
            string_agg(mobile_no, ', ' ORDER BY name, id) AS customer_mobile,
            bool_or(whatsapp_notifications_enabled) AS enabled
@@ -38,7 +38,7 @@ WITH current_requests AS NOT MATERIALIZED (
     SELECT request.id, request.requested_at, request.kind,
            r.id, i.id, i.invoice_number, 'ORD-' || o.order_number::text || ' repair', b.name,
            r.id, o.id, r.reason, NULL::uuid, NULL::text,
-           jsonb_build_array(jsonb_build_object('id', c.id, 'name', c.name, 'mobileNo', c.mobile_no)),
+           jsonb_build_array(jsonb_build_object('id', c.id, 'customerId', c.id, 'name', c.name, 'mobileNo', c.mobile_no)),
            c.name, c.mobile_no,
            c.whatsapp_notifications_enabled AND oc.outcome = 'active'
                AND r.status = 'completed' AND r.completed_at IS NOT NULL AND b.name IS NOT NULL

@@ -1,3 +1,4 @@
+import { CustomerLink } from '@/features/customers/components/customer-link'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
@@ -76,7 +77,15 @@ export function GiftCardDetailPage({ code }: { code: string }) {
         </div>
         <div className="flex justify-between gap-4">
           <dt className="text-muted-foreground">Bought by</dt>
-          <dd>{card.customerName ?? 'Not recorded'}</dd>
+          <dd>
+            {card.customerName ? (
+              <CustomerLink customerId={card.customerId}>
+                {card.customerName}
+              </CustomerLink>
+            ) : (
+              'Not recorded'
+            )}
+          </dd>
         </div>
         <div className="flex justify-between gap-4">
           <dt className="text-muted-foreground">Recipient</dt>

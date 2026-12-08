@@ -4,6 +4,8 @@ export type PaymentStatus = 'unpaid' | 'partial' | 'paid'
 export type PaymentType = 'benefit' | 'cash' | 'card' | 'coupon'
 
 export interface InvoiceCustomer {
+  /** The stored customer; links to their page. */
+  customerId?: string | null
   name: string
   mobileNo: string
   address?: string | null

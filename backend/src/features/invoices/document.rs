@@ -405,6 +405,7 @@ mod tests {
             description: "Cotton".to_string(),
             detail: None,
             customer: Some(InvoiceParty {
+                customer_id: None,
                 name: name.to_string(),
                 mobile_no: mobile_no.to_string(),
                 address: None,
@@ -447,6 +448,7 @@ mod tests {
     fn an_explicit_buyer_remains_the_billed_contact() {
         let mut detail = super::tests_support::detail();
         detail.buyer = Some(super::super::types::InvoiceParty {
+            customer_id: None,
             name: "Family contact".to_string(),
             mobile_no: "33112233".to_string(),
             address: None,
@@ -644,6 +646,7 @@ mod tests {
         detail.collection_method = "delivery".to_string();
         detail.totals.urgent_charge = 10.0;
         detail.buyer = Some(InvoiceParty {
+            customer_id: None,
             name: "Buyer".to_string(),
             mobile_no: "12345".to_string(),
             address: Some("Building 1 <Road 2>".to_string()),

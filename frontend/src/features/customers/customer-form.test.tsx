@@ -73,8 +73,12 @@ describe('saving the customer WhatsApp preference', () => {
       }),
     )
     expect(apiClient.patch).toHaveBeenCalledTimes(1)
+    // A save lands on the customer's own page.
     await waitFor(() =>
-      expect(navigate).toHaveBeenCalledWith({ to: '/customers' }),
+      expect(navigate).toHaveBeenCalledWith({
+        to: '/customers/$customerId',
+        params: { customerId: 'customer-1' },
+      }),
     )
   })
 
@@ -86,7 +90,11 @@ describe('saving the customer WhatsApp preference', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(apiClient.patch).not.toHaveBeenCalled()
     expect(apiClient.post).not.toHaveBeenCalled()
-    expect(navigate).toHaveBeenCalledWith({ to: '/customers' })
+    // Cancelling an edit returns to the customer it was opened from.
+    expect(navigate).toHaveBeenCalledWith({
+      to: '/customers/$customerId',
+      params: { customerId: 'customer-1' },
+    })
   })
 
   it('retains an unsaved preference after a failed save so it can be retried', async () => {
@@ -143,5 +151,17 @@ describe('saving the customer WhatsApp preference', () => {
     )
     expect(apiClient.post).toHaveBeenCalledTimes(1)
     expect(apiClient.patch).not.toHaveBeenCalled()
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith({
+        to: '/customers/$customerId',
+        params: { customerId: 'customer-1' },
+      }),
+    )
+  })
+
+  it('cancels a new customer back to the customer list', () => {
+    mount()
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(navigate).toHaveBeenCalledWith({ to: '/customers' })
   })
 })

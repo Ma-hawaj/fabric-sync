@@ -5,6 +5,8 @@ export type InvoiceLineKind =
   'order' | 'product' | 'material' | 'gift_card' | 'repair'
 
 export interface InvoiceParty {
+  /** The stored customer this party is; links to their page. */
+  customerId?: string | null
   name: string
   mobileNo: string
   address?: string | null
