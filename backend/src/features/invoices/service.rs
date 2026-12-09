@@ -23,11 +23,11 @@ use uuid::Uuid;
 use super::{
     packages, repository,
     types::{
-        CollectedInvoice, CreateGiftCardLineInput, CreateInvoiceInput, CreateMaterialLineInput,
-        CreateOrderInput, CreateProductLineInput, CreatedInvoice, DiscountUnit,
-        GiftCardRedemptionInput, InvoiceCustomerInput, InvoiceDetail, InvoiceEdit, InvoiceListItem,
-        InvoiceTotalsBreakdown, IssuedGiftCard, MaterialSource, PaymentSummary, PaymentType,
-        RecordPaymentInput, RecordedPayment,
+        CollectedInvoice, CorrectPaymentInput, CorrectedPayment, CreateGiftCardLineInput,
+        CreateInvoiceInput, CreateMaterialLineInput, CreateOrderInput, CreateProductLineInput,
+        CreatedInvoice, DiscountUnit, GiftCardRedemptionInput, InvoiceCustomerInput, InvoiceDetail,
+        InvoiceEdit, InvoiceListItem, InvoiceTotalsBreakdown, IssuedGiftCard, MaterialSource,
+        PaymentSummary, PaymentType, RecordPaymentInput, RecordedPayment, RemovePaymentInput,
     },
 };
 use crate::features::customers::types::{normalize_customer_identity, CreateMeasurementInput};
@@ -78,7 +78,7 @@ pub async fn get_invoice(state: &AppState, invoice_id: Uuid) -> Result<InvoiceDe
         accounting.prepaid_amount,
     );
 
-    let payments = repository::list_payments(state, invoice_id).await?;
+    let payments = repository::list_payments(state.db(), invoice_id).await?;
 
     Ok(InvoiceDetail {
         kind: invoice.kind,
@@ -232,6 +232,11 @@ pub async fn record_payment(
         verify_request_hash(&stored, &hash)?;
         payment
     } else {
+        if repository::payment_request_was_removed(&mut tx, invoice_id, input.request_id).await? {
+            return Err(AppError::Conflict(
+                "this payment was removed by a manager and cannot be recorded again".into(),
+            ));
+        }
         if let Some(order_id) = input.order_id {
             if !repository::order_belongs_to_invoice(&mut tx, order_id, invoice_id).await? {
                 return Err(AppError::NotFound(format!(
@@ -268,6 +273,155 @@ pub async fn record_payment(
         );
     }
     Ok(RecordedPayment { payment, summary })
+}
+
+/// The reason a manager gives for changing a payment. Kept in the audit
+/// trail, so it has to say something.
+fn correction_reason(reason: &str) -> Result<&str, AppError> {
+    let reason = reason.trim();
+    if reason.is_empty() || reason.chars().count() > 1000 {
+        return Err(AppError::BadRequest(
+            "give a reason for changing this payment (up to 1000 characters)".into(),
+        ));
+    }
+    Ok(reason)
+}
+
+/// Locks the invoice and the payment a correction targets, refusing invoices
+/// with returns or refunds: those were settled against the payments as they
+/// stood, and rewriting the payments under them would unbalance the refund.
+async fn lock_payment_for_correction(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    payment_id: Uuid,
+) -> Result<(super::types::InvoicePayment, Option<Uuid>), AppError> {
+    repository::lock_invoice(tx, invoice_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("invoice {invoice_id} not found")))?;
+    if returns_repository::has_adjustments(tx, invoice_id).await? {
+        return Err(AppError::BadRequest(
+            "payments on an invoice with returns or refunds cannot be changed".into(),
+        ));
+    }
+    repository::lock_payment(tx, invoice_id, payment_id)
+        .await?
+        .ok_or_else(|| {
+            AppError::NotFound(format!(
+                "payment {payment_id} not found on invoice {invoice_id}"
+            ))
+        })
+}
+
+/// The balance after a correction. A correction may leave money owing — the
+/// customer really did pay less than was entered, and the remainder is taken
+/// as an ordinary till payment — but it may never leave the invoice paid
+/// beyond what it charges.
+async fn balance_after_correction(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<PaymentSummary, AppError> {
+    let balance = returns_repository::settlement(tx, invoice_id).await?;
+    if balance.refund_due > 0.0 {
+        return Err(AppError::BadRequest(
+            "the corrected payments would be more than the invoice's total".into(),
+        ));
+    }
+    Ok(PaymentSummary {
+        payment_status: balance.payment_status,
+        amount_paid: balance.amount_paid,
+        balance_due: balance.balance_due,
+    })
+}
+
+/// A manager's correction of a recorded payment's amount and/or method. The
+/// row is updated in place and its previous values go to the audit trail.
+pub async fn correct_payment(
+    state: &AppState,
+    invoice_id: Uuid,
+    payment_id: Uuid,
+    input: CorrectPaymentInput,
+    actor: &str,
+) -> Result<CorrectedPayment, AppError> {
+    let reason = correction_reason(&input.reason)?;
+    if let Some(amount) = input.amount {
+        if !amount.is_finite() || round2(amount) <= 0.0 {
+            return Err(AppError::BadRequest(
+                "a payment has to be greater than zero".to_string(),
+            ));
+        }
+    }
+
+    let mut tx = state.db().begin().await?;
+    let (before, _) = lock_payment_for_correction(&mut tx, invoice_id, payment_id).await?;
+    let amount = input.amount.map(round2).unwrap_or(before.amount);
+    let payment_type = input
+        .payment_type
+        .map(|kind| kind.as_str().to_string())
+        .or_else(|| before.payment_type.clone());
+    if (amount - before.amount).abs() < 1e-9 && payment_type == before.payment_type {
+        return Err(AppError::BadRequest(
+            "the correction does not change the payment".into(),
+        ));
+    }
+
+    let after =
+        repository::update_payment(&mut tx, payment_id, amount, payment_type.as_deref()).await?;
+    let summary = balance_after_correction(&mut tx, invoice_id).await?;
+    repository::insert_payment_correction(
+        &mut tx,
+        invoice_id,
+        &before,
+        Some(&after),
+        None,
+        reason,
+        actor,
+    )
+    .await?;
+    tx.commit().await?;
+
+    tracing::info!(
+        invoice_id = %invoice_id,
+        payment_id = %payment_id,
+        amount_before = before.amount,
+        amount_after = after.amount,
+        "payment corrected"
+    );
+    Ok(CorrectedPayment {
+        payment: Some(after),
+        summary,
+    })
+}
+
+/// A manager's removal of a payment recorded by mistake. The row is deleted
+/// and kept, with its idempotency key, in the audit trail.
+pub async fn remove_payment(
+    state: &AppState,
+    invoice_id: Uuid,
+    payment_id: Uuid,
+    input: RemovePaymentInput,
+    actor: &str,
+) -> Result<CorrectedPayment, AppError> {
+    let reason = correction_reason(&input.reason)?;
+    let mut tx = state.db().begin().await?;
+    let (before, request_id) = lock_payment_for_correction(&mut tx, invoice_id, payment_id).await?;
+    repository::delete_payment(&mut tx, payment_id).await?;
+    let summary = balance_after_correction(&mut tx, invoice_id).await?;
+    repository::insert_payment_correction(
+        &mut tx, invoice_id, &before, None, request_id, reason, actor,
+    )
+    .await?;
+    tx.commit().await?;
+
+    tracing::info!(
+        invoice_id = %invoice_id,
+        payment_id = %payment_id,
+        amount = before.amount,
+        "payment removed"
+    );
+    Ok(CorrectedPayment {
+        payment: None,
+        summary,
+    })
 }
 
 /// Marks every order on the invoice collected and settles the remaining
@@ -1576,7 +1730,7 @@ mod tests {
         // A higher material tier changes the garment price, keeping both fees intact.
         input.customers[0].orders[0].material_amount = 4.01;
         input.customers[0].measurement.chest = Some(100.0);
-        let updated = update_invoice(&state, created.id, input.clone())
+        let updated = update_invoice(&state, created.id, input.clone(), "staff", true)
             .await
             .unwrap();
         assert_eq!(updated.total_price, 50.9);
@@ -1586,7 +1740,7 @@ mod tests {
         .execute(&db)
         .await
         .unwrap();
-        let updated = update_invoice(&state, created.id, input.clone())
+        let updated = update_invoice(&state, created.id, input.clone(), "staff", true)
             .await
             .unwrap();
         assert_eq!(updated.total_price, 52.7);
@@ -1635,14 +1789,14 @@ mod tests {
 
         input.customers[0].orders[1].is_urgent = true;
         assert_eq!(
-            update_invoice(&state, created.id, input.clone())
+            update_invoice(&state, created.id, input.clone(), "staff", true)
                 .await
                 .unwrap()
                 .total_price,
             57.7
         );
         input.customers[0].orders[0].is_urgent = false;
-        let mixed = update_invoice(&state, created.id, input.clone())
+        let mixed = update_invoice(&state, created.id, input.clone(), "staff", true)
             .await
             .unwrap();
         assert_eq!(mixed.total_price, 52.7);
@@ -1658,7 +1812,7 @@ mod tests {
             order.urgent_charge = 0.0;
         }
         assert_eq!(
-            update_invoice(&state, created.id, input)
+            update_invoice(&state, created.id, input, "staff", true)
                 .await
                 .unwrap()
                 .total_price,
@@ -1735,6 +1889,7 @@ mod tests {
             delivery_charge: 3.0,
             collection_method: "delivery".into(),
             vat_rate: 0.1,
+            total_price: 93.0,
             invoice_date: chrono::Utc::now(),
         };
         resolve_delivery_charge(&mut invoice, Some(7.0), Some(&saved)).unwrap();
@@ -2243,13 +2398,17 @@ async fn resolve_measurement(
     }
 }
 
+/// Writes the rebuilt garment lines, returning each new order id paired with
+/// the original id the client sent (when the line was kept). The pairing lets
+/// an edit carry production records and audit identity onto the rebuilt rows.
 async fn write_customer_orders(
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_id: Uuid,
     measurement_id: Uuid,
     orders: &[CreateOrderInput],
     package_ids: &[Uuid],
-) -> Result<(), AppError> {
+) -> Result<Vec<(Uuid, Option<Uuid>)>, AppError> {
+    let mut written = Vec::with_capacity(orders.len());
     for order in orders {
         if !repository::is_production_location(tx, order.production_location_id).await? {
             return Err(AppError::BadRequest(
@@ -2285,7 +2444,7 @@ async fn write_customer_orders(
             }
         }
 
-        repository::insert_order(
+        let new_id = repository::insert_order(
             tx,
             invoice_id,
             measurement_id,
@@ -2294,16 +2453,18 @@ async fn write_customer_orders(
             order.package_index.map(|index| package_ids[index]),
         )
         .await?;
+        written.push((new_id, order.original_order_id));
     }
 
-    Ok(())
+    Ok(written)
 }
 
 async fn write_material_lines(
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_id: Uuid,
     materials: &[CreateMaterialLineInput],
-) -> Result<(), AppError> {
+) -> Result<Vec<(Uuid, Option<Uuid>)>, AppError> {
+    let mut written = Vec::with_capacity(materials.len());
     for line in materials {
         if !repository::is_stock_location(tx, line.branch_id).await? {
             return Err(AppError::BadRequest(
@@ -2324,9 +2485,12 @@ async fn write_material_lines(
                 "not enough material in stock at the selected location".into(),
             ));
         }
-        repository::insert_material_item(tx, invoice_id, line, material_line_total(line)).await?;
+        let new_id =
+            repository::insert_material_item(tx, invoice_id, line, material_line_total(line))
+                .await?;
+        written.push((new_id, line.original_item_id));
     }
-    Ok(())
+    Ok(written)
 }
 
 async fn write_product_lines(
@@ -2334,7 +2498,8 @@ async fn write_product_lines(
     invoice_id: Uuid,
     products: &[CreateProductLineInput],
     package_ids: &[Uuid],
-) -> Result<(), AppError> {
+) -> Result<Vec<(Uuid, Option<Uuid>)>, AppError> {
+    let mut written = Vec::with_capacity(products.len());
     for line in products {
         // The decrement is guarded in SQL, so `None` means the location either
         // never stocked this product or no longer holds enough of it. Reading
@@ -2359,7 +2524,7 @@ async fn write_product_lines(
             )));
         };
 
-        repository::insert_product_item(
+        let new_id = repository::insert_product_item(
             tx,
             invoice_id,
             line,
@@ -2368,9 +2533,10 @@ async fn write_product_lines(
             line.package_index.map(|index| package_ids[index]),
         )
         .await?;
+        written.push((new_id, line.original_item_id));
     }
 
-    Ok(())
+    Ok(written)
 }
 
 /// Issue paid cards and their sale lines atomically, retaining allowed codes on invoice edits.
@@ -2528,7 +2694,7 @@ pub async fn create_invoice(
         let customer_id = resolve_customer_id(&mut tx, customer).await?;
         let measurement_id =
             resolve_measurement(&mut tx, customer_id, &customer.measurement, &[]).await?;
-        write_customer_orders(
+        let _ = write_customer_orders(
             &mut tx,
             invoice_id,
             measurement_id,
@@ -2538,8 +2704,8 @@ pub async fn create_invoice(
         .await?;
     }
 
-    write_product_lines(&mut tx, invoice_id, &input.products, &package_ids).await?;
-    write_material_lines(&mut tx, invoice_id, &input.materials).await?;
+    let _ = write_product_lines(&mut tx, invoice_id, &input.products, &package_ids).await?;
+    let _ = write_material_lines(&mut tx, invoice_id, &input.materials).await?;
 
     let gift_cards = write_gift_card_sales(
         &mut tx,
@@ -2562,6 +2728,17 @@ pub async fn create_invoice(
 
     let totals = compute_totals(&input, vat_rate, prepaid_amount);
     repository::update_tax_snapshot(&mut tx, invoice_id, totals.taxable, totals.vat).await?;
+
+    repository::insert_edit_event(
+        &mut tx,
+        invoice_id,
+        "created",
+        Some(actor),
+        &[],
+        None,
+        Some(totals.total),
+    )
+    .await?;
 
     crate::features::notifications::repository::request_notification(
         &mut tx, invoice_id, "invoice", None,
@@ -2805,6 +2982,78 @@ pub async fn get_invoice_for_edit(
         .ok_or_else(|| AppError::NotFound(format!("invoice {invoice_id} not found")))
 }
 
+/// The invoice's chronological history: creation, field-level edits, and the
+/// payments, collections, returns and refunds already recorded in their own
+/// ledgers. Edit diffs come from `invoice_edit_events`; the money events are
+/// merged from the existing tables rather than duplicated.
+pub async fn invoice_history(
+    state: &AppState,
+    invoice_id: Uuid,
+) -> Result<Vec<super::history::InvoiceHistoryEntry>, AppError> {
+    use super::history::InvoiceHistoryEntry;
+
+    let mut tx = state.db().begin().await?;
+    let Some((created_at, created_by)) = repository::invoice_created(&mut tx, invoice_id).await?
+    else {
+        return Err(AppError::NotFound(format!(
+            "invoice {invoice_id} not found"
+        )));
+    };
+    let mut entries = vec![InvoiceHistoryEntry::Created {
+        at: created_at,
+        actor: created_by,
+    }];
+
+    for event in repository::list_edit_events(&mut tx, invoice_id).await? {
+        if event.event_type == "edited" {
+            entries.push(InvoiceHistoryEntry::Edited {
+                id: event.id,
+                at: event.occurred_at,
+                actor: event.actor,
+                changes: event.changes.0,
+                total_before: event.total_before,
+                total_after: event.total_after,
+            });
+        }
+    }
+    let payments = repository::list_payments(&mut *tx, invoice_id).await?;
+    let corrections = repository::list_payment_corrections(&mut tx, invoice_id).await?;
+    entries.extend(super::history::payment_entries(payments, corrections));
+    for order in repository::collected_orders(&mut tx, invoice_id).await? {
+        entries.push(InvoiceHistoryEntry::Collection {
+            order_id: order.order_id,
+            order_number: order.order_number,
+            at: order.collected_at,
+        });
+    }
+    for record in returns_repository::history(&mut tx, invoice_id).await? {
+        entries.push(InvoiceHistoryEntry::Return {
+            id: record.id,
+            at: record.created_at,
+            actor: record.created_by,
+            return_kind: record.kind,
+            reason: record.reason,
+            amount: record.amount,
+            lines: record.lines.0,
+        });
+    }
+    for refund in returns_repository::refunds(&mut tx, invoice_id).await? {
+        entries.push(InvoiceHistoryEntry::Refund {
+            id: refund.id,
+            at: refund.created_at,
+            actor: refund.created_by,
+            reason: refund.reason,
+            amount: refund.amount,
+            payment_type: refund.payment_type,
+            gift_card_code: refund.gift_card_code,
+        });
+    }
+    tx.commit().await?;
+
+    entries.sort_by_key(|entry| entry.occurred_at());
+    Ok(entries)
+}
+
 /// Rebuilds an invoice from a fresh copy of the create input: the old lines
 /// are torn down (stock restored, tender paid back, sold cards deleted) and
 /// the new lines go through the same writers as creation.
@@ -2813,13 +3062,17 @@ pub async fn get_invoice_for_edit(
 /// carrying an advance stays editable. What is checked instead is that the
 /// money already taken still fits the rebuilt total.
 ///
-/// Refused once goods or work have moved past the draft stage — a collected
-/// order, or any recorded stage/assignee/repair — since there is no longer
-/// an untouched sale to rebuild.
+/// Production is no longer a hard stop: stage progress, assignments, repairs,
+/// readiness and the garment's quotable number are carried onto the rebuilt
+/// rows. Removing a garment that already has production records is refused,
+/// and a collected order still blocks the whole edit. Every successful edit
+/// records a field-level diff in the invoice's history.
 pub async fn update_invoice(
     state: &AppState,
     invoice_id: Uuid,
     mut input: CreateInvoiceInput,
+    actor: &str,
+    may_edit_started_work: bool,
 ) -> Result<CreatedInvoice, AppError> {
     // Anything the form sends back for the ledger is ignored: payments are
     // taken through the collect and payments endpoints, never smuggled in
@@ -2887,10 +3140,48 @@ pub async fn update_invoice(
         ));
     }
 
-    if repository::invoice_has_production_activity(&mut tx, invoice_id).await? {
-        return Err(AppError::BadRequest(
-            "this invoice has production activity and cannot be edited".to_string(),
+    // Capture the production/readiness facts and the pre-edit snapshot before
+    // anything is torn down, so they can be carried onto the rebuilt rows and
+    // diffed for the history entry.
+    let lifecycle = repository::order_lifecycle(&mut tx, invoice_id).await?;
+    // Once the workshop has started on a garment, changing the sale under it
+    // is a manager's call: the edit is carried onto the work already done, so
+    // a mistake here means work redone or a garment made to the wrong spec.
+    if !may_edit_started_work && lifecycle.iter().any(|row| row.has_production) {
+        return Err(AppError::Forbidden(
+            "production has started on this invoice; only a manager can edit it".into(),
         ));
+    }
+    let stage_rows = repository::stage_progress_rows(&mut tx, invoice_id).await?;
+    let assignment_rows = repository::assignment_rows(&mut tx, invoice_id).await?;
+    let payment_links = repository::order_payment_links(&mut tx, invoice_id).await?;
+    let before = repository::fetch_invoice_edit_conn(&mut *tx, invoice_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("invoice {invoice_id} not found")))?;
+
+    // A garment that already has work recorded (or a payment tied to it) cannot
+    // be dropped by an edit — its history would be orphaned. Kept garments are
+    // matched by the original id the form sends back.
+    let kept_order_ids: HashSet<Uuid> = input
+        .customers
+        .iter()
+        .flat_map(|customer| customer.orders.iter())
+        .filter_map(|order| order.original_order_id)
+        .collect();
+    let payment_order_ids: HashSet<Uuid> = payment_links
+        .iter()
+        .map(|(_, order_id)| *order_id)
+        .collect();
+    for row in &lifecycle {
+        if kept_order_ids.contains(&row.order_id) {
+            continue;
+        }
+        if row.has_production || payment_order_ids.contains(&row.order_id) {
+            return Err(AppError::BadRequest(format!(
+                "garment #{} already has production records and cannot be removed",
+                row.order_number
+            )));
+        }
     }
 
     // Everything the rebuild is about to tear down.
@@ -2962,7 +3253,13 @@ pub async fn update_invoice(
     }
 
     // Rebuild order and retail lines, retaining all measurement history.
-    // Sold gift cards go once the spent-check above has cleared them.
+    // Production rows reference orders without ON DELETE, so they are lifted
+    // off first and re-inserted against the rebuilt rows below. Sold gift cards
+    // go once the spent-check above has cleared them.
+    repository::delete_stage_progress(&mut tx, invoice_id).await?;
+    repository::delete_assignments(&mut tx, invoice_id).await?;
+    // Repairs need no carrying: one can only be opened on a collected garment,
+    // and a collected garment already refused this edit above.
     repository::delete_redemptions(&mut tx, invoice_id).await?;
     repository::delete_orders(&mut tx, invoice_id).await?;
     repository::delete_items(&mut tx, invoice_id).await?;
@@ -2976,6 +3273,14 @@ pub async fn update_invoice(
     // this invoice. Reuse unchanged snapshots, append changed values, and
     // retain records even when their customer block has been removed.
     let package_ids = packages::insert_packages(&mut tx, invoice_id, &sold_packages).await?;
+    // Packages are inserted in input order, so each kept one pairs with its id.
+    let package_identity: HashMap<Uuid, Uuid> = input
+        .packages
+        .iter()
+        .zip(&package_ids)
+        .filter_map(|(line, new_id)| line.original_package_id.map(|old| (*new_id, old)))
+        .collect();
+    let mut order_identity: HashMap<Uuid, Uuid> = HashMap::new();
     for customer in &input.customers {
         let customer_id = resolve_customer_id(&mut tx, customer).await?;
         let old_ids: Vec<Uuid> = measurement_refs
@@ -2985,18 +3290,66 @@ pub async fn update_invoice(
             .collect();
         let measurement_id =
             resolve_measurement(&mut tx, customer_id, &customer.measurement, &old_ids).await?;
-        write_customer_orders(
+        for (new_id, original_id) in write_customer_orders(
             &mut tx,
             invoice_id,
             measurement_id,
             &customer.orders,
             &package_ids,
         )
-        .await?;
+        .await?
+        {
+            if let Some(original_id) = original_id {
+                order_identity.insert(new_id, original_id);
+            }
+        }
     }
 
-    write_product_lines(&mut tx, invoice_id, &input.products, &package_ids).await?;
-    write_material_lines(&mut tx, invoice_id, &input.materials).await?;
+    let mut item_identity: HashMap<Uuid, Uuid> = HashMap::new();
+    for (new_id, original_id) in
+        write_product_lines(&mut tx, invoice_id, &input.products, &package_ids).await?
+    {
+        if let Some(original_id) = original_id {
+            item_identity.insert(new_id, original_id);
+        }
+    }
+    for (new_id, original_id) in write_material_lines(&mut tx, invoice_id, &input.materials).await?
+    {
+        if let Some(original_id) = original_id {
+            item_identity.insert(new_id, original_id);
+        }
+    }
+
+    // Carry production records and lifecycle facts onto the kept garments. The
+    // rows are restored while the rebuilt order is still pending, then the
+    // saved readiness state is reapplied last so the readiness triggers do not
+    // immediately reset it.
+    let lifecycle_by_old: HashMap<Uuid, &repository::OrderLifecycle> =
+        lifecycle.iter().map(|row| (row.order_id, row)).collect();
+    let old_to_new: HashMap<Uuid, Uuid> = order_identity
+        .iter()
+        .map(|(new_id, old_id)| (*old_id, *new_id))
+        .collect();
+    for (new_id, old_id) in &order_identity {
+        for row in &stage_rows {
+            if row.order_id == *old_id {
+                repository::restore_stage_progress(&mut tx, row, *new_id).await?;
+            }
+        }
+        for row in &assignment_rows {
+            if row.order_id == *old_id {
+                repository::restore_assignment(&mut tx, row, *new_id).await?;
+            }
+        }
+        if let Some(saved) = lifecycle_by_old.get(old_id) {
+            repository::carry_order_lifecycle(&mut tx, *new_id, saved).await?;
+        }
+    }
+    for (payment_id, old_order_id) in &payment_links {
+        if let Some(new_id) = old_to_new.get(old_order_id) {
+            repository::remap_payment_order(&mut tx, *payment_id, *new_id).await?;
+        }
+    }
 
     // Only this invoice's previously issued codes can survive an edit.
     for card in &mut input.gift_cards {
@@ -3041,6 +3394,29 @@ pub async fn update_invoice(
     )
     .await?;
 
+    // Record the field-level diff between the captured pre-edit state and the
+    // rebuilt state. Rebuilt rows carry new ids, so the identity maps fold them
+    // back to the original ids the diff matches lines on.
+    let after = repository::fetch_invoice_edit_conn(&mut *tx, invoice_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("invoice {invoice_id} not found")))?;
+    let identity = super::history::EditIdentity {
+        orders: order_identity,
+        items: item_identity,
+        packages: package_identity,
+    };
+    let changes = super::history::diff_invoice_edits(&before, &after, &identity);
+    repository::insert_edit_event(
+        &mut tx,
+        invoice_id,
+        "edited",
+        Some(actor),
+        &changes,
+        Some(locked.total_price),
+        Some(totals.total),
+    )
+    .await?;
+
     crate::features::notifications::repository::request_notification(
         &mut tx, invoice_id, "invoice", None,
     )
@@ -3056,6 +3432,7 @@ pub async fn update_invoice(
         product_lines = input.products.len(),
         gift_cards_sold = input.gift_cards.len(),
         gift_cards_redeemed = input.gift_card_redemptions.len(),
+        changed_fields = changes.len(),
         "invoice updated"
     );
 

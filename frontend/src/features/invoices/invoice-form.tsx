@@ -230,6 +230,15 @@ export function InvoiceForm({
             }
             return error.message
           }
+          // 400s explain what blocks the save (a produced garment removed, a
+          // collected order) and 403 says a manager is needed after
+          // production has started — both are written to be shown.
+          if (
+            error instanceof ApiError &&
+            (error.status === 400 || error.status === 403)
+          ) {
+            return error.message
+          }
           return `Could not ${saveVerb.toLowerCase()} this invoice. Please try again.`
         },
       })

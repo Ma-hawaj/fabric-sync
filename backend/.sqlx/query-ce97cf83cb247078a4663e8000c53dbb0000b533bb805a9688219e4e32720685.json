@@ -1,0 +1,94 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT id, payment_id, action,\n               amount_before::float8 AS \"amount_before!\",\n               amount_after::float8 AS \"amount_after?\",\n               payment_type_before, payment_type_after, reason, actor, occurred_at,\n               paid_at, order_id, recorded_by\n        FROM invoice_payment_corrections\n        WHERE invoice_id = $1\n        ORDER BY occurred_at, id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "payment_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "action",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "amount_before!",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 4,
+        "name": "amount_after?",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 5,
+        "name": "payment_type_before",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "payment_type_after",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "reason",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 8,
+        "name": "actor",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "occurred_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
+        "name": "paid_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "order_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 12,
+        "name": "recorded_by",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "ce97cf83cb247078a4663e8000c53dbb0000b533bb805a9688219e4e32720685"
+}

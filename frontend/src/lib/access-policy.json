@@ -211,6 +211,11 @@
   },
   {
     "method": "GET",
+    "path": "/invoices/:id/history",
+    "roles": ["sales"]
+  },
+  {
+    "method": "GET",
     "path": "/invoices/:id/document",
     "roles": ["sales"]
   },
@@ -228,6 +233,16 @@
     "method": "POST",
     "path": "/invoices/:id/payments",
     "roles": ["sales"]
+  },
+  {
+    "method": "PATCH",
+    "path": "/invoices/:id/payments/:paymentId",
+    "roles": ["manager"]
+  },
+  {
+    "method": "DELETE",
+    "path": "/invoices/:id/payments/:paymentId",
+    "roles": ["manager"]
   },
   {
     "method": "PUT",
