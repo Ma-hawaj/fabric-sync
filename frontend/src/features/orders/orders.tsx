@@ -87,7 +87,7 @@ export function OrdersPage() {
         paymentMethod: false,
         price: false,
       },
-      columnPinning: { left: ['orderNumber'], right: ['next', 'actions'] },
+      columnPinning: { left: ['orderNumber'], right: ['actions'] },
     },
   })
 

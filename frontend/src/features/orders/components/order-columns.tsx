@@ -154,6 +154,15 @@ export function getOrderColumns(
       },
     },
     {
+      id: 'next',
+      size: 350,
+      meta: { label: 'Next step' },
+      header: 'Next step',
+      cell: ({ row }) => <NextStageCell order={row.original} />,
+      enableSorting: false,
+      enableColumnFilter: false,
+    },
+    {
       accessorKey: 'customerMobile',
       size: 150,
       header: ({ column }) => (
@@ -377,16 +386,6 @@ export function getOrderColumns(
         variant: 'multiSelect',
         options: stageOptions,
       },
-    },
-    {
-      id: 'next',
-      size: 350,
-      meta: { label: 'Next step' },
-      header: 'Next step',
-      enablePinning: true,
-      cell: ({ row }) => <NextStageCell order={row.original} />,
-      enableSorting: false,
-      enableColumnFilter: false,
     },
     {
       id: 'repairs',
