@@ -53,7 +53,9 @@ SQLx applies the files in version order:
  2. `0002_notification_schema.sql` creates immutable notification requests, PDF and
     JPEG artifacts (invoice PDFs, invoice-linked ready cards and gift-card JPEGs),
     shared notification previews and approvals, recipients, delivery
-    attempts, and webhook storage. Invoice, pickup, repair-ready, and gift-card
+    attempts, and webhook storage. Invoice, pickup, repair-ready, collection
+   (`invoice_collected`/`repair_collected` requests, `invoice_collected`
+   notifications — declared ahead of the sending code), and gift-card
    sends use the same delivery queue and require a parent request through
    mandatory foreign keys. Manual previews create no outstanding work
    until approved, and existing/imported records are not backfilled. Staff
