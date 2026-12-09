@@ -1,0 +1,391 @@
+use uuid::Uuid;
+
+use crate::{
+    error::AppError,
+    list::{ListParams, Page},
+    state::AppState,
+    stock_ledger::{Actor, Reason, StockContext},
+};
+
+use super::{
+    repository::{self, LineTarget},
+    types::{
+        CloseStocktakeInput, ItemKind, SaveCountInput, SheetRow, StartStocktakeInput, Stocktake,
+    },
+};
+
+/// Quantities are NUMERIC(10, 2): anything closer than this is the same.
+const EPSILON: f64 = 0.005;
+
+fn two_decimals(value: f64) -> bool {
+    ((value * 100.0).round() - value * 100.0).abs() < 1e-6
+}
+
+fn valid_quantity(value: f64) -> bool {
+    value.is_finite() && (0.0..=99_999_999.99).contains(&value) && two_decimals(value)
+}
+
+fn clean_note(note: Option<&str>) -> Result<Option<String>, AppError> {
+    let note = note
+        .map(str::trim)
+        .filter(|note| !note.is_empty())
+        .map(ToOwned::to_owned);
+    if note
+        .as_ref()
+        .is_some_and(|note| note.chars().count() > 1000)
+    {
+        return Err(AppError::BadRequest(
+            "keep the note under 1000 characters".into(),
+        ));
+    }
+    Ok(note)
+}
+
+fn not_found() -> AppError {
+    AppError::NotFound("stocktake not found".into())
+}
+
+fn not_open(status: &str) -> AppError {
+    AppError::Conflict(format!("this stocktake is already {status}"))
+}
+
+pub async fn list_stocktakes(
+    state: &AppState,
+    params: &ListParams,
+) -> Result<Page<Stocktake>, AppError> {
+    repository::list_stocktakes(state.db(), params).await
+}
+
+pub async fn get_stocktake(state: &AppState, id: Uuid) -> Result<Stocktake, AppError> {
+    repository::get_stocktake(state.db(), id)
+        .await?
+        .ok_or_else(not_found)
+}
+
+/// Opens a draft at a location. A location has at most one open draft — the
+/// partial unique index `stocktakes_one_open_per_location` is the rule; the
+/// check here only turns it into a readable 409 (a race that slips past the
+/// check still meets the index, which is also a 409).
+pub async fn start_stocktake(
+    state: &AppState,
+    input: StartStocktakeInput,
+    actor: &Actor,
+) -> Result<Stocktake, AppError> {
+    let note = clean_note(input.note.as_deref())?;
+    let mut tx = state.db().begin().await?;
+    if !repository::lock_stock_location(&mut tx, input.location_id).await? {
+        return Err(AppError::BadRequest(
+            "pick an active location that holds stock".into(),
+        ));
+    }
+    if repository::open_stocktake_at(&mut tx, input.location_id)
+        .await?
+        .is_some()
+    {
+        return Err(AppError::Conflict(
+            "this location already has a stocktake in progress — continue that one".into(),
+        ));
+    }
+    let id =
+        repository::insert_stocktake(&mut tx, input.location_id, note.as_deref(), actor).await?;
+    tx.commit().await?;
+    tracing::info!(stocktake_id = %id, location_id = %input.location_id, "stocktake started");
+    get_stocktake(state, id).await
+}
+
+/// One page of a stocktake's sheet, with the client's search and filters
+/// ANDed behind the stocktake scope.
+pub async fn list_sheet(
+    state: &AppState,
+    id: Uuid,
+    params: ListParams,
+) -> Result<Page<SheetRow>, AppError> {
+    // A 404 for an unknown stocktake rather than an empty sheet.
+    get_stocktake(state, id).await?;
+    repository::list_sheet(state.db(), &params.scoped_eq("stocktakeId", id.to_string())).await
+}
+
+async fn sheet_row(
+    state: &AppState,
+    id: Uuid,
+    kind: ItemKind,
+    item_id: Uuid,
+) -> Result<SheetRow, AppError> {
+    let params = ListParams::default()
+        .scoped_eq("stocktakeId", id.to_string())
+        .scoped_eq("itemKind", kind.as_str())
+        .scoped_eq("itemId", item_id.to_string());
+    repository::list_sheet(state.db(), &params)
+        .await?
+        .data
+        .into_iter()
+        .next()
+        .ok_or_else(|| AppError::NotFound(format!("{} {item_id} not found", kind.as_str())))
+}
+
+/// Saves one item's count, replacing any earlier count of it (by anyone).
+/// Each count is its own short transaction, so counting needs no form and
+/// loses nothing to a refresh.
+pub async fn save_count(
+    state: &AppState,
+    id: Uuid,
+    input: SaveCountInput,
+    actor: &Actor,
+) -> Result<SheetRow, AppError> {
+    if !valid_quantity(input.counted_quantity) {
+        return Err(AppError::BadRequest(
+            "a counted quantity must be zero or more, with at most two decimal places".into(),
+        ));
+    }
+    let mut tx = state.db().begin().await?;
+    let stocktake = repository::lock_stocktake(&mut tx, id, false)
+        .await?
+        .ok_or_else(not_found)?;
+    if stocktake.status != "open" {
+        return Err(not_open(&stocktake.status));
+    }
+    // An unknown item is a foreign-key violation on the line: a 400.
+    repository::upsert_line(
+        &mut tx,
+        id,
+        stocktake.location_id,
+        input.item_kind,
+        input.item_id,
+        input.counted_quantity,
+        actor,
+    )
+    .await?;
+    tx.commit().await?;
+    sheet_row(state, id, input.item_kind, input.item_id).await
+}
+
+/// Takes an item's count off the sheet, as if it had never been counted.
+pub async fn clear_count(
+    state: &AppState,
+    id: Uuid,
+    kind: ItemKind,
+    item_id: Uuid,
+) -> Result<SheetRow, AppError> {
+    let mut tx = state.db().begin().await?;
+    let stocktake = repository::lock_stocktake(&mut tx, id, false)
+        .await?
+        .ok_or_else(not_found)?;
+    if stocktake.status != "open" {
+        return Err(not_open(&stocktake.status));
+    }
+    repository::delete_line(&mut tx, id, kind, item_id).await?;
+    tx.commit().await?;
+    sheet_row(state, id, kind, item_id).await
+}
+
+/// What confirm does with one resolved line.
+#[derive(Debug, PartialEq)]
+enum LineOutcome {
+    /// Stock taken out after the count leaves less than nothing: the count
+    /// can't have been right, so it must be recounted.
+    BelowZero,
+    Unchanged,
+    /// Set the quantity to the target.
+    Adjust,
+}
+
+fn line_outcome(line: &LineTarget) -> LineOutcome {
+    if line.target < -EPSILON {
+        LineOutcome::BelowZero
+    } else if line.change.abs() >= EPSILON {
+        LineOutcome::Adjust
+    } else {
+        LineOutcome::Unchanged
+    }
+}
+
+/// Applies every count as of when it was taken, in one transaction.
+///
+/// A count is right at the moment it was taken, not at confirm: over a
+/// multi-day count, sales, receipts and transfers keep happening. So each
+/// counted item is set to `counted + (movements of it at this location after
+/// counted_at)`, read from the ledger. A sale after a line was counted is
+/// still deducted; a sale before it is already reflected in the count.
+///
+/// Locks, in order: the stocktake (exclusive — waits for counts in flight and
+/// keeps new ones out), the location, then every counted stock row in a fixed
+/// item order. With the rows locked no movement can land on them, so the
+/// sums are final. Each line that changes stock writes one `stocktake`
+/// movement referencing the stocktake; a line that matches writes nothing.
+pub async fn confirm_stocktake(
+    state: &AppState,
+    id: Uuid,
+    input: CloseStocktakeInput,
+    actor: &Actor,
+) -> Result<Stocktake, AppError> {
+    let note = clean_note(input.note.as_deref())?;
+    let mut tx = state.db().begin().await?;
+    let locked = repository::lock_stocktake(&mut tx, id, true)
+        .await?
+        .ok_or_else(not_found)?;
+    if locked.status != "open" {
+        return Err(not_open(&locked.status));
+    }
+    if !repository::lock_stock_location(&mut tx, locked.location_id).await? {
+        return Err(AppError::BadRequest(
+            "this location is retired or no longer holds stock".into(),
+        ));
+    }
+    let stocktake = repository::get_stocktake(&mut *tx, id)
+        .await?
+        .ok_or_else(not_found)?;
+    if stocktake.counted_items == 0 {
+        return Err(AppError::BadRequest(
+            "count at least one item before confirming, or abandon the stocktake".into(),
+        ));
+    }
+
+    let movement_note = note.as_deref().or(stocktake.note.as_deref());
+    let context = StockContext::new(Reason::Stocktake, actor)
+        .stocktake(id)
+        .note(movement_note);
+
+    repository::ensure_stock_rows(&mut tx, id, locked.location_id, &context).await?;
+    repository::lock_counted_stock(&mut tx, id, locked.location_id).await?;
+    let lines = repository::line_targets(&mut tx, id, locked.location_id).await?;
+
+    let below_zero = lines
+        .iter()
+        .filter(|line| line_outcome(line) == LineOutcome::BelowZero)
+        .count();
+    if below_zero > 0 {
+        return Err(AppError::Conflict(format!(
+            "{below_zero} counted item{s} had more taken out after {they} counted than the count \
+             found — recount {them} and confirm again",
+            s = if below_zero == 1 { "" } else { "s" },
+            they = if below_zero == 1 {
+                "it was"
+            } else {
+                "they were"
+            },
+            them = if below_zero == 1 { "it" } else { "them" },
+        )));
+    }
+
+    let mut materials = (Vec::new(), Vec::new());
+    let mut products = (Vec::new(), Vec::new());
+    let mut line_ids = Vec::with_capacity(lines.len());
+    let mut movements_after = Vec::with_capacity(lines.len());
+    let mut adjustments = Vec::with_capacity(lines.len());
+    for line in &lines {
+        let adjust = line_outcome(line) == LineOutcome::Adjust;
+        if adjust {
+            let (ids, quantities) = match line.kind {
+                ItemKind::Material => &mut materials,
+                ItemKind::Product => &mut products,
+            };
+            ids.push(line.item_id);
+            quantities.push(line.target);
+        }
+        line_ids.push(line.line_id);
+        movements_after.push(line.movements_after);
+        adjustments.push(if adjust { line.change } else { 0.0 });
+    }
+    let adjusted = (materials.0.len() + products.0.len()) as i32;
+
+    repository::set_material_quantities(
+        &mut tx,
+        locked.location_id,
+        &materials.0,
+        &materials.1,
+        &context,
+    )
+    .await?;
+    repository::set_product_quantities(
+        &mut tx,
+        locked.location_id,
+        &products.0,
+        &products.1,
+        &context,
+    )
+    .await?;
+    repository::record_line_results(&mut tx, &line_ids, &movements_after, &adjustments).await?;
+    repository::mark_confirmed(
+        &mut tx,
+        id,
+        note.as_deref(),
+        actor,
+        stocktake.sheet_items as i32,
+        lines.len() as i32,
+        adjusted,
+    )
+    .await?;
+    tx.commit().await?;
+    tracing::info!(
+        stocktake_id = %id,
+        location_id = %locked.location_id,
+        counted = lines.len(),
+        adjusted,
+        "stocktake confirmed"
+    );
+    get_stocktake(state, id).await
+}
+
+/// Closes a draft without touching stock. Its lines are kept as the record of
+/// what was counted.
+pub async fn abandon_stocktake(
+    state: &AppState,
+    id: Uuid,
+    input: CloseStocktakeInput,
+    actor: &Actor,
+) -> Result<Stocktake, AppError> {
+    let note = clean_note(input.note.as_deref())?;
+    let mut tx = state.db().begin().await?;
+    let locked = repository::lock_stocktake(&mut tx, id, true)
+        .await?
+        .ok_or_else(not_found)?;
+    if locked.status != "open" {
+        return Err(not_open(&locked.status));
+    }
+    repository::mark_abandoned(&mut tx, id, note.as_deref(), actor).await?;
+    tx.commit().await?;
+    tracing::info!(stocktake_id = %id, "stocktake abandoned");
+    get_stocktake(state, id).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(target: f64, change: f64) -> LineTarget {
+        LineTarget {
+            line_id: Uuid::nil(),
+            kind: ItemKind::Material,
+            item_id: Uuid::nil(),
+            movements_after: 0.0,
+            target,
+            change,
+        }
+    }
+
+    #[test]
+    fn a_line_adjusts_only_when_its_target_differs() {
+        assert_eq!(line_outcome(&line(5.0, 0.0)), LineOutcome::Unchanged);
+        assert_eq!(line_outcome(&line(5.0, 0.001)), LineOutcome::Unchanged);
+        assert_eq!(line_outcome(&line(5.0, -2.0)), LineOutcome::Adjust);
+        assert_eq!(line_outcome(&line(0.0, -3.0)), LineOutcome::Adjust);
+        assert_eq!(line_outcome(&line(-1.0, -6.0)), LineOutcome::BelowZero);
+    }
+
+    #[test]
+    fn counted_quantities_are_validated() {
+        assert!(valid_quantity(0.0));
+        assert!(valid_quantity(12.25));
+        assert!(!valid_quantity(-1.0));
+        assert!(!valid_quantity(1.234));
+        assert!(!valid_quantity(f64::NAN));
+        assert!(!valid_quantity(100_000_000.0));
+    }
+
+    #[test]
+    fn notes_are_trimmed_and_bounded() {
+        assert_eq!(clean_note(Some("  ")).unwrap(), None);
+        assert_eq!(clean_note(Some(" Q4 ")).unwrap().as_deref(), Some("Q4"));
+        assert!(clean_note(Some(&"x".repeat(1001))).is_err());
+    }
+}

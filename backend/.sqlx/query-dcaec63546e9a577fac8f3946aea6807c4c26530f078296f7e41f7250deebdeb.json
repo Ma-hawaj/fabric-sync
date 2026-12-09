@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE stocktakes SET\n            status = 'confirmed', note = COALESCE($2, note),\n            closed_at = now(), closed_by_id = $3, closed_by_name = $4,\n            sheet_items = $5, counted_lines = $6, adjusted_lines = $7\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dcaec63546e9a577fac8f3946aea6807c4c26530f078296f7e41f7250deebdeb"
+}

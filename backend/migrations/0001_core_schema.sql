@@ -710,6 +710,63 @@ CREATE TABLE invoice_return_lines (
     UNIQUE (return_id, item_id)
 );
 
+-- A stocktake: one location's stock counted over as long as it takes, then
+-- applied in one go. Counts are saved as they are entered (stocktake_lines
+-- below), so a refresh or an expired login loses nothing and several people
+-- can count the same location. A location has at most one open stocktake at a
+-- time (the partial unique index below): two drafts would count the same items
+-- independently and whichever was confirmed second would silently overwrite
+-- the first; people splitting a location count into the same draft instead.
+--
+-- Confirmed and abandoned stocktakes are kept as the record of the count.
+-- `sheet_items`, `counted_lines` and `adjusted_lines` are filled at confirm,
+-- so a closed stocktake's progress no longer moves as the catalog changes.
+CREATE TABLE stocktakes (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    branch_id UUID NOT NULL REFERENCES branch(id),
+    status TEXT NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'confirmed', 'abandoned')),
+    note TEXT CHECK (length(note) <= 1000),
+    started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    started_by_id TEXT,
+    started_by_name TEXT,
+    closed_at TIMESTAMPTZ,
+    closed_by_id TEXT,
+    closed_by_name TEXT,
+    sheet_items INTEGER,
+    counted_lines INTEGER,
+    adjusted_lines INTEGER,
+    CHECK ((status = 'open') = (closed_at IS NULL)),
+    CHECK ((status = 'confirmed') = (counted_lines IS NOT NULL))
+);
+
+-- One line per counted item: recounting replaces the line. `counted_at` is
+-- `clock_timestamp()`, the same clock as stock_movements.created_at, taken
+-- while the stock row is share-locked — so every movement of that item at
+-- that location is unambiguously before or after the count. Confirm sets the
+-- quantity to `counted_quantity` plus the movements after `counted_at`, which
+-- is what lets a count taken days earlier still be applied correctly.
+-- `system_quantity` is what the system held when the item was counted, for
+-- the variance staff see. `movements_after` and `adjustment` record what
+-- confirm did (NULL until then; `adjustment` 0 means the count matched).
+CREATE TABLE stocktake_lines (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    stocktake_id UUID NOT NULL REFERENCES stocktakes(id),
+    material_id UUID REFERENCES materials(id),
+    product_id UUID REFERENCES products(id),
+    counted_quantity NUMERIC(10, 2) NOT NULL CHECK (counted_quantity >= 0),
+    system_quantity NUMERIC(10, 2) NOT NULL,
+    counted_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    counted_by_id TEXT,
+    counted_by_name TEXT,
+    movements_after NUMERIC(10, 2),
+    adjustment NUMERIC(10, 2),
+    CHECK ((material_id IS NULL) <> (product_id IS NULL)),
+    CHECK ((movements_after IS NULL) = (adjustment IS NULL)),
+    UNIQUE (stocktake_id, material_id),
+    UNIQUE (stocktake_id, product_id)
+);
+
 -- The stock ledger: an append-only history of every change to
 -- material_stock/product_stock quantities. It is written by a trigger on the
 -- two stock tables (0003_readiness_and_revisions.sql) rather than by each code
@@ -735,7 +792,7 @@ CREATE TABLE stock_movements (
     balance NUMERIC(10, 2) NOT NULL,
     reason TEXT NOT NULL CHECK (reason IN (
         'opening', 'receipt', 'sale', 'sale_edit', 'return', 'cancellation',
-        'transfer_out', 'transfer_in', 'adjustment', 'other'
+        'transfer_out', 'transfer_in', 'adjustment', 'stocktake', 'other'
     )),
     invoice_id UUID REFERENCES invoices(id),
     invoice_item_id UUID,
@@ -743,6 +800,8 @@ CREATE TABLE stock_movements (
     return_line_id UUID REFERENCES invoice_return_lines(id),
     -- Both legs of a transfer share one id; there is no transfers table.
     transfer_id UUID,
+    -- Set on reason 'stocktake': the confirmed stocktake that wrote it.
+    stocktake_id UUID REFERENCES stocktakes(id),
     actor_id TEXT,
     actor_name TEXT,
     note TEXT,

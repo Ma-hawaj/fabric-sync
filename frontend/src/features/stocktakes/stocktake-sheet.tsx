@@ -1,0 +1,218 @@
+import * as React from 'react'
+import { useState } from 'react'
+import { Link } from '@tanstack/react-router'
+import { CheckIcon, HistoryIcon, Trash2Icon } from 'lucide-react'
+import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { DataTable } from '@/components/data-table/data-table'
+import { DataTableAdvancedToolbar } from '@/components/data-table/data-table-advanced-toolbar'
+import { PermissionGuard } from '@/components/permission-guard'
+import { stocktakeHistorySearch } from '@/features/stock/lib/stock-history'
+import { useDataTable } from '@/hooks/use-data-table'
+import { useListParams } from '@/hooks/use-list-params'
+import { CloseStocktakeDialog } from './components/close-stocktake-dialog'
+import type { CountActions } from './components/count-cell'
+import { getSheetColumns } from './components/sheet-columns'
+import { useStocktake, useStocktakeSheet } from './hooks/use-stocktakes'
+import { useClearCount, useSaveCount } from './hooks/use-stocktake-mutations'
+import type { CloseAction } from './hooks/use-stocktake-mutations'
+import {
+  STOCKTAKE_STATUS_LABELS,
+  progressLabel,
+  progressPercent,
+} from './lib/stocktake-labels'
+import type { Stocktake } from './types/stocktake'
+
+/**
+ * One stocktake's count sheet. The sheet is paged and filtered on the
+ * server like any list, and each row's count saves on its own — there is no
+ * sheet-wide form, so a keystroke re-renders one cell however many items the
+ * location holds, and a refresh or a second counter loses nothing.
+ */
+export function StocktakeSheetPage({ stocktakeId }: { stocktakeId: string }) {
+  const { data: stocktake, isError, refetch } = useStocktake(stocktakeId)
+  const saveCount = useSaveCount(stocktakeId)
+  const clearCount = useClearCount(stocktakeId)
+  const [closing, setClosing] = useState<CloseAction | null>(null)
+
+  // Stable across renders, so memoised cells don't re-render on every
+  // mutation state change.
+  const save = saveCount.mutateAsync
+  const clear = clearCount.mutateAsync
+  const actions = React.useMemo<CountActions>(
+    () => ({
+      save,
+      clear: ({ itemKind, itemId }) => clear({ itemKind, itemId }),
+    }),
+    [save, clear],
+  )
+  const readOnly = stocktake ? stocktake.status !== 'open' : true
+  const confirmed = stocktake?.status === 'confirmed'
+  const columns = React.useMemo(
+    () => getSheetColumns(actions, readOnly, confirmed),
+    [actions, readOnly, confirmed],
+  )
+
+  const { searchParams } = useListParams({ columns })
+  const {
+    data: rows,
+    pageCount,
+    total,
+    isLoading,
+    isFetching,
+  } = useStocktakeSheet(stocktakeId, searchParams)
+
+  const { table } = useDataTable({
+    data: rows,
+    columns,
+    pageCount,
+    rowCount: total,
+    enableAdvancedFilter: true,
+    getRowId: (row) => `${row.itemKind}:${row.itemId}`,
+  })
+
+  if (isError)
+    return (
+      <div
+        role="alert"
+        className="flex items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+      >
+        <span>Could not load this stocktake.</span>
+        <Button variant="outline" size="sm" onClick={() => void refetch()}>
+          Try again
+        </Button>
+      </div>
+    )
+
+  return (
+    <div
+      data-slot="list-page"
+      className="flex h-full min-h-0 min-w-0 flex-col gap-5 [&>:first-child]:shrink-0"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0">
+          <h1 className="text-2xl font-semibold leading-tight tracking-tight">
+            Stocktake{stocktake ? ` · ${stocktake.location}` : ''}
+            {stocktake && (
+              <Badge
+                variant={stocktake.status === 'open' ? 'default' : 'secondary'}
+                className="ms-2 align-middle"
+              >
+                {STOCKTAKE_STATUS_LABELS[stocktake.status]}
+              </Badge>
+            )}
+          </h1>
+          {stocktake && <StocktakeSummary stocktake={stocktake} />}
+        </div>
+        {stocktake?.status === 'open' && (
+          <div className="flex gap-2">
+            <PermissionGuard
+              method="POST"
+              path={`/stocktakes/${stocktakeId}/abandon`}
+            >
+              <Button variant="outline" onClick={() => setClosing('abandon')}>
+                <Trash2Icon className="h-4 w-4" />
+                Abandon
+              </Button>
+            </PermissionGuard>
+            <PermissionGuard
+              method="POST"
+              path={`/stocktakes/${stocktakeId}/confirm`}
+            >
+              <Button
+                onClick={() => setClosing('confirm')}
+                disabled={stocktake.countedItems === 0}
+              >
+                <CheckIcon className="h-4 w-4" />
+                Confirm counts
+              </Button>
+            </PermissionGuard>
+          </div>
+        )}
+        {stocktake?.status === 'confirmed' && (
+          <Button
+            variant="outline"
+            nativeButton={false}
+            render={
+              <Link
+                to="/stock-movements"
+                search={stocktakeHistorySearch(stocktake.location)}
+              />
+            }
+          >
+            <HistoryIcon className="h-4 w-4" />
+            Stock History
+          </Button>
+        )}
+      </div>
+
+      {stocktake && (
+        <div className="space-y-1.5">
+          <div
+            role="progressbar"
+            aria-label="Items counted"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={progressPercent(stocktake)}
+            className="h-2 w-full overflow-hidden rounded-full bg-muted"
+          >
+            <div
+              className="h-full bg-primary transition-all"
+              style={{ width: `${progressPercent(stocktake)}%` }}
+            />
+          </div>
+          <p className="text-xs text-muted-foreground tabular-nums">
+            {progressLabel(stocktake)}
+            {stocktake.varianceItems > 0 &&
+              ` · ${stocktake.varianceItems.toLocaleString()} with a variance`}
+            {stocktake.adjustedLines !== null &&
+              ` · ${stocktake.adjustedLines.toLocaleString()} adjusted at confirm`}
+          </p>
+        </div>
+      )}
+
+      <DataTable isLoading={isLoading} isFetching={isFetching} table={table}>
+        <DataTableAdvancedToolbar
+          table={table}
+          defaultSearchColumnId="name"
+          quickFilter={{ columnId: 'countStatus', allLabel: 'All items' }}
+        />
+      </DataTable>
+
+      {stocktake && (
+        <CloseStocktakeDialog
+          stocktake={stocktake}
+          action={closing}
+          onOpenChange={(open) => !open && setClosing(null)}
+        />
+      )}
+    </div>
+  )
+}
+
+function StocktakeSummary({ stocktake }: { stocktake: Stocktake }) {
+  const started = new Date(stocktake.startedAt).toLocaleString(undefined, {
+    day: '2-digit',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+  })
+  const closed =
+    stocktake.closedAt &&
+    new Date(stocktake.closedAt).toLocaleString(undefined, {
+      day: '2-digit',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+    })
+  return (
+    <p className="mt-1.5 text-sm leading-relaxed text-muted-foreground">
+      Started {started}
+      {stocktake.startedByName && ` by ${stocktake.startedByName}`}
+      {closed &&
+        ` · ${STOCKTAKE_STATUS_LABELS[stocktake.status].toLowerCase()} ${closed}`}
+      {closed && stocktake.closedByName && ` by ${stocktake.closedByName}`}
+      {stocktake.note && ` · ${stocktake.note}`}
+    </p>
+  )
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE stocktake_lines l\n        SET movements_after = t.movements_after::numeric, adjustment = t.adjustment::numeric\n        FROM unnest($1::uuid[], $2::float8[], $3::float8[]) AS t(id, movements_after, adjustment)\n        WHERE l.id = t.id\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Float8Array",
+        "Float8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "41a81036b00cb0f9dddd3f76eb51b308685772f77d251585ef55ffacba7d787b"
+}

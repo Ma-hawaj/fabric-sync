@@ -72,14 +72,19 @@ SQLx applies the files in version order:
    and one that refuses updates and deletes on the ledger itself.
 4. `0004_list_indexes.sql` adds indexes used by list queries and joins, including
    gift-card sale and return-line lookups, the unique index allowing one
-   closure per garment, and the stock ledger's per-item, newest-first and
-   per-invoice lookups.
+   closure per garment, the stock ledger's per-item, newest-first,
+   per-invoice and per-stocktake lookups, and the partial unique index that
+   allows one open stocktake per location.
 
 The core schema also holds the stock ledger: `stock_movements` (one
 append-only table for materials and products: signed change, resulting balance,
 reason, source references, actor and note) and a per-location `reorder_level`
 on `material_stock` and `product_stock` (default 10; NULL means never low). The
 baseline assumes a fresh database, so there is no opening-balance backfill.
+Stocktakes (`stocktakes`, a saved draft count per location, and
+`stocktake_lines`, one saved count per item) sit beside it; a confirmed
+stocktake writes `stocktake` movements that reference it through
+`stock_movements.stocktake_id`.
 
 The core schema also holds each production stage's staff list
 (`order_stage_workers`: stage id + Zitadel user id). Only those people can be

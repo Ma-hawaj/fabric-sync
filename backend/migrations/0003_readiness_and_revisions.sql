@@ -144,7 +144,7 @@ BEGIN
     INSERT INTO stock_movements (
         material_id, product_id, branch_id, quantity_change, balance, reason,
         invoice_id, invoice_item_id, order_id, return_line_id, transfer_id,
-        actor_id, actor_name, note
+        stocktake_id, actor_id, actor_name, note
     ) VALUES (
         (stock_row->>'material_id')::uuid,
         (stock_row->>'product_id')::uuid,
@@ -157,6 +157,7 @@ BEGIN
         (ctx->>'order_id')::uuid,
         (ctx->>'return_line_id')::uuid,
         (ctx->>'transfer_id')::uuid,
+        (ctx->>'stocktake_id')::uuid,
         ctx->>'actor_id',
         ctx->>'actor_name',
         ctx->>'note'
