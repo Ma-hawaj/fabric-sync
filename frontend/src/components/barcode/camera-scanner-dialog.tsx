@@ -1,0 +1,171 @@
+import { useEffect, useRef, useState } from 'react'
+import { Loader2Icon } from 'lucide-react'
+
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+
+interface CameraScannerDialogProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** Called once with the decoded text; the dialog closes itself after. */
+  onDetected: (code: string) => void
+  title?: string
+  description?: string
+}
+
+type CameraState =
+  | { status: 'starting' }
+  | { status: 'scanning' }
+  | { status: 'error'; message: string }
+
+/** Turn a getUserMedia failure into something staff can act on. */
+export function cameraErrorMessage(error: unknown): string {
+  const name = error instanceof DOMException ? error.name : ''
+  if (name === 'NotAllowedError' || name === 'SecurityError') {
+    return 'Camera access was blocked. Allow the camera for this site in the browser settings, then try again.'
+  }
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+    return 'No camera was found on this device.'
+  }
+  if (name === 'NotReadableError') {
+    return 'The camera is being used by another app. Close it and try again.'
+  }
+  return 'Could not start the camera. Use a barcode scanner or type the code instead.'
+}
+
+/**
+ * Reads a barcode or QR code through the device camera, preferring the
+ * rear-facing one on phones and tablets.
+ *
+ * The decoder is imported only when the dialog opens so the invoice form
+ * doesn't carry it for staff who use a handheld scanner. Browsers expose the
+ * camera only on HTTPS (or localhost), which is checked up front.
+ */
+export function CameraScannerDialog({
+  open,
+  onOpenChange,
+  onDetected,
+  title = 'Scan with camera',
+  description = 'Point the camera at the barcode or QR code.',
+}: CameraScannerDialogProps) {
+  const videoRef = useRef<HTMLVideoElement>(null)
+  const [state, setState] = useState<CameraState>({ status: 'starting' })
+  // Kept in a ref so a re-rendered parent doesn't restart the camera.
+  const onDetectedRef = useRef(onDetected)
+  onDetectedRef.current = onDetected
+  const onOpenChangeRef = useRef(onOpenChange)
+  onOpenChangeRef.current = onOpenChange
+
+  useEffect(() => {
+    if (!open) return
+    setState({ status: 'starting' })
+
+    // Typed as always present, but browsers leave it undefined off HTTPS.
+    const media = navigator.mediaDevices as MediaDevices | undefined
+    if (!window.isSecureContext || !media) {
+      setState({
+        status: 'error',
+        message:
+          'The camera is only available when the app is opened over HTTPS.',
+      })
+      return
+    }
+
+    // Read through a function so TypeScript doesn't narrow it across awaits:
+    // the cleanup can flip it while the camera is starting.
+    const run = { cancelled: false }
+    const cancelled = () => run.cancelled
+    let detected = false
+    let stop: (() => void) | null = null
+
+    let frame = 0
+    let attempts = 0
+    // The <video> mounts with the dialog's portal, which can land a frame or
+    // two after `open`.
+    const start = async () => {
+      const video = videoRef.current
+      if (!video) {
+        attempts += 1
+        if (attempts < 30 && !cancelled()) {
+          frame = window.requestAnimationFrame(() => void start())
+        }
+        return
+      }
+      try {
+        const { BrowserMultiFormatReader } = await import('@zxing/browser')
+        if (cancelled()) return
+        const reader = new BrowserMultiFormatReader()
+        const controls = await reader.decodeFromConstraints(
+          { video: { facingMode: { ideal: 'environment' } } },
+          video,
+          (result) => {
+            if (!result || detected) return
+            detected = true
+            stop?.()
+            onDetectedRef.current(result.getText())
+            onOpenChangeRef.current(false)
+          },
+        )
+        if (cancelled()) {
+          controls.stop()
+          return
+        }
+        stop = () => controls.stop()
+        setState({ status: 'scanning' })
+      } catch (error) {
+        if (!cancelled()) {
+          setState({ status: 'error', message: cameraErrorMessage(error) })
+        }
+      }
+    }
+
+    void start()
+    return () => {
+      run.cancelled = true
+      window.cancelAnimationFrame(frame)
+      stop?.()
+    }
+  }, [open])
+
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
+        </DialogHeader>
+        {state.status === 'error' ? (
+          <p role="alert" className="text-sm text-destructive">
+            {state.message}
+          </p>
+        ) : (
+          <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-black">
+            <video
+              ref={videoRef}
+              className="size-full object-cover"
+              muted
+              playsInline
+              aria-label="Camera preview"
+            />
+            {/* A target box: decoding uses the whole frame, but people aim better with one. */}
+            <div
+              aria-hidden
+              className="pointer-events-none absolute inset-x-[12%] inset-y-[25%] rounded-md border-2 border-white/80"
+            />
+            {state.status === 'starting' && (
+              <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-white">
+                <Loader2Icon className="size-4 animate-spin" />
+                Starting camera...
+              </div>
+            )}
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}

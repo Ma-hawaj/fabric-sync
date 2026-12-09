@@ -216,6 +216,10 @@ Path params use axum 0.7's `:id` syntax (0.8 switched to `{id}` — don't copy t
 
 On the frontend, `features/invoices/lib/print-invoice.ts` fetches that HTML and writes it into a hidden iframe via `srcdoc`, then prints the frame. Two reasons it isn't a `<iframe src>` or a print route: the app shell (`__root.tsx` wraps _every_ route in the sidebar) never reaches the print output, and an ordinary `fetch` can carry an `Authorization` header once one exists. Reached from three places — the invoices table row action, the details sheet, and the invoice form's `Save & Export PDF`.
 
+## Barcode and QR scanning
+
+The invoice form's "Scan item" box (`invoice-form/scan-bar.tsx`) adds products and fabrics by SKU. A USB/Bluetooth scanner works as a keyboard (types the code, presses Enter); the camera button opens `components/barcode/camera-scanner-dialog.tsx`, which lazy-loads `@zxing/browser` and needs HTTPS. There is no scan endpoint: `lib/scan-lookup.ts` queries `GET /products` (active only) and `GET /materials` through the list DSL with an exact `sku` `eq` filter, falling back to a case-insensitive exact match. `lib/scan-lines.ts` places the result — a repeat product scan adds a unit, a repeat fabric scan doesn't (fabric sells by length). `materials.sku` is unique like `products.sku` (`0006_unique_material_sku.sql`; skipped with a warning if a database already has duplicates, which then scan as "ambiguous").
+
 ## Packages
 
 A package is a staff-edited bundle (`packages` + `package_products`, administered at `/packages`): fixed products, `thobe_count` garments cut from shop fabric, one price. Fabrics qualify by their **normal** price falling in `min_fabric_price`..`max_fabric_price` (inclusive; both `NULL` means any fabric) — `FabricPriceRange::allows`, mirrored by the frontend's `fabricInRange`. The range is copied onto `invoice_packages`, and fabrics already on a saved sale stay selectable. Designs are covered by that price; the urgent charge is extra.

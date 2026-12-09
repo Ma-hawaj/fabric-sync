@@ -32,10 +32,17 @@ pub async fn create_material(
     input: CreateMaterialInput,
 ) -> Result<Material, AppError> {
     validate_prices(&input.prices)?;
+    // Blank means "no SKU": stored as NULL so it never collides with another
+    // blank under the unique index barcode lookups rely on.
+    let sku = input
+        .sku
+        .as_deref()
+        .map(str::trim)
+        .filter(|sku| !sku.is_empty());
     let material_id = repository::create_material(
         state,
         &input.name,
-        input.sku.as_deref(),
+        sku,
         &input.unit,
         input.family.as_deref(),
         &input.prices,

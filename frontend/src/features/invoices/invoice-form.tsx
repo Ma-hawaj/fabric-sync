@@ -25,6 +25,7 @@ import { useDesignOptions } from '@/features/design-options/hooks/use-design-opt
 import { designDefaultsFromOptions } from './lib/design-slots'
 import type { DesignDefaults } from './lib/design-slots'
 import type { Product } from '@/features/products/types/product'
+import { productOptionLabel } from '@/features/products/types/product'
 import { CURRENCY } from '@/lib/currency'
 import { CustomerBlock } from './components/invoice-form/customer-block'
 import { GiftCardBlock } from './components/invoice-form/gift-card-block'
@@ -48,6 +49,9 @@ import {
 } from './lib/invoice-packages'
 import type { Material } from './types/materials'
 import { ProductBlock } from './components/invoice-form/product-block'
+import { ScanBar } from './components/invoice-form/scan-bar'
+import { addScannedMaterial, addScannedProduct } from './lib/scan-lines'
+import type { ScanMatch } from './lib/scan-lookup'
 import { useCreateInvoice } from './hooks/use-create-invoice'
 import { usePricing } from './hooks/use-pricing'
 import { InvoiceVatRateContext } from './components/invoice-form/vat-rate-context'
@@ -148,6 +152,49 @@ export function InvoiceForm({
       pickedProductsRef.current.set(product.id, product)
     }
   }, [])
+  // A scanned row is remembered like a picked one, so the line's picker and
+  // the summary can label it without the row being on a loaded page.
+  const productForId = (id: string) =>
+    seeds?.products.get(id) ?? pickedProductsRef.current.get(id) ?? null
+  const productLabelForId = (id: string) => {
+    const seeded = seeds?.productLabels.get(id)
+    if (seeded) return seeded
+    const product = pickedProductsRef.current.get(id)
+    return product ? productOptionLabel(product) : null
+  }
+  const materialForId = (id: string) =>
+    seeds?.materials.get(id) ?? pickedMaterialsRef.current.get(id) ?? null
+  const materialLabelForId = (id: string) =>
+    seeds?.materialLabels.get(id) ??
+    pickedMaterialsRef.current.get(id)?.name ??
+    null
+  const addScanned = (
+    match: Extract<ScanMatch, { kind: 'product' | 'material' }>,
+  ) => {
+    if (match.kind === 'product') {
+      const { product } = match
+      rememberProduct(product)
+      const result = addScannedProduct(form.state.values.products, product)
+      form.setFieldValue('products', result.lines)
+      const quantity = result.lines[result.index].quantity
+      toast.success(
+        result.outcome === 'merged'
+          ? `${productOptionLabel(product)} — quantity ${quantity}.`
+          : `Added ${productOptionLabel(product)}.`,
+      )
+      return
+    }
+    const { material } = match
+    rememberMaterial(material)
+    const result = addScannedMaterial(form.state.values.materials, material)
+    form.setFieldValue('materials', result.lines)
+    toast.success(
+      result.outcome === 'merged'
+        ? `${material.name} is already on the invoice — set its quantity there.`
+        : `Added ${material.name}. Enter the quantity sold.`,
+    )
+  }
+
   // The picked "Sold From" branch's name feeds each product line's
   // availability text, which needs a named location the way the old whole-list
   // lookup provided it.
@@ -363,6 +410,10 @@ export function InvoiceForm({
                 : 'Loading VAT pricing...'}
             </p>
           )}
+          <ScanBar
+            onMatch={addScanned}
+            disabled={mutation.isPending || savedInvoice !== null}
+          />
           <form
             onSubmit={(event) => {
               event.preventDefault()
@@ -485,12 +536,8 @@ export function InvoiceForm({
                           form={form as never}
                           lineIndex={index}
                           onMaterialPicked={rememberMaterial}
-                          initialMaterialForId={(id) =>
-                            seeds?.materials.get(id) ?? null
-                          }
-                          materialLabelForId={(id) =>
-                            seeds?.materialLabels.get(id) ?? null
-                          }
+                          initialMaterialForId={materialForId}
+                          materialLabelForId={materialLabelForId}
                           onRemove={() => materialsField.removeValue(index)}
                         />
                       ))}
@@ -555,12 +602,8 @@ export function InvoiceForm({
                                 form={form as never}
                                 lineIndex={index}
                                 onProductPicked={rememberProduct}
-                                initialProductForId={(id) =>
-                                  seeds?.products.get(id) ?? null
-                                }
-                                productLabelForId={(id) =>
-                                  seeds?.productLabels.get(id) ?? null
-                                }
+                                initialProductForId={productForId}
+                                productLabelForId={productLabelForId}
                                 branchId={productBranch}
                                 branchName={soldFromBranchName}
                                 onRemove={() =>
