@@ -1,6 +1,9 @@
 mod attention;
 #[cfg(test)]
 mod attention_tests;
+pub(crate) mod collected_image;
+#[cfg(test)]
+mod collected_tests;
 mod handlers;
 pub(crate) mod phone;
 pub(crate) mod ready_image;
@@ -31,6 +34,8 @@ pub struct Config {
     pub ready_template: String,
     pub invoice_body: String,
     pub ready_body: String,
+    pub collected_template: String,
+    pub collected_body: String,
     pub gift_card_template: String,
     pub gift_card_body: String,
     pub max_attempts: i32,
@@ -72,6 +77,11 @@ impl Config {
             ready_body: value(
                 "WHATSAPP_READY_BODY",
                 "Your order is ready for pickup. The attached card has the details.",
+            ),
+            collected_template: value("WHATSAPP_COLLECTED_TEMPLATE", "invoice_collected_image_v1"),
+            collected_body: value(
+                "WHATSAPP_COLLECTED_BODY",
+                "Thank you for collecting your order. We look forward to seeing you again.",
             ),
             gift_card_template: value("WHATSAPP_GIFT_CARD_TEMPLATE", "gift_card_image_v1"),
             gift_card_body: value(

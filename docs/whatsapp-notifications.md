@@ -218,6 +218,34 @@ cannot receive the card. Set `WHATSAPP_READY_TEMPLATE` and `WHATSAPP_READY_BODY`
 to the approved image template and its exact wording. The body has no variables;
 the reference, pickup branch, balance and date are printed on the card.
 
+### Order-collected (thank-you) cards
+
+When an invoice's last active order is handed over, whether through
+**Collect invoice** or the single-garment collect that finishes it, the same
+transaction records an `invoice_collected` request. Collecting a partially
+collected invoice, settling an already-collected one, or collecting it again
+records nothing. The request appears in the Notifications attention queue as
+**Collected but not thanked**. Staff preview and approve it like a pickup
+notice. Nothing is sent automatically. Repairs don't send this message.
+
+The preview attaches a 1080×1920 JPEG built like the ready card. A bundled image
+at `backend/assets/collected/artwork.jpeg` supplies the fixed wording and
+labels, and `backend/templates/collected-card.svg` draws three live values:
+the customer name(s), the receipt reference and the collection date in the
+configured timezone. **The bundled image is a placeholder**: see
+`backend/assets/collected/README.md` for the field positions a designer's
+replacement must keep. `COLLECTED_ARTWORK_PATH` selects a replacement image
+without a rebuild, with the same error and fingerprint rules as
+`READY_ARTWORK_PATH`.
+
+The collected template must have an **IMAGE** header. Set
+`WHATSAPP_COLLECTED_TEMPLATE` (default `invoice_collected_image_v1`) and
+`WHATSAPP_COLLECTED_BODY` (default "Thank you for collecting your order. We
+look forward to seeing you again.") to the approved template and its exact,
+variable-free wording. The invoice's notification history shows the latest
+thank-you separately from the invoice and pickup messages, with its own
+**Preview resend**.
+
 ### English and Arabic in one message
 
 The message body can contain both English and Arabic, with line breaks between

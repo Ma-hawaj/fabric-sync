@@ -906,19 +906,19 @@ async fn attention_separates_repairs_from_invoice_pickup_notices(pool: PgPool) {
     assert!(!second_row.needs_attention);
     let mut conn = pool.acquire().await.unwrap();
     assert_eq!(
-        super::repository::latest_approved(&mut conn, invoice, true, first_send)
+        super::repository::latest_approved(&mut conn, invoice, "ready", first_send)
             .await
             .unwrap(),
         Some(first_send)
     );
     assert_eq!(
-        super::repository::latest_approved(&mut conn, invoice, true, normal)
+        super::repository::latest_approved(&mut conn, invoice, "ready", normal)
             .await
             .unwrap(),
         Some(normal)
     );
     assert_eq!(
-        super::repository::latest_approved(&mut conn, invoice, true, second_send)
+        super::repository::latest_approved(&mut conn, invoice, "ready", second_send)
             .await
             .unwrap(),
         Some(second_send)
