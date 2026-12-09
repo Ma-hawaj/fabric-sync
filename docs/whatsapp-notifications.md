@@ -139,11 +139,12 @@ Gift cards use one rendering path: the bundled designer artwork at
 `backend/assets/gift-card/artwork.png`, embedded in the backend binary, with live
 values overlaid by `backend/templates/gift-card.svg`. The artwork supplies all fixed
 branding, wording, labels, and footer. Only the balance/currency or
-denomination name, code, expiry, QR, and status are drawn on top. Gift cards
+denomination name, code, expiry, the recipient's name, QR, and status are drawn on top. Gift cards
 issued for 20, 30, and 40 or more display Bronze, Silver, and Premium
 respectively, based on their original amount. Other amounts show the remaining
-numeric balance. Customer and recipient names do
-not appear on the image. The larger code and expiry sit below their labels,
+numeric balance. The recipient's name (the card's "bought for" name), when
+recorded, is centred above "a special gift just for you!" and shrinks to fit;
+the buyer's name never appears on the image. The larger code and expiry sit below their labels,
 with the full code on one line. The entire source image is fitted to the
 portrait canvas, with no added mask, fade, crop, or branding override. See
 `backend/assets/gift-card/README.md`.
@@ -187,10 +188,12 @@ audit. Recipient details can still be corrected from Gift Cards.
 Pickup and repair-ready notices use the same rendering pipeline as gift cards. A
 bundled designer image at `backend/assets/ready/artwork.jpeg` supplies all fixed
 branding, wording, labels, and footer; `backend/templates/ready-card.svg` draws
-the live values onto the five dotted fields. The result is a 1080×2486 portrait
-JPEG, the source image's aspect ratio, with no system fonts or external renderer.
-The designer image is the original `ready.jpeg` supplied for the ready card; its
-Ramadan working-hours block is fixed artwork, not a live value.
+the live values onto the five dotted fields, right-aligned under their labels
+(customer, receipt and measurement in the right column; balance and date in the
+left). The result is a 1080×1920 portrait JPEG, the source image's aspect ratio,
+with no system fonts or external renderer. The designer image is the white-thobe
+"كشختك جاهزة!" artwork; its working-hours block is fixed artwork, not a live
+value.
 
 The fields are the customer name(s), the receipt (`INV-<number>`, or `ORD-<number>`
 for a repair), the measurement number (`C-<customer>-<nnn>`), the outstanding
