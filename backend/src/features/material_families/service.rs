@@ -2,7 +2,10 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
-    features::materials::{service::prices_from_input, types::MaterialPrices},
+    features::materials::{
+        service::{prices_from_input, validate_receipt},
+        types::MaterialPrices,
+    },
     list::{self, ListParams},
     state::AppState,
 };
@@ -69,6 +72,7 @@ fn new_colours(inputs: &[NewColourInput]) -> Result<Vec<NewColour<'_>>, AppError
             if name.is_empty() {
                 return Err(AppError::BadRequest("enter a name for every colour".into()));
             }
+            validate_receipt(&input.entries)?;
             if !seen.insert(name.to_lowercase()) {
                 return Err(AppError::BadRequest(format!(
                     "the colour {name} is listed twice"

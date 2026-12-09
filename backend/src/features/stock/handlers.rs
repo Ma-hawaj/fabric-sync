@@ -1,5 +1,5 @@
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     Extension, Json,
 };
 use uuid::Uuid;
@@ -14,15 +14,18 @@ use crate::{
 
 use super::{
     service,
-    types::{SetReorderLevelsInput, StockMovement},
+    types::{MovementScope, SetReorderLevelsInput, StockMovement},
 };
 
 pub async fn list_movements(
     State(state): State<AppState>,
     Extension(_user): Extension<AuthenticatedUser>,
+    Query(scope): Query<MovementScope>,
     params: ListParams,
 ) -> Result<Json<Page<StockMovement>>, AppError> {
-    Ok(Json(service::list_movements(&state, &params).await?))
+    Ok(Json(
+        service::list_movements(&state, params, scope.item.as_deref()).await?,
+    ))
 }
 
 pub async fn set_material_reorder_levels(

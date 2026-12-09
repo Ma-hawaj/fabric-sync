@@ -36,6 +36,14 @@ fn filter(id: &str, value: serde_json::Value, variant: &str, operator: &str) -> 
     }))
 }
 
+/// The movements page with no item scope, as the sidebar opens it.
+async fn list_page(
+    state: &AppState,
+    params: &ListParams,
+) -> Result<crate::list::Page<super::types::StockMovement>, crate::error::AppError> {
+    service::list_movements(state, params.clone(), None).await
+}
+
 #[derive(Debug, sqlx::FromRow)]
 struct Row {
     reason: String,
@@ -554,9 +562,7 @@ async fn the_movements_list_filters_by_item_location_reason_and_date(pool: PgPoo
     .await
     .unwrap();
 
-    let all = service::list_movements(&f.state, &ListParams::default())
-        .await
-        .unwrap();
+    let all = list_page(&f.state, &ListParams::default()).await.unwrap();
     assert_eq!(all.total, 4);
     // Newest first by default.
     assert_eq!(all.data[0].reason, "transfer_in");
@@ -564,13 +570,33 @@ async fn the_movements_list_filters_by_item_location_reason_and_date(pool: PgPoo
     assert_eq!(all.data[0].item_name, "Linen");
     assert_eq!(all.data[0].unit.as_deref(), Some("meters"));
 
-    let item = service::list_movements(&f.state, &filter("itemId", json!(f.product), "text", "eq"))
+    // One item's history stays that item's even when the client's own
+    // filters are joined with "any rule".
+    let mut any_rule = params(json!({
+        "joinOperator": "or",
+        "filters": json!([
+            { "id": "reason", "value": ["transfer_in"], "variant": "multiSelect", "operator": "inArray" },
+            { "id": "location", "value": ["Store"], "variant": "multiSelect", "operator": "inArray" },
+        ])
+        .to_string(),
+    }));
+    assert_eq!(list_page(&f.state, &any_rule).await.unwrap().total, 1);
+    let item = service::list_movements(&f.state, any_rule.clone(), Some(&f.product.to_string()))
+        .await
+        .unwrap();
+    assert_eq!(item.total, 0);
+    any_rule.filters.clear();
+    let item = service::list_movements(&f.state, any_rule, Some(&f.product.to_string()))
         .await
         .unwrap();
     assert_eq!(item.total, 1);
     assert_eq!(item.data[0].item_kind, "product");
+    assert!(matches!(
+        service::list_movements(&f.state, ListParams::default(), Some("not-a-uuid")).await,
+        Err(crate::error::AppError::BadRequest(_))
+    ));
 
-    let reasons = service::list_movements(
+    let reasons = list_page(
         &f.state,
         &filter(
             "reason",
@@ -583,7 +609,7 @@ async fn the_movements_list_filters_by_item_location_reason_and_date(pool: PgPoo
     .unwrap();
     assert_eq!(reasons.total, 2);
 
-    let at_store = service::list_movements(
+    let at_store = list_page(
         &f.state,
         &filter("locationId", json!(f.store), "text", "eq"),
     )
@@ -592,7 +618,7 @@ async fn the_movements_list_filters_by_item_location_reason_and_date(pool: PgPoo
     assert_eq!(at_store.total, 1);
 
     let today = chrono::Utc::now().date_naive();
-    let dated = service::list_movements(
+    let dated = list_page(
         &f.state,
         &filter(
             "createdAt",
@@ -604,7 +630,7 @@ async fn the_movements_list_filters_by_item_location_reason_and_date(pool: PgPoo
     .await
     .unwrap();
     assert_eq!(dated.total, 4);
-    let searched = service::list_movements(
+    let searched = list_page(
         &f.state,
         &filter("itemName", json!("cuff"), "text", "iLike"),
     )

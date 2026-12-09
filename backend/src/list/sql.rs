@@ -78,15 +78,31 @@ fn build_filtered(
         spec.base_sql.trim()
     );
 
+    // Scope first, so its binds are numbered before the client's filters.
+    let scope = params
+        .scope
+        .iter()
+        .map(|filter| predicate(spec, filter, &mut binds))
+        .collect::<Result<Vec<_>, _>>()?;
     let predicates = params
         .filters
         .iter()
         .map(|filter| predicate(spec, filter, &mut binds))
         .collect::<Result<Vec<_>, _>>()?;
 
+    // The client's filters are joined by its own operator and grouped, so an
+    // "any rule" request can never widen the feature's scope.
+    let mut clauses = scope;
     if !predicates.is_empty() {
+        clauses.push(if clauses.is_empty() {
+            predicates.join(params.join.sql())
+        } else {
+            format!("({})", predicates.join(params.join.sql()))
+        });
+    }
+    if !clauses.is_empty() {
         sql.push_str("\nWHERE ");
-        sql.push_str(&predicates.join(params.join.sql()));
+        sql.push_str(&clauses.join(" AND "));
     }
 
     Ok(BuiltQuery { sql, binds })
@@ -427,6 +443,43 @@ mod tests {
         assert!(!built.sql.contains("WHERE"));
         assert!(built.sql.trim_end().ends_with("ORDER BY id DESC"));
         assert!(built.binds.is_empty());
+    }
+
+    #[test]
+    fn a_scope_is_anded_in_front_of_an_or_group_of_client_filters() {
+        let id = Uuid::nil();
+        let request = params(json!({
+            "joinOperator": "or",
+            "filters": json!([
+                { "id": "name", "value": "zab", "variant": "text", "operator": "iLike" },
+                { "id": "active", "value": true, "variant": "boolean", "operator": "eq" },
+            ])
+            .to_string(),
+        }))
+        .scoped_eq("id", id.to_string());
+        let built = build(&SPEC, &request).unwrap();
+        assert!(
+            built.sql.contains(
+                "WHERE base.\"id\" = $1 AND (base.\"name\" ILIKE '%' || $2 || '%' OR base.\"active\" = $3)"
+            ),
+            "{}",
+            built.sql
+        );
+        assert_eq!(built.binds[0], BindValue::Uuid(id));
+        let count = build_count(&SPEC, &request).unwrap();
+        assert!(
+            count.sql.contains("WHERE base.\"id\" = $1 AND ("),
+            "{}",
+            count.sql
+        );
+
+        // A scope on its own needs no group.
+        let only = build(&SPEC, &params(json!({})).scoped_eq("id", id.to_string())).unwrap();
+        assert!(
+            only.sql.contains("WHERE base.\"id\" = $1\n"),
+            "{}",
+            only.sql
+        );
     }
 
     #[test]

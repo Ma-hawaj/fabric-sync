@@ -9,7 +9,7 @@ import { useDataTable } from '@/hooks/use-data-table'
 import { useListParams } from '@/hooks/use-list-params'
 import { getMovementColumns } from './components/movement-columns'
 import { useStockMovements } from './hooks/use-stock-movements'
-import { ITEM_KEY, ITEM_NAME_KEY, withItemFilter } from './lib/stock-history'
+import { ITEM_KEY, ITEM_NAME_KEY, withItemScope } from './lib/stock-history'
 
 /**
  * The stock ledger: every change to a material or product quantity, newest
@@ -32,7 +32,7 @@ export function StockMovementsPage() {
 
   const { searchParams } = useListParams({ columns })
   const request = React.useMemo(
-    () => withItemFilter(searchParams, itemId),
+    () => withItemScope(searchParams, itemId),
     [searchParams, itemId],
   )
   const {
@@ -41,6 +41,8 @@ export function StockMovementsPage() {
     total,
     isLoading,
     isFetching,
+    isError,
+    refetch,
   } = useStockMovements(request)
 
   const { table } = useDataTable({
@@ -64,7 +66,7 @@ export function StockMovementsPage() {
           <h1 className="text-2xl font-semibold leading-tight tracking-tight">
             Stock History{' '}
             <span className="ms-2 align-middle text-xs font-normal text-muted-foreground tabular-nums">
-              {isLoading ? '…' : total.toLocaleString()} movements
+              {isLoading || isError ? '…' : total.toLocaleString()} movements
             </span>
           </h1>
           <p className="mt-1.5 hidden text-sm leading-relaxed text-muted-foreground sm:block">
@@ -91,6 +93,19 @@ export function StockMovementsPage() {
           >
             <XIcon className="h-4 w-4" />
             Show all items
+          </Button>
+        </div>
+      )}
+
+      {/* A failed read would otherwise look exactly like an empty ledger. */}
+      {isError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+        >
+          <span>Could not load the stock history.</span>
+          <Button variant="outline" size="sm" onClick={() => void refetch()}>
+            Try again
           </Button>
         </div>
       )}

@@ -2,39 +2,35 @@ import { describe, expect, it } from 'vitest'
 import {
   formatChange,
   stockHistorySearch,
-  withItemFilter,
+  withItemScope,
 } from './stock-history'
 
-describe('withItemFilter', () => {
+describe('withItemScope', () => {
   it('leaves the request alone without an item', () => {
     const params = new URLSearchParams('page=1&perPage=25')
-    expect(withItemFilter(params, null)).toBe(params)
+    expect(withItemScope(params, null)).toBe(params)
   })
 
-  it('adds an exact item filter beside the table filters', () => {
-    const params = new URLSearchParams({
-      page: '1',
-      filters: JSON.stringify([
-        {
-          id: 'reason',
-          value: ['sale'],
-          variant: 'multiSelect',
-          operator: 'inArray',
-        },
-      ]),
-    })
-    const next = withItemFilter(params, 'item-1')
-    expect(JSON.parse(next.get('filters') ?? '[]')).toEqual([
+  it('sends the item as its own parameter, leaving the table filters as they are', () => {
+    const filters = JSON.stringify([
       {
         id: 'reason',
         value: ['sale'],
         variant: 'multiSelect',
         operator: 'inArray',
       },
-      { id: 'itemId', value: 'item-1', variant: 'select', operator: 'eq' },
     ])
+    const params = new URLSearchParams({
+      page: '1',
+      filters,
+      joinOperator: 'or',
+    })
+    const next = withItemScope(params, 'item-1')
+    expect(next.get('item')).toBe('item-1')
+    expect(next.get('filters')).toBe(filters)
+    expect(next.get('joinOperator')).toBe('or')
     // The original request is not mutated.
-    expect(JSON.parse(params.get('filters') ?? '[]')).toHaveLength(1)
+    expect(params.get('item')).toBeNull()
   })
 })
 

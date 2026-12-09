@@ -393,28 +393,27 @@ def perform_insert(conn, groups: dict, branch_id: object, branch_label: str,
                     if cur.rowcount:
                         report.count("materials backfilled with prices")
                 report.count("materials reused")
+            note = f"Imported from the storage sheet ({mode})"
+            # Insert first, labelled as the colour's opening balance. Only if
+            # the row already exists (DO NOTHING returns no id) is it updated,
+            # labelled by mode -- so the label follows the write that actually
+            # happened, even if another session created the row meanwhile.
+            attribute_stock(cur, stock_reason(mode, existed=False), note)
             cur.execute(
-                "SELECT 1 FROM material_stock WHERE material_id = %s AND branch_id = %s",
-                (material_id, branch_id),
+                "INSERT INTO material_stock (material_id, branch_id, quantity) "
+                "VALUES (%s, %s, %s) "
+                "ON CONFLICT (material_id, branch_id) DO NOTHING RETURNING id",
+                (material_id, branch_id, group["meters"]),
             )
-            attribute_stock(cur, stock_reason(mode, cur.fetchone() is not None),
-                            f"Imported from the storage sheet ({mode})")
-            if mode == "set":
+            if cur.fetchone() is None:
+                attribute_stock(cur, stock_reason(mode, existed=True), note)
                 cur.execute(
-                    "INSERT INTO material_stock (material_id, branch_id, quantity) "
-                    "VALUES (%s, %s, %s) "
-                    "ON CONFLICT (material_id, branch_id) "
-                    "DO UPDATE SET quantity = EXCLUDED.quantity",
-                    (material_id, branch_id, group["meters"]),
-                )
-            else:
-                cur.execute(
-                    "INSERT INTO material_stock (material_id, branch_id, quantity) "
-                    "VALUES (%s, %s, %s) "
-                    "ON CONFLICT (material_id, branch_id) "
-                    "DO UPDATE SET quantity = material_stock.quantity "
-                    " + EXCLUDED.quantity",
-                    (material_id, branch_id, group["meters"]),
+                    "UPDATE material_stock SET quantity = %s "
+                    "WHERE material_id = %s AND branch_id = %s"
+                    if mode == "set" else
+                    "UPDATE material_stock SET quantity = quantity + %s "
+                    "WHERE material_id = %s AND branch_id = %s",
+                    (group["meters"], material_id, branch_id),
                 )
             report.count("material_stock rows upserted")
     report.count(f"meters into {branch_label}",

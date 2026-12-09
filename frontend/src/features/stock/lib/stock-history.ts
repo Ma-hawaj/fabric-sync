@@ -1,5 +1,3 @@
-import { FILTERS_KEY } from '@/lib/list-params'
-
 /**
  * URL keys the movements page reads to show one item's history. They must not
  * match a column id: each filterable column also owns a URL key of its own name
@@ -9,25 +7,19 @@ export const ITEM_KEY = 'item'
 export const ITEM_NAME_KEY = 'itemLabel'
 
 /**
- * Adds an exact item filter to a list request. It is kept out of the table's
- * own filter state, so the item shows as a banner with a clear button rather
- * than as a rule chip holding a raw id.
+ * Narrows a list request to one item. It travels as its own `item`
+ * parameter, not as one of the table's filters, for two reasons: the server
+ * ANDs it in front of the table's filters even when they are joined with "any
+ * rule", and it shows as a banner with a clear button rather than as a rule
+ * chip holding a raw id.
  */
-export function withItemFilter(
+export function withItemScope(
   searchParams: URLSearchParams,
   itemId: string | null,
 ): URLSearchParams {
   if (!itemId) return searchParams
   const next = new URLSearchParams(searchParams)
-  const existing = next.get(FILTERS_KEY)
-  const filters: unknown[] = existing ? (JSON.parse(existing) as unknown[]) : []
-  filters.push({
-    id: 'itemId',
-    value: itemId,
-    variant: 'select',
-    operator: 'eq',
-  })
-  next.set(FILTERS_KEY, JSON.stringify(filters))
+  next.set(ITEM_KEY, itemId)
   return next
 }
 

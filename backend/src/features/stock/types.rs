@@ -34,6 +34,14 @@ pub struct StockMovement {
     pub note: Option<String>,
 }
 
+/// `?item=<id>`: one material's or product's history. Kept apart from the
+/// table's `filters` so it is ANDed with them even when the client joins its
+/// own filters with "any rule".
+#[derive(Clone, Debug, Default, Deserialize)]
+pub struct MovementScope {
+    pub item: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ItemKind {

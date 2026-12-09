@@ -6,9 +6,9 @@ import type { Location } from '@/features/locations/types/location'
 import { ReorderLevelsDialog } from './reorder-levels-dialog'
 import type { ReorderItem } from './reorder-levels-dialog'
 
-const { put } = vi.hoisted(() => ({ put: vi.fn() }))
+const { put, get } = vi.hoisted(() => ({ put: vi.fn(), get: vi.fn() }))
 vi.mock('@/lib/api', () => ({
-  apiClient: { put },
+  apiClient: { put, get },
   ApiError: class ApiError extends Error {},
 }))
 
@@ -81,5 +81,63 @@ describe('ReorderLevelsDialog', () => {
       levels: [{ locationId: 'b', reorderLevel: 2 }],
     })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['products'] })
+  })
+
+  it('shows a retryable error instead of an empty form when locations fail to load', async () => {
+    get.mockReset().mockRejectedValue(new Error('offline'))
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <ReorderLevelsDialog item={ITEM} onOpenChange={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    expect(
+      await screen.findByText(/could not load the locations/i),
+    ).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Save Levels' })).toBeNull()
+    get.mockResolvedValue({ data: listResponse(LOCATIONS) })
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(
+      await screen.findByRole('button', { name: 'Save Levels' }),
+    ).toBeTruthy()
+  })
+
+  it('does not let a save from a closed dialog close the next one', async () => {
+    let finish: (value: unknown) => void = () => {}
+    put.mockReset().mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    const client = new QueryClient()
+    client.setQueryData(allRowsKey('locations'), listResponse(LOCATIONS))
+    const close = vi.fn()
+    const view = render(
+      <QueryClientProvider client={client}>
+        <ReorderLevelsDialog item={ITEM} onOpenChange={close} />
+      </QueryClientProvider>,
+    )
+    const [, shop] = screen.getAllByRole<HTMLInputElement>('textbox')
+    fireEvent.change(shop, { target: { value: '2' } })
+    fireEvent.blur(shop)
+    fireEvent.click(screen.getByRole('button', { name: 'Save Levels' }))
+    await waitFor(() => expect(put).toHaveBeenCalled())
+
+    // Staff move on to another item before the first save comes back.
+    view.rerender(
+      <QueryClientProvider client={client}>
+        <ReorderLevelsDialog
+          item={{ ...ITEM, id: 'p-2', name: 'Ghutra' }}
+          onOpenChange={close}
+        />
+      </QueryClientProvider>,
+    )
+    finish({ data: {} })
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(close).not.toHaveBeenCalled()
+    expect(screen.getByText('Ghutra')).toBeTruthy()
   })
 })

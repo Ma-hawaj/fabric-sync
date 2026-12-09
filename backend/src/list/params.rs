@@ -247,9 +247,26 @@ pub struct ListParams {
     pub sort: Vec<SortItem>,
     pub filters: Vec<FilterItem>,
     pub join: JoinOperator,
+    /// Conditions a feature applies on top of the client's filters, always
+    /// ANDed in front of them whatever `join` says — the client's "any rule"
+    /// must not be able to widen a request beyond its scope. Empty unless a
+    /// handler adds to it; the query string never fills it.
+    pub scope: Vec<FilterItem>,
 }
 
 impl ListParams {
+    /// Restricts the request to rows whose `id` column equals `value`, ANDed
+    /// with whatever the client filtered on (see `scope`).
+    pub fn scoped_eq(mut self, id: &str, value: impl Into<String>) -> Self {
+        self.scope.push(FilterItem {
+            id: id.to_string(),
+            value: FilterValue::One(value.into()),
+            _variant: FilterVariant::Select,
+            operator: FilterOperator::Eq,
+        });
+        self
+    }
+
     pub fn offset(&self) -> i64 {
         match self.per_page {
             Some(per_page) => self.page.saturating_sub(1).saturating_mul(per_page),
@@ -300,6 +317,7 @@ pub fn parse(raw: RawListParams) -> Result<ListParams, AppError> {
         sort,
         filters,
         join: raw.join_operator.unwrap_or_default(),
+        scope: Vec::new(),
     })
 }
 

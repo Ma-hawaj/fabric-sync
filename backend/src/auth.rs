@@ -193,12 +193,12 @@ impl TokenIntrospection {
             &self.organization_ids,
         );
         let claims = &response.extra_fields().claims;
-        let name = ["name", "preferred_username"]
-            .iter()
-            .find_map(|key| claims.get(*key).and_then(|value| value.as_str()))
-            .map(ToOwned::to_owned)
-            .or_else(|| response.username().map(ToOwned::to_owned))
-            .filter(|name| !name.trim().is_empty());
+        let name = display_name(
+            ["name", "preferred_username"]
+                .iter()
+                .map(|key| claims.get(*key).and_then(|value| value.as_str()))
+                .chain(std::iter::once(response.username())),
+        );
         Ok(AuthenticatedUser {
             roles,
             name,
@@ -212,6 +212,17 @@ impl TokenIntrospection {
                 .collect(),
         })
     }
+}
+
+/// The first candidate with any text in it: a blank `name` claim must not
+/// hide a `preferred_username` or introspection `username` behind it.
+fn display_name<'a>(candidates: impl IntoIterator<Item = Option<&'a str>>) -> Option<String> {
+    candidates
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|name| !name.is_empty())
+        .map(ToOwned::to_owned)
 }
 
 impl AuthenticatedUser {
@@ -282,6 +293,19 @@ pub async fn require_auth(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blank_claim_falls_through_to_the_next_display_name() {
+        assert_eq!(
+            display_name([Some("  "), Some("huda"), Some("h.ali")]),
+            Some("huda".into())
+        );
+        assert_eq!(
+            display_name([None, Some(""), Some(" h.ali ")]),
+            Some("h.ali".into())
+        );
+        assert_eq!(display_name([Some(" "), None, None]), None);
+    }
     use axum::{
         routing::{get, post},
         Json, Router,

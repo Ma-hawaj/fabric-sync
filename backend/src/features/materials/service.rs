@@ -50,11 +50,28 @@ pub async fn get_material(state: &AppState, material_id: Uuid) -> Result<Materia
         .ok_or_else(|| AppError::NotFound(format!("material {material_id} not found")))
 }
 
+/// Stock arriving can't be negative — that would take stock off while the
+/// ledger records it as received. Removals go through `remove_stock`. Zero
+/// is allowed: it changes nothing and records no movement. Shared with
+/// `material_families`, whose new colours carry opening stock too.
+pub(crate) fn validate_receipt(entries: &[StockEntryInput]) -> Result<(), AppError> {
+    if entries
+        .iter()
+        .any(|entry| !entry.quantity.is_finite() || entry.quantity < 0.0)
+    {
+        return Err(AppError::BadRequest(
+            "a stock quantity cannot be negative".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 pub async fn create_material(
     state: &AppState,
     input: CreateMaterialInput,
     actor: &Actor,
 ) -> Result<Material, AppError> {
+    validate_receipt(&input.entries)?;
     let prices = colour_prices(state, input.family_id, &input.prices).await?;
     // Blank means "no SKU": stored as NULL so it never collides with another
     // blank under the unique constraint.
@@ -214,6 +231,7 @@ pub async fn add_stock(
         )));
     }
 
+    validate_receipt(&input.entries)?;
     let context = StockContext::new(Reason::Receipt, actor).note(input.note.as_deref());
     repository::add_stock(state, material_id, &input.entries, &context).await?;
 
@@ -290,6 +308,17 @@ pub async fn remove_stock(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_receipt_cannot_take_stock_off() {
+        let entry = |quantity| StockEntryInput {
+            location_id: Uuid::nil(),
+            quantity,
+        };
+        assert!(validate_receipt(&[entry(0.0), entry(12.5)]).is_ok());
+        assert!(validate_receipt(&[entry(3.0), entry(-2.0)]).is_err());
+        assert!(validate_receipt(&[entry(f64::NAN)]).is_err());
+    }
 
     fn price_input(prices: [Option<f64>; 3]) -> PriceInput {
         PriceInput {

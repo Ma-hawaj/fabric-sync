@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { toast } from 'sonner'
 import {
@@ -73,10 +74,22 @@ function ReorderLevelsForm({
   item: ReorderItem
   onClose: () => void
 }) {
-  // The form's rows are fixed when it mounts, so wait for the locations.
-  const { data: locations, isLoading } = useAllLocations()
+  // The form's rows are fixed when it mounts, so wait for the locations —
+  // and don't mount it on a failed load, which would show no rows to fill.
+  const { data: locations, isLoading, isError, refetch } = useAllLocations()
   if (isLoading)
     return <p className="text-sm text-muted-foreground">Loading locations…</p>
+  if (isError)
+    return (
+      <div role="alert" className="space-y-3">
+        <p className="text-sm text-destructive">
+          Could not load the locations.
+        </p>
+        <Button type="button" variant="outline" onClick={() => void refetch()}>
+          Try again
+        </Button>
+      </div>
+    )
   return <LevelsForm item={item} locations={locations} onClose={onClose} />
 }
 
@@ -90,6 +103,15 @@ function LevelsForm({
   onClose: () => void
 }) {
   const setLevels = useSetReorderLevels()
+  // A save still in flight when its dialog is closed and another item's is
+  // opened must not close that new dialog when it finishes.
+  const mounted = useRef(true)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const quantities = Object.fromEntries(
     item.locations.map((stock) => [stock.locationId, stock.quantity]),
   )
@@ -114,7 +136,7 @@ function LevelsForm({
       } catch {
         return
       }
-      onClose()
+      if (mounted.current) onClose()
     },
   })
 

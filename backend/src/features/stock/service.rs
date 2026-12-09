@@ -17,11 +17,18 @@ use super::{
     types::{ItemKind, SetReorderLevelsInput, StockMovement},
 };
 
+/// The ledger page, optionally narrowed to one item. An invalid item id is a
+/// 400, like any malformed filter value.
 pub async fn list_movements(
     state: &AppState,
-    params: &ListParams,
+    params: ListParams,
+    item: Option<&str>,
 ) -> Result<list::Page<StockMovement>, AppError> {
-    repository::list_movements(state, params).await
+    let params = match item.map(str::trim).filter(|item| !item.is_empty()) {
+        Some(item) => params.scoped_eq("itemId", item),
+        None => params,
+    };
+    repository::list_movements(state, &params).await
 }
 
 fn two_decimals(value: f64) -> bool {

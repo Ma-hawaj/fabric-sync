@@ -746,7 +746,10 @@ CREATE TABLE stock_movements (
     actor_id TEXT,
     actor_name TEXT,
     note TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- When the change happened, not when its transaction started: two
+    -- overlapping writes to one stock row then sort in the order they
+    -- actually changed it, so each balance follows the one before.
+    created_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     CHECK ((material_id IS NULL) <> (product_id IS NULL))
 );
 
