@@ -9,6 +9,11 @@ pub struct ProductLocationStock {
     pub location_id: Uuid,
     pub location: String,
     pub quantity: f64,
+    /// At or below this the product is low here; `None` means no level.
+    #[serde(default)]
+    pub reorder_level: Option<f64>,
+    #[serde(default)]
+    pub low_stock: bool,
 }
 
 #[derive(Clone, Debug, Serialize, sqlx::FromRow)]
@@ -21,6 +26,8 @@ pub struct Product {
     /// prefills a line from it rather than making staff type one in.
     pub unit_price: f64,
     pub is_active: bool,
+    /// At or below its reorder level at any location.
+    pub low_stock: bool,
     #[sqlx(json)]
     pub locations: Vec<ProductLocationStock>,
 }
@@ -59,4 +66,7 @@ pub struct UpdateProductInput {
 #[serde(rename_all = "camelCase")]
 pub struct AddStockInput {
     pub entries: Vec<StockEntryInput>,
+    /// Recorded on each stock movement this request writes.
+    #[serde(default)]
+    pub note: Option<String>,
 }

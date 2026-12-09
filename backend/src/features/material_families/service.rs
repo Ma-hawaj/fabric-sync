@@ -36,12 +36,16 @@ fn family_name(name: &str) -> Result<String, AppError> {
 pub async fn create_family(
     state: &AppState,
     input: CreateMaterialFamilyInput,
+    actor: &crate::stock_ledger::Actor,
 ) -> Result<MaterialFamily, AppError> {
     let name = family_name(&input.name)?;
     let prices = prices_from_input(&input.prices)?
         .ok_or_else(|| AppError::BadRequest("enter the family's prices".into()))?;
     let colours = new_colours(&input.colours)?;
-    let family_id = repository::create_family(state, &name, &prices, &colours).await?;
+    let context =
+        crate::stock_ledger::StockContext::new(crate::stock_ledger::Reason::Receipt, actor)
+            .note(Some("Opening stock for a new colour"));
+    let family_id = repository::create_family(state, &name, &prices, &colours, &context).await?;
     tracing::info!(family_id = %family_id, name = %name, colours = colours.len(), "material family created");
     get_family(state, family_id).await
 }
@@ -163,7 +167,9 @@ mod tests {
             .unwrap()
         };
 
-        let family = create_family(&state, input(store)).await.unwrap();
+        let family = create_family(&state, input(store), &crate::stock_ledger::Actor::default())
+            .await
+            .unwrap();
         assert_eq!((family.colour_count, family.override_count), (2, 1));
         assert_eq!(family.total_quantity, 12.5);
         let colours: Vec<(String, Option<String>, Option<f64>)> = sqlx::query_as(
@@ -188,13 +194,17 @@ mod tests {
         shouting.name = "ZABRJAD".into();
         shouting.colours.clear();
         assert!(matches!(
-            create_family(&state, shouting).await,
+            create_family(&state, shouting, &crate::stock_ledger::Actor::default()).await,
             Err(AppError::Conflict(_))
         ));
 
         let mut again = input(Uuid::new_v4());
         again.name = "Zabrjad GS".into();
-        assert!(create_family(&state, again).await.is_err());
+        assert!(
+            create_family(&state, again, &crate::stock_ledger::Actor::default())
+                .await
+                .is_err()
+        );
         let families: i64 =
             sqlx::query_scalar("SELECT count(*) FROM material_families WHERE name = 'Zabrjad GS'")
                 .fetch_one(&pool)

@@ -12,6 +12,8 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthenticatedRouteImport } from './routes/_authenticated'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AuthenticatedUsersRouteImport } from './routes/_authenticated/users'
+import { Route as AuthenticatedStocktakeRouteImport } from './routes/_authenticated/stocktake'
+import { Route as AuthenticatedStockMovementsRouteImport } from './routes/_authenticated/stock-movements'
 import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authenticated/notifications'
 import { Route as AuthenticatedProductsRouteRouteImport } from './routes/_authenticated/products/route'
 import { Route as AuthenticatedPackagesRouteRouteImport } from './routes/_authenticated/packages/route'
@@ -71,6 +73,17 @@ const AuthenticatedUsersRoute = AuthenticatedUsersRouteImport.update({
   path: '/users',
   getParentRoute: () => AuthenticatedRoute,
 } as any)
+const AuthenticatedStocktakeRoute = AuthenticatedStocktakeRouteImport.update({
+  id: '/stocktake',
+  path: '/stocktake',
+  getParentRoute: () => AuthenticatedRoute,
+} as any)
+const AuthenticatedStockMovementsRoute =
+  AuthenticatedStockMovementsRouteImport.update({
+    id: '/stock-movements',
+    path: '/stock-movements',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
 const AuthenticatedNotificationsRoute =
   AuthenticatedNotificationsRouteImport.update({
     id: '/notifications',
@@ -349,6 +362,8 @@ export interface FileRoutesByFullPath {
   '/packages': typeof AuthenticatedPackagesRouteRouteWithChildren
   '/products': typeof AuthenticatedProductsRouteRouteWithChildren
   '/notifications': typeof AuthenticatedNotificationsRoute
+  '/stock-movements': typeof AuthenticatedStockMovementsRoute
+  '/stocktake': typeof AuthenticatedStocktakeRoute
   '/users': typeof AuthenticatedUsersRoute
   '/invoices/$invoiceId': typeof AuthenticatedInvoicesInvoiceIdRouteRouteWithChildren
   '/customers/new': typeof AuthenticatedCustomersNewRoute
@@ -387,6 +402,8 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
+  '/stock-movements': typeof AuthenticatedStockMovementsRoute
+  '/stocktake': typeof AuthenticatedStocktakeRoute
   '/users': typeof AuthenticatedUsersRoute
   '/customers/new': typeof AuthenticatedCustomersNewRoute
   '/design-options/new': typeof AuthenticatedDesignOptionsNewRoute
@@ -436,6 +453,8 @@ export interface FileRoutesById {
   '/_authenticated/packages': typeof AuthenticatedPackagesRouteRouteWithChildren
   '/_authenticated/products': typeof AuthenticatedProductsRouteRouteWithChildren
   '/_authenticated/notifications': typeof AuthenticatedNotificationsRoute
+  '/_authenticated/stock-movements': typeof AuthenticatedStockMovementsRoute
+  '/_authenticated/stocktake': typeof AuthenticatedStocktakeRoute
   '/_authenticated/users': typeof AuthenticatedUsersRoute
   '/_authenticated/invoices/$invoiceId': typeof AuthenticatedInvoicesInvoiceIdRouteRouteWithChildren
   '/_authenticated/customers/new': typeof AuthenticatedCustomersNewRoute
@@ -486,6 +505,8 @@ export interface FileRouteTypes {
     | '/packages'
     | '/products'
     | '/notifications'
+    | '/stock-movements'
+    | '/stocktake'
     | '/users'
     | '/invoices/$invoiceId'
     | '/customers/new'
@@ -524,6 +545,8 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/notifications'
+    | '/stock-movements'
+    | '/stocktake'
     | '/users'
     | '/customers/new'
     | '/design-options/new'
@@ -572,6 +595,8 @@ export interface FileRouteTypes {
     | '/_authenticated/packages'
     | '/_authenticated/products'
     | '/_authenticated/notifications'
+    | '/_authenticated/stock-movements'
+    | '/_authenticated/stocktake'
     | '/_authenticated/users'
     | '/_authenticated/invoices/$invoiceId'
     | '/_authenticated/customers/new'
@@ -634,6 +659,20 @@ declare module '@tanstack/react-router' {
       path: '/users'
       fullPath: '/users'
       preLoaderRoute: typeof AuthenticatedUsersRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/stocktake': {
+      id: '/_authenticated/stocktake'
+      path: '/stocktake'
+      fullPath: '/stocktake'
+      preLoaderRoute: typeof AuthenticatedStocktakeRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/stock-movements': {
+      id: '/_authenticated/stock-movements'
+      path: '/stock-movements'
+      fullPath: '/stock-movements'
+      preLoaderRoute: typeof AuthenticatedStockMovementsRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/notifications': {
@@ -1166,6 +1205,8 @@ interface AuthenticatedRouteChildren {
   AuthenticatedPackagesRouteRoute: typeof AuthenticatedPackagesRouteRouteWithChildren
   AuthenticatedProductsRouteRoute: typeof AuthenticatedProductsRouteRouteWithChildren
   AuthenticatedNotificationsRoute: typeof AuthenticatedNotificationsRoute
+  AuthenticatedStockMovementsRoute: typeof AuthenticatedStockMovementsRoute
+  AuthenticatedStocktakeRoute: typeof AuthenticatedStocktakeRoute
   AuthenticatedUsersRoute: typeof AuthenticatedUsersRoute
   AuthenticatedRepairsIndexRoute: typeof AuthenticatedRepairsIndexRoute
 }
@@ -1188,6 +1229,8 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedPackagesRouteRoute: AuthenticatedPackagesRouteRouteWithChildren,
   AuthenticatedProductsRouteRoute: AuthenticatedProductsRouteRouteWithChildren,
   AuthenticatedNotificationsRoute: AuthenticatedNotificationsRoute,
+  AuthenticatedStockMovementsRoute: AuthenticatedStockMovementsRoute,
+  AuthenticatedStocktakeRoute: AuthenticatedStocktakeRoute,
   AuthenticatedUsersRoute: AuthenticatedUsersRoute,
   AuthenticatedRepairsIndexRoute: AuthenticatedRepairsIndexRoute,
 }

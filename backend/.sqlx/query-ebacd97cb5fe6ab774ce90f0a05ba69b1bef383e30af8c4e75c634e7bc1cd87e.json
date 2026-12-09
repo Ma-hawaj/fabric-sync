@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE material_stock SET reorder_level = NULL WHERE material_id = $1 AND branch_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ebacd97cb5fe6ab774ce90f0a05ba69b1bef383e30af8c4e75c634e7bc1cd87e"
+}

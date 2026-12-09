@@ -976,8 +976,8 @@ pub async fn insert_order(
     order: &CreateOrderInput,
     urgent_charge: f64,
     invoice_package_id: Option<Uuid>,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!(
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
         r#"
         INSERT INTO orders (
             measurement_id, material_id, material_amount, invoice_id, price,
@@ -986,6 +986,7 @@ pub async fn insert_order(
             invoice_package_id
         )
         VALUES ($1, $2, $3::float8, $4, $5::float8, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::float8, $18, $19::float8, $20, $21)
+        RETURNING id
         "#,
         measurement_id,
         order.material_id,
@@ -1012,10 +1013,8 @@ pub async fn insert_order(
         order.material_location_id,
         invoice_package_id,
     )
-    .execute(&mut **tx)
-    .await?;
-
-    Ok(())
+    .fetch_one(&mut **tx)
+    .await
 }
 
 // `description` is stored rather than joined at read time so a line keeps the
@@ -1027,14 +1026,15 @@ pub async fn insert_product_item(
     description: &str,
     line_total: f64,
     invoice_package_id: Option<Uuid>,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!(
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
         r#"
         INSERT INTO invoice_items (
             invoice_id, kind, product_id, branch_id,
             description, quantity, unit_price, line_total, invoice_package_id
         )
         VALUES ($1, 'product', $2, $3, $4, $5::float8, $6::float8, $7::float8, $8)
+        RETURNING id
         "#,
         invoice_id,
         line.product_id,
@@ -1045,10 +1045,8 @@ pub async fn insert_product_item(
         line_total,
         invoice_package_id,
     )
-    .execute(&mut **tx)
-    .await?;
-
-    Ok(())
+    .fetch_one(&mut **tx)
+    .await
 }
 
 pub async fn insert_gift_card_item(
@@ -1751,7 +1749,9 @@ pub async fn restore_material_stock(
     material_id: Uuid,
     branch_id: Uuid,
     amount: f64,
+    context: &crate::stock_ledger::StockContext,
 ) -> Result<(), sqlx::Error> {
+    crate::stock_ledger::attribute(tx, context).await?;
     sqlx::query!(
         r#"
         UPDATE material_stock
@@ -1773,7 +1773,9 @@ pub async fn restore_product_stock(
     product_id: Uuid,
     branch_id: Uuid,
     quantity: f64,
+    context: &crate::stock_ledger::StockContext,
 ) -> Result<(), sqlx::Error> {
+    crate::stock_ledger::attribute(tx, context).await?;
     sqlx::query!(
         r#"
         UPDATE product_stock
@@ -1966,15 +1968,15 @@ pub async fn insert_material_item(
     invoice_id: Uuid,
     line: &CreateMaterialLineInput,
     line_total: f64,
-) -> Result<(), sqlx::Error> {
-    sqlx::query!(
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
         r#"INSERT INTO invoice_items
             (invoice_id, kind, material_id, branch_id, description, unit, quantity, unit_price, line_total)
         SELECT $1, 'material', id, $3, name, unit, $4::float8, $5::float8, $6::float8
-        FROM materials WHERE id = $2"#,
+        FROM materials WHERE id = $2
+        RETURNING id"#,
         invoice_id, line.material_id, line.branch_id, line.quantity, line.unit_price, line_total,
-    ).execute(&mut **tx).await?;
-    Ok(())
+    ).fetch_optional(&mut **tx).await
 }
 
 async fn material_lines(

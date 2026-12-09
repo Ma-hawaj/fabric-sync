@@ -16,6 +16,7 @@ use crate::{
     },
     list::{self, ListParams},
     state::AppState,
+    stock_ledger::{Actor, Reason, StockContext},
 };
 
 use uuid::Uuid;
@@ -2247,6 +2248,7 @@ async fn write_customer_orders(
     measurement_id: Uuid,
     orders: &[CreateOrderInput],
     package_ids: &[Uuid],
+    stock: &StockContext,
 ) -> Result<(), AppError> {
     for order in orders {
         if !repository::is_production_location(tx, order.production_location_id).await? {
@@ -2255,35 +2257,32 @@ async fn write_customer_orders(
             ));
         }
         // Customer fabric is allocated to this garment, never entered into shop stock.
-        if let Some(material_id) = order.material_id {
-            let stock_location = order.material_location_id.ok_or_else(|| {
-                AppError::BadRequest("pick where this material comes from".into())
-            })?;
-            if !repository::is_stock_location(tx, stock_location).await? {
-                return Err(AppError::BadRequest(
-                    "pick an active location that holds stock".into(),
-                ));
-            }
-            let decremented = materials_repository::decrement_stock(
-                tx,
-                material_id,
-                stock_location,
-                order.material_amount,
-            )
-            .await?;
-            if !decremented {
-                let name = materials_repository::material_name(tx, material_id)
+        let consumed = match order.material_id {
+            Some(material_id) => {
+                let stock_location = order.material_location_id.ok_or_else(|| {
+                    AppError::BadRequest("pick where this material comes from".into())
+                })?;
+                if !repository::is_stock_location(tx, stock_location).await? {
+                    return Err(AppError::BadRequest(
+                        "pick an active location that holds stock".into(),
+                    ));
+                }
+                if materials_repository::material_name(tx, material_id)
                     .await?
-                    .ok_or_else(|| {
-                        AppError::BadRequest(format!("no material with id {material_id}"))
-                    })?;
-                return Err(AppError::BadRequest(format!(
-                    "not enough {name} in stock at the selected location"
-                )));
+                    .is_none()
+                {
+                    return Err(AppError::BadRequest(format!(
+                        "no material with id {material_id}"
+                    )));
+                }
+                Some((material_id, stock_location))
             }
-        }
+            None => None,
+        };
 
-        repository::insert_order(
+        // The order goes in first so its stock movement can point at it; a
+        // refused decrement below still rolls the whole invoice back.
+        let order_id = repository::insert_order(
             tx,
             invoice_id,
             measurement_id,
@@ -2292,6 +2291,25 @@ async fn write_customer_orders(
             order.package_index.map(|index| package_ids[index]),
         )
         .await?;
+
+        if let Some((material_id, stock_location)) = consumed {
+            let decremented = materials_repository::decrement_stock(
+                tx,
+                material_id,
+                stock_location,
+                order.material_amount,
+                &stock.clone().order(order_id),
+            )
+            .await?;
+            if !decremented {
+                let name = materials_repository::material_name(tx, material_id)
+                    .await?
+                    .unwrap_or_else(|| "material".into());
+                return Err(AppError::BadRequest(format!(
+                    "not enough {name} in stock at the selected location"
+                )));
+            }
+        }
     }
 
     Ok(())
@@ -2301,6 +2319,7 @@ async fn write_material_lines(
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_id: Uuid,
     materials: &[CreateMaterialLineInput],
+    stock: &StockContext,
 ) -> Result<(), AppError> {
     for line in materials {
         if !repository::is_stock_location(tx, line.branch_id).await? {
@@ -2308,6 +2327,15 @@ async fn write_material_lines(
                 "pick an active stock-holding location for material sales".into(),
             ));
         }
+        // An unknown material inserts no line, and so has no stock either.
+        let Some(item_id) =
+            repository::insert_material_item(tx, invoice_id, line, material_line_total(line))
+                .await?
+        else {
+            return Err(AppError::BadRequest(
+                "not enough material in stock at the selected location".into(),
+            ));
+        };
         // The same guarded decrement used by tailoring orders runs in the
         // invoice transaction, so repeated and mixed lines share availability.
         if !materials_repository::decrement_stock(
@@ -2315,6 +2343,7 @@ async fn write_material_lines(
             line.material_id,
             line.branch_id,
             line.quantity,
+            &stock.clone().invoice_item(item_id),
         )
         .await?
         {
@@ -2322,7 +2351,6 @@ async fn write_material_lines(
                 "not enough material in stock at the selected location".into(),
             ));
         }
-        repository::insert_material_item(tx, invoice_id, line, material_line_total(line)).await?;
     }
     Ok(())
 }
@@ -2332,32 +2360,18 @@ async fn write_product_lines(
     invoice_id: Uuid,
     products: &[CreateProductLineInput],
     package_ids: &[Uuid],
+    stock: &StockContext,
 ) -> Result<(), AppError> {
     for line in products {
-        // The decrement is guarded in SQL, so `None` means the location either
-        // never stocked this product or no longer holds enough of it. Reading
-        // the name for the message costs an extra query only on that path.
-        let description = products_repository::decrement_stock(
-            tx,
-            line.product_id,
-            line.branch_id,
-            line.quantity,
-        )
-        .await?;
+        // The line is written before the stock comes off so the movement can
+        // point at it; a refused decrement still rolls the invoice back.
+        let description = products_repository::product_name(tx, line.product_id)
+            .await?
+            .ok_or_else(|| {
+                AppError::BadRequest(format!("no product with id {}", line.product_id))
+            })?;
 
-        let Some(description) = description else {
-            let name = products_repository::product_name(tx, line.product_id)
-                .await?
-                .ok_or_else(|| {
-                    AppError::BadRequest(format!("no product with id {}", line.product_id))
-                })?;
-
-            return Err(AppError::BadRequest(format!(
-                "not enough {name} in stock at the selected location"
-            )));
-        };
-
-        repository::insert_product_item(
+        let item_id = repository::insert_product_item(
             tx,
             invoice_id,
             line,
@@ -2366,6 +2380,23 @@ async fn write_product_lines(
             line.package_index.map(|index| package_ids[index]),
         )
         .await?;
+
+        // The decrement is guarded in SQL, so `None` means the location either
+        // never stocked this product or no longer holds enough of it.
+        let decremented = products_repository::decrement_stock(
+            tx,
+            line.product_id,
+            line.branch_id,
+            line.quantity,
+            &stock.clone().invoice_item(item_id),
+        )
+        .await?;
+
+        if decremented.is_none() {
+            return Err(AppError::BadRequest(format!(
+                "not enough {description} in stock at the selected location"
+            )));
+        }
     }
 
     Ok(())
@@ -2467,8 +2498,10 @@ async fn write_redemptions(
 pub async fn create_invoice(
     state: &AppState,
     mut input: CreateInvoiceInput,
-    actor: &str,
+    actor: impl Into<Actor>,
 ) -> Result<CreatedInvoice, AppError> {
+    let stock_actor: Actor = actor.into();
+    let actor = stock_actor.id().unwrap_or_default();
     let vat_rate = state.vat_rate()?;
     validate_expected_vat(input.expected_vat_rate, vat_rate)?;
     validate_original_ids(&input, &HashMap::new(), &HashMap::new())?;
@@ -2522,6 +2555,7 @@ pub async fn create_invoice(
     }
 
     let package_ids = packages::insert_packages(&mut tx, invoice_id, &sold_packages).await?;
+    let stock = StockContext::new(Reason::Sale, &stock_actor).invoice(invoice_id);
     for customer in &input.customers {
         let customer_id = resolve_customer_id(&mut tx, customer).await?;
         let measurement_id =
@@ -2532,12 +2566,13 @@ pub async fn create_invoice(
             measurement_id,
             &customer.orders,
             &package_ids,
+            &stock,
         )
         .await?;
     }
 
-    write_product_lines(&mut tx, invoice_id, &input.products, &package_ids).await?;
-    write_material_lines(&mut tx, invoice_id, &input.materials).await?;
+    write_product_lines(&mut tx, invoice_id, &input.products, &package_ids, &stock).await?;
+    write_material_lines(&mut tx, invoice_id, &input.materials, &stock).await?;
 
     let gift_cards = write_gift_card_sales(
         &mut tx,
@@ -2814,11 +2849,25 @@ pub async fn get_invoice_for_edit(
 /// Refused once goods or work have moved past the draft stage — a collected
 /// order, or any recorded stage/assignee/repair — since there is no longer
 /// an untouched sale to rebuild.
+/// Tests rebuild invoices without an acting user.
+#[cfg(test)]
 pub async fn update_invoice(
     state: &AppState,
     invoice_id: Uuid,
-    mut input: CreateInvoiceInput,
+    input: CreateInvoiceInput,
 ) -> Result<CreatedInvoice, AppError> {
+    update_invoice_as(state, invoice_id, input, &Actor::default()).await
+}
+
+/// `update_invoice`, attributing the stock it hands back and takes again to
+/// the staff member editing.
+pub async fn update_invoice_as(
+    state: &AppState,
+    invoice_id: Uuid,
+    mut input: CreateInvoiceInput,
+    actor: &Actor,
+) -> Result<CreatedInvoice, AppError> {
+    let stock = StockContext::new(Reason::SaleEdit, actor).invoice(invoice_id);
     // Anything the form sends back for the ledger is ignored: payments are
     // taken through the collect and payments endpoints, never smuggled in
     // through an edit. Clearing before validate() also keeps the up-front
@@ -2942,20 +2991,33 @@ pub async fn update_invoice(
                 material_id,
                 branch_id,
                 line.material_amount,
+                &stock,
             )
             .await?;
         }
     }
     for line in &material_lines {
         if let (Some(material_id), Some(branch_id)) = (line.material_id, line.branch_id) {
-            repository::restore_material_stock(&mut tx, material_id, branch_id, line.quantity)
-                .await?;
+            repository::restore_material_stock(
+                &mut tx,
+                material_id,
+                branch_id,
+                line.quantity,
+                &stock,
+            )
+            .await?;
         }
     }
     for line in &product_lines {
         if let (Some(product_id), Some(branch_id)) = (line.product_id, line.branch_id) {
-            repository::restore_product_stock(&mut tx, product_id, branch_id, line.quantity)
-                .await?;
+            repository::restore_product_stock(
+                &mut tx,
+                product_id,
+                branch_id,
+                line.quantity,
+                &stock,
+            )
+            .await?;
         }
     }
 
@@ -2989,12 +3051,13 @@ pub async fn update_invoice(
             measurement_id,
             &customer.orders,
             &package_ids,
+            &stock,
         )
         .await?;
     }
 
-    write_product_lines(&mut tx, invoice_id, &input.products, &package_ids).await?;
-    write_material_lines(&mut tx, invoice_id, &input.materials).await?;
+    write_product_lines(&mut tx, invoice_id, &input.products, &package_ids, &stock).await?;
+    write_material_lines(&mut tx, invoice_id, &input.materials, &stock).await?;
 
     // Only this invoice's previously issued codes can survive an edit.
     for card in &mut input.gift_cards {

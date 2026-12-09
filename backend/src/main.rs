@@ -11,6 +11,7 @@ mod list;
 mod request_log;
 mod seed;
 mod state;
+mod stock_ledger;
 #[cfg(test)]
 mod test_support;
 

@@ -14,6 +14,7 @@ export function groupAsMaterial(group: MaterialGroup): Material {
     normalPrice: group.normalPrice,
     largePrice: group.largePrice,
     priceOverridden: false,
+    lowStock: group.lowStock,
     locations: group.locations,
   }
 }
@@ -62,6 +63,8 @@ export function rowFields(row: InventoryRow) {
       priceOverridden: false,
       locations: group.locations,
       totalQuantity: group.totalQuantity,
+      lowStock: group.lowStock,
+      lowStockCount: group.lowStockCount,
     }
   }
   const { material } = row
@@ -73,5 +76,7 @@ export function rowFields(row: InventoryRow) {
     priceOverridden: material.priceOverridden,
     locations: material.locations,
     totalQuantity: material.locations.reduce((sum, l) => sum + l.quantity, 0),
+    lowStock: material.lowStock,
+    lowStockCount: material.lowStock ? 1 : 0,
   }
 }

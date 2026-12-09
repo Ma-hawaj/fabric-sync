@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO product_stock (product_id, branch_id, quantity, reorder_level)\n            VALUES ($1, $2, 0, $3::float8)\n            ON CONFLICT (product_id, branch_id) DO UPDATE SET reorder_level = EXCLUDED.reorder_level\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2d5a59223d8826d93e657f04467adb445de64a6cc5a9ec5f29599c9c7ed09281"
+}

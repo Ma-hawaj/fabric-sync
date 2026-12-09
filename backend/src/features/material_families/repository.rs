@@ -75,6 +75,7 @@ pub async fn create_family(
     name: &str,
     prices: &MaterialPrices,
     colours: &[NewColour<'_>],
+    context: &crate::stock_ledger::StockContext,
 ) -> Result<Uuid, sqlx::Error> {
     let mut tx = state.db().begin().await?;
     let family_id = sqlx::query_scalar!(
@@ -99,6 +100,7 @@ pub async fn create_family(
             Some(family_id),
             colour.prices.as_ref(),
             &colour.input.entries,
+            context,
         )
         .await?;
     }
@@ -201,9 +203,18 @@ mod tests {
     #[sqlx::test]
     async fn repricing_a_family_reprices_colours_without_their_own_price(pool: PgPool) {
         let state = crate::test_support::state(pool.clone(), None, None).await;
-        let family = create_family(&state, "Zabrjad", &prices(20.0), &[])
-            .await
-            .unwrap();
+        let family = create_family(
+            &state,
+            "Zabrjad",
+            &prices(20.0),
+            &[],
+            &crate::stock_ledger::StockContext::new(
+                crate::stock_ledger::Reason::Receipt,
+                &crate::stock_ledger::Actor::default(),
+            ),
+        )
+        .await
+        .unwrap();
         let follows = colour(&pool, family, "Zabrjad 1", None).await;
         let custom = colour(&pool, family, "Zabrjad 2", Some(35.0)).await;
         let branch: Uuid =

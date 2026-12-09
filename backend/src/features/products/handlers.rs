@@ -9,6 +9,7 @@ use crate::{
     error::AppError,
     list::{ListParams, Page},
     state::AppState,
+    stock_ledger::Actor,
 };
 
 use super::{
@@ -34,10 +35,12 @@ pub async fn get_product(
 
 pub async fn create_product(
     State(state): State<AppState>,
-    Extension(_user): Extension<AuthenticatedUser>,
+    Extension(user): Extension<AuthenticatedUser>,
     Json(input): Json<CreateProductInput>,
 ) -> Result<Json<Product>, AppError> {
-    Ok(Json(service::create_product(&state, input).await?))
+    Ok(Json(
+        service::create_product(&state, input, &Actor::from_user(&user)).await?,
+    ))
 }
 
 pub async fn update_product(
@@ -53,9 +56,11 @@ pub async fn update_product(
 
 pub async fn add_stock(
     State(state): State<AppState>,
-    Extension(_user): Extension<AuthenticatedUser>,
+    Extension(user): Extension<AuthenticatedUser>,
     Path(product_id): Path<Uuid>,
     Json(input): Json<AddStockInput>,
 ) -> Result<Json<Product>, AppError> {
-    Ok(Json(service::add_stock(&state, product_id, input).await?))
+    Ok(Json(
+        service::add_stock(&state, product_id, input, &Actor::from_user(&user)).await?,
+    ))
 }

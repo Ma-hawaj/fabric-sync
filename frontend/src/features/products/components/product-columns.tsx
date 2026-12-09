@@ -1,6 +1,6 @@
 import { PermissionGuard } from '@/components/permission-guard'
 import { Link } from '@tanstack/react-router'
-import { PencilIcon, PowerIcon } from 'lucide-react'
+import { BellRingIcon, HistoryIcon, PencilIcon, PowerIcon } from 'lucide-react'
 import { defineColumns } from '@/lib/define-columns'
 import { Badge } from '@/components/ui/badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
@@ -9,6 +9,8 @@ import type { Location } from '@/features/locations/types/location'
 import { CURRENCY } from '@/lib/currency'
 import { productTotalStock } from '../types/product'
 import type { Product } from '../types/product'
+import { LowStockBadge } from '@/features/stock/components/low-stock-badge'
+import { stockHistorySearch } from '@/features/stock/lib/stock-history'
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -19,6 +21,7 @@ export const getProductColumns = (
   onToggleActive: (product: Product) => void,
   isToggling: boolean,
   locations: Location[],
+  onReorderLevels: (product: Product) => void,
 ) =>
   defineColumns<Product>()([
     {
@@ -128,6 +131,19 @@ export const getProductColumns = (
       enableColumnFilter: false,
     },
     {
+      // Computed by the server from per-location reorder levels.
+      id: 'lowStock',
+      accessorKey: 'lowStock',
+      size: 110,
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} label="Stock Level" />
+      ),
+      cell: ({ row }) => (row.original.lowStock ? <LowStockBadge /> : null),
+      enableSorting: true,
+      enableColumnFilter: true,
+      meta: { label: 'Low stock', variant: 'boolean' },
+    },
+    {
       id: 'status',
       accessorFn: (product) => [product.isActive ? 'Active' : 'Inactive'],
       size: 96,
@@ -163,28 +179,49 @@ export const getProductColumns = (
       cell: ({ row }) => {
         const product = row.original
         return (
-          <PermissionGuard method="PATCH" path="/products/:id">
-            <RowActions
-              items={[
-                {
-                  label: 'Edit',
-                  icon: PencilIcon,
-                  render: (
-                    <Link
-                      to="/products/$productId/edit"
-                      params={{ productId: product.id }}
-                    />
-                  ),
+          <RowActions
+            items={[
+              {
+                label: 'Edit',
+                permission: { method: 'PATCH', path: '/products/:id' },
+                icon: PencilIcon,
+                render: (
+                  <Link
+                    to="/products/$productId/edit"
+                    params={{ productId: product.id }}
+                  />
+                ),
+              },
+              {
+                label: 'Stock History',
+                permission: { method: 'GET', path: '/stock-movements' },
+                icon: HistoryIcon,
+                render: (
+                  <Link
+                    to="/stock-movements"
+                    search={stockHistorySearch(product)}
+                  />
+                ),
+              },
+              {
+                label: 'Reorder Levels',
+                permission: {
+                  method: 'PUT',
+                  path: '/products/:id/reorder-levels',
                 },
-                {
-                  label: product.isActive ? 'Deactivate' : 'Activate',
-                  icon: PowerIcon,
-                  disabled: isToggling,
-                  onClick: () => onToggleActive(product),
-                },
-              ]}
-            />
-          </PermissionGuard>
+                icon: BellRingIcon,
+                onClick: () => onReorderLevels(product),
+              },
+              {
+                label: product.isActive ? 'Deactivate' : 'Activate',
+                permission: { method: 'PATCH', path: '/products/:id' },
+                icon: PowerIcon,
+                disabled: isToggling,
+                onClick: () => onToggleActive(product),
+                separatorBefore: true,
+              },
+            ]}
+          />
         )
       },
     },

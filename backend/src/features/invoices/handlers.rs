@@ -10,6 +10,7 @@ use crate::{
     error::AppError,
     list::{ListParams, Page},
     state::AppState,
+    stock_ledger::Actor,
 };
 
 use super::{
@@ -54,8 +55,10 @@ pub async fn create_invoice(
     Extension(user): Extension<AuthenticatedUser>,
     Json(input): Json<CreateInvoiceInput>,
 ) -> Result<Json<CreatedInvoice>, AppError> {
-    let actor = financial_actor(&user)?;
-    Ok(Json(service::create_invoice(&state, input, actor).await?))
+    financial_actor(&user)?;
+    Ok(Json(
+        service::create_invoice(&state, input, &Actor::from_user(&user)).await?,
+    ))
 }
 
 /// The invoice as it was entered, for the edit form. Separate from the display
@@ -74,12 +77,12 @@ pub async fn get_invoice_for_edit(
 /// invoice is paid, collected, or in production — see service::update_invoice.
 pub async fn update_invoice(
     State(state): State<AppState>,
-    Extension(_user): Extension<AuthenticatedUser>,
+    Extension(user): Extension<AuthenticatedUser>,
     Path(invoice_id): Path<Uuid>,
     Json(input): Json<CreateInvoiceInput>,
 ) -> Result<Json<CreatedInvoice>, AppError> {
     Ok(Json(
-        service::update_invoice(&state, invoice_id, input).await?,
+        service::update_invoice_as(&state, invoice_id, input, &Actor::from_user(&user)).await?,
     ))
 }
 

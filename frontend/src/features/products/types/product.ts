@@ -5,6 +5,9 @@ export interface ProductLocationStock {
   locationId: string
   location: string
   quantity: number
+  // At or below this the product is low here; null means no level.
+  reorderLevel?: number | null
+  lowStock?: boolean
 }
 
 export interface Product {
@@ -15,6 +18,8 @@ export interface Product {
   // prefills a line from it rather than making staff type one in.
   unitPrice: number
   isActive: boolean
+  // At or below its reorder level at any location.
+  lowStock: boolean
   locations: ProductLocationStock[]
 }
 

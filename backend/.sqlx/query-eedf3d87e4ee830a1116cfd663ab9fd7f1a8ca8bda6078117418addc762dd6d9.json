@@ -1,0 +1,70 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT 'material' AS \"item_kind!\", m.id AS \"item_id!\", m.name AS \"name!\", m.sku,\n            f.name AS family, m.unit AS \"unit?\",\n            COALESCE(ms.quantity, 0)::float8 AS \"system_quantity!\",\n            ms.reorder_level::float8 AS reorder_level,\n            (ms.id IS NOT NULL) AS \"stocked!\"\n        FROM materials m\n        LEFT JOIN material_families f ON f.id = m.family_id\n        LEFT JOIN material_stock ms ON ms.material_id = m.id AND ms.branch_id = $1\n        UNION ALL\n        SELECT 'product', p.id, p.name, p.sku, NULL, NULL,\n            COALESCE(ps.quantity, 0)::float8, ps.reorder_level::float8, ps.id IS NOT NULL\n        FROM products p\n        LEFT JOIN product_stock ps ON ps.product_id = p.id AND ps.branch_id = $1\n        WHERE p.is_active OR COALESCE(ps.quantity, 0) <> 0\n        ORDER BY 1, 5 NULLS FIRST, 3, 2\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "item_kind!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "item_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "name!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "sku",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "family",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 5,
+        "name": "unit?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "system_quantity!",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 7,
+        "name": "reorder_level",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 8,
+        "name": "stocked!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "eedf3d87e4ee830a1116cfd663ab9fd7f1a8ca8bda6078117418addc762dd6d9"
+}

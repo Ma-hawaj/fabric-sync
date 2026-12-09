@@ -15,6 +15,8 @@ import { TransferStockDialog } from './components/transfer-stock-dialog'
 import { RemoveStockDialog } from './components/remove-stock-dialog'
 import { FamilyFormDialog } from './components/family-form-dialog'
 import { NewMaterialDialog } from './components/new-material-dialog'
+import { ReorderLevelsDialog } from '@/features/stock/components/reorder-levels-dialog'
+import type { ReorderItem } from '@/features/stock/components/reorder-levels-dialog'
 import { useAllLocations } from '@/features/locations/hooks/use-locations'
 import { useListParams } from '@/hooks/use-list-params'
 import { useInventoryGroups } from './hooks/use-inventory'
@@ -41,11 +43,20 @@ export function InventoryPage() {
   )
   const [editFamily, setEditFamily] = useState<MaterialFamily | null>(null)
   const [newMaterialOpen, setNewMaterialOpen] = useState(false)
+  const [reorderItem, setReorderItem] = useState<ReorderItem | null>(null)
 
   const columns = useMemo(
     () =>
       getInventoryColumns(locations, {
         onViewStock: setSelectedMaterial,
+        onReorderLevels: (material) =>
+          setReorderItem({
+            kind: 'material',
+            id: material.id,
+            name: material.name,
+            unit: material.unit,
+            locations: material.locations,
+          }),
         onEdit: setEditMaterial,
         onTransfer: setTransferMaterial,
         onRemoveStock: setRemoveMaterial,
@@ -173,6 +184,10 @@ export function InventoryPage() {
       <RemoveStockDialog
         material={removeMaterial}
         onOpenChange={(open) => !open && setRemoveMaterial(null)}
+      />
+      <ReorderLevelsDialog
+        item={reorderItem}
+        onOpenChange={(open) => !open && setReorderItem(null)}
       />
     </div>
   )

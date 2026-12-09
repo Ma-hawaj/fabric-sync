@@ -27,6 +27,7 @@ function colour(id: string, name: string, own: boolean): Material {
     normalPrice: own ? 25 : 20,
     largePrice: own ? 27 : 22,
     priceOverridden: own,
+    lowStock: false,
     locations: [store],
   }
 }
@@ -44,6 +45,8 @@ const GROUPS: MaterialGroup[] = [
     largePrice: 45,
     colourCount: 0,
     overrideCount: 0,
+    lowStockCount: 0,
+    lowStock: false,
     totalQuantity: 4,
     locations: [store],
     colours: [],
@@ -60,6 +63,8 @@ const GROUPS: MaterialGroup[] = [
     largePrice: 22,
     colourCount: 2,
     overrideCount: 1,
+    lowStockCount: 0,
+    lowStock: false,
     totalQuantity: 8,
     locations: [{ ...store, quantity: 8 }],
     colours: [

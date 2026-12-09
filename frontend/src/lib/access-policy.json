@@ -116,6 +116,31 @@
   },
   {
     "method": "GET",
+    "path": "/stock-movements",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "GET",
+    "path": "/stocktakes/sheet",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "POST",
+    "path": "/stocktakes",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "PUT",
+    "path": "/materials/:id/reorder-levels",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "PUT",
+    "path": "/products/:id/reorder-levels",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "GET",
     "path": "/packages",
     "roles": ["sales", "inventory"]
   },

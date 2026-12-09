@@ -67,6 +67,9 @@ impl AdditionalProviderMetadata for OAuthDiscoveryMetadata {}
 #[derive(Clone, Debug)]
 pub struct AuthenticatedUser {
     subject: Option<String>,
+    /// A display name for audit rows, when the token carries one (`name`,
+    /// then `preferred_username`, then the introspection `username`).
+    name: Option<String>,
     client_id: Option<String>,
     scopes: Vec<String>,
     roles: Vec<crate::authorization::Role>,
@@ -189,8 +192,16 @@ impl TokenIntrospection {
             &self.project_id,
             &self.organization_ids,
         );
+        let claims = &response.extra_fields().claims;
+        let name = ["name", "preferred_username"]
+            .iter()
+            .find_map(|key| claims.get(*key).and_then(|value| value.as_str()))
+            .map(ToOwned::to_owned)
+            .or_else(|| response.username().map(ToOwned::to_owned))
+            .filter(|name| !name.trim().is_empty());
         Ok(AuthenticatedUser {
             roles,
+            name,
             subject: response.sub().map(ToOwned::to_owned),
             client_id: response.client_id().map(|client_id| (**client_id).clone()),
             scopes: response
@@ -213,6 +224,10 @@ impl AuthenticatedUser {
 
     pub fn subject(&self) -> Option<&str> {
         self.subject.as_deref()
+    }
+
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 
     pub fn client_id(&self) -> Option<&str> {

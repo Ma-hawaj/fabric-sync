@@ -49,6 +49,7 @@ const MATERIALS: Material[] = [
     familyId: 'fam-1',
     family: 'Cotton Poplin',
     priceOverridden: false,
+    lowStock: false,
     locations: [
       { locationId: 'loc-1', location: 'Main Warehouse', quantity: 100 },
       { locationId: 'loc-2', location: 'Downtown Branch', quantity: 20 },
@@ -65,6 +66,7 @@ const MATERIALS: Material[] = [
     familyId: null,
     family: null,
     priceOverridden: false,
+    lowStock: false,
     locations: [],
   },
 ]

@@ -4,6 +4,7 @@ use crate::{
     error::AppError,
     list::{self, ColumnDef, ColumnKind, ListParams, ListSpec},
     state::AppState,
+    stock_ledger::{self, StockContext},
 };
 
 use super::types::{Product, StockEntryInput};
@@ -21,6 +22,8 @@ const SPEC: ListSpec = ListSpec {
             p.is_active,
             CASE WHEN p.is_active THEN 'active' ELSE 'inactive' END AS status,
             COALESCE(sum(ps.quantity), 0)::float8 AS total_quantity,
+            -- Low when any location is at or below its own reorder level.
+            COALESCE(bool_or(ps.quantity <= ps.reorder_level), false) AS low_stock,
             COALESCE(
                 array_agg(b.name ORDER BY b.name) FILTER (WHERE ps.id IS NOT NULL),
                 ARRAY[]::text[]
@@ -30,7 +33,9 @@ const SPEC: ListSpec = ListSpec {
                     json_build_object(
                         'locationId', b.id,
                         'location', b.name,
-                        'quantity', ps.quantity
+                        'quantity', ps.quantity,
+                        'reorderLevel', ps.reorder_level,
+                        'lowStock', COALESCE(ps.quantity <= ps.reorder_level, false)
                     )
                     ORDER BY b.name
                 ) FILTER (WHERE ps.id IS NOT NULL),
@@ -55,6 +60,7 @@ const SPEC: ListSpec = ListSpec {
             "totalQuantity",
             ColumnDef::new("total_quantity", ColumnKind::Number),
         ),
+        ("lowStock", ColumnDef::new("low_stock", ColumnKind::Bool)),
         (
             "locations",
             ColumnDef::new("location_names", ColumnKind::TextArray),
@@ -78,8 +84,10 @@ pub(crate) async fn upsert_stock(
     tx: &mut sqlx::PgTransaction<'_>,
     product_id: Uuid,
     entries: &[StockEntryInput],
+    context: &StockContext,
 ) -> Result<(), sqlx::Error> {
     for entry in entries {
+        stock_ledger::attribute(tx, context).await?;
         sqlx::query!(
             r#"
             INSERT INTO product_stock (product_id, branch_id, quantity)
@@ -104,6 +112,7 @@ pub async fn create_product(
     sku: Option<&str>,
     unit_price: f64,
     entries: &[StockEntryInput],
+    context: &StockContext,
 ) -> Result<Uuid, sqlx::Error> {
     let mut tx = state.db().begin().await?;
 
@@ -120,7 +129,7 @@ pub async fn create_product(
     .fetch_one(&mut *tx)
     .await?;
 
-    upsert_stock(&mut tx, product_id, entries).await?;
+    upsert_stock(&mut tx, product_id, entries, context).await?;
 
     tx.commit().await?;
 
@@ -167,10 +176,11 @@ pub async fn add_stock(
     state: &AppState,
     product_id: Uuid,
     entries: &[StockEntryInput],
+    context: &StockContext,
 ) -> Result<(), sqlx::Error> {
     let mut tx = state.db().begin().await?;
 
-    upsert_stock(&mut tx, product_id, entries).await?;
+    upsert_stock(&mut tx, product_id, entries, context).await?;
 
     tx.commit().await?;
 
@@ -190,7 +200,9 @@ pub async fn decrement_stock(
     product_id: Uuid,
     branch_id: Uuid,
     quantity: f64,
+    context: &StockContext,
 ) -> Result<Option<String>, sqlx::Error> {
+    stock_ledger::attribute(tx, context).await?;
     sqlx::query_scalar!(
         r#"
         UPDATE product_stock ps

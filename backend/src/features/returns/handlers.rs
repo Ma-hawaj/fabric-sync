@@ -20,10 +20,13 @@ pub async fn cancel_order(
     Path(id): Path<Uuid>,
     Json(input): Json<CreateCancellationInput>,
 ) -> Result<Json<RecordedAdjustment>, AppError> {
-    let actor = user.subject().ok_or_else(|| {
+    user.subject().ok_or_else(|| {
         AppError::Unauthorized("a user identity is required to cancel an order".into())
     })?;
-    Ok(Json(service::cancel_order(&state, id, input, actor).await?))
+    let actor = crate::stock_ledger::Actor::from_user(&user);
+    Ok(Json(
+        service::cancel_order(&state, id, input, &actor).await?,
+    ))
 }
 
 pub async fn context(
@@ -40,11 +43,12 @@ pub async fn create_return(
     Path(id): Path<Uuid>,
     Json(input): Json<CreateReturnInput>,
 ) -> Result<Json<RecordedAdjustment>, AppError> {
-    let actor = user.subject().ok_or_else(|| {
+    user.subject().ok_or_else(|| {
         AppError::Unauthorized("a user identity is required to record a return".into())
     })?;
+    let actor = crate::stock_ledger::Actor::from_user(&user);
     Ok(Json(
-        service::create_return(&state, id, input, actor).await?,
+        service::create_return(&state, id, input, &actor).await?,
     ))
 }
 

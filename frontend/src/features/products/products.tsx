@@ -1,5 +1,6 @@
 import { PermissionGuard } from '@/components/permission-guard'
 import * as React from 'react'
+import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
@@ -13,6 +14,8 @@ import { getProductColumns } from './components/product-columns'
 import { useProducts } from './hooks/use-products'
 import { useUpdateProduct } from './hooks/use-update-product'
 import type { Product } from './types/product'
+import { ReorderLevelsDialog } from '@/features/stock/components/reorder-levels-dialog'
+import type { ReorderItem } from '@/features/stock/components/reorder-levels-dialog'
 
 export function ProductsPage() {
   // Unfiltered on purpose: this facet lists where stock already sits, so a
@@ -42,8 +45,21 @@ export function ProductsPage() {
     [updateProduct],
   )
 
+  const [reorderItem, setReorderItem] = useState<ReorderItem | null>(null)
   const columns = React.useMemo(
-    () => getProductColumns(toggleActive, updateProduct.isPending, locations),
+    () =>
+      getProductColumns(
+        toggleActive,
+        updateProduct.isPending,
+        locations,
+        (product) =>
+          setReorderItem({
+            kind: 'product',
+            id: product.id,
+            name: product.name,
+            locations: product.locations,
+          }),
+      ),
     [toggleActive, updateProduct.isPending, locations],
   )
 
@@ -97,6 +113,11 @@ export function ProductsPage() {
           quickFilter={{ columnId: 'status', allLabel: 'All statuses' }}
         />
       </DataTable>
+
+      <ReorderLevelsDialog
+        item={reorderItem}
+        onOpenChange={(open) => !open && setReorderItem(null)}
+      />
     </div>
   )
 }

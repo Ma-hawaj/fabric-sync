@@ -18,6 +18,7 @@ const material: Material = {
   familyId: null,
   family: null,
   priceOverridden: false,
+  lowStock: false,
   locations: [],
   juniorPrice: 10,
   normalPrice: 20,
@@ -82,6 +83,7 @@ describe('edit material dialog', () => {
       familyId: 'fam-1',
       family: 'Zabrjad',
       priceOverridden: true,
+      lowStock: false,
       normalPrice: 25,
     })
     expect(await screen.findByText('14.00 · 20.00 · 22.00')).toBeTruthy()

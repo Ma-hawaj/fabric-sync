@@ -53,6 +53,7 @@ Run from the repository root, with DATABASE_URL exported (or --database-url):
 from __future__ import annotations
 
 import argparse
+import json
 import collections
 import os
 import re
@@ -297,6 +298,15 @@ def perform_insert(conn, groups: dict, branch_id: object, branch_label: str,
                    report: Report, mode: str) -> None:
     require_branch(conn, branch_id, "holds_stock")
     with conn.cursor() as cur:
+        # The stock ledger trigger (migration 0006) records each quantity
+        # change; this transaction-local setting attributes them to the import.
+        cur.execute(
+            "SELECT set_config('fabric_sync.stock_context', %s, true)",
+            (json.dumps({
+                "reason": "opening" if mode == "set" else "receipt",
+                "note": f"Imported from the storage sheet ({mode})",
+            }),),
+        )
         for (name, sku), group in sorted(groups.items(),
                                          key=lambda kv: (kv[0][0], kv[0][1] or "")):
             prices = group_prices(group)
