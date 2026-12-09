@@ -42,7 +42,7 @@ describe('stock history helpers', () => {
   it('links to an item by id and name', () => {
     expect(stockHistorySearch({ id: 'p-1', name: 'Cufflinks' })).toEqual({
       item: 'p-1',
-      itemName: 'Cufflinks',
+      itemLabel: 'Cufflinks',
     })
   })
 
@@ -50,5 +50,19 @@ describe('stock history helpers', () => {
     expect(formatChange(5)).toBe('+5')
     expect(formatChange(-2.5)).toBe('−2.5')
     expect(formatChange(0)).toBe('0')
+  })
+
+  it('uses URL keys that no movements column filters on', () => {
+    const columnIds = [
+      'createdAt',
+      'itemName',
+      'itemKind',
+      'location',
+      'reason',
+      'invoiceReference',
+      'actorName',
+    ]
+    for (const key of Object.keys(stockHistorySearch({ id: 'x', name: 'y' })))
+      expect(columnIds.includes(key)).toBe(false)
   })
 })

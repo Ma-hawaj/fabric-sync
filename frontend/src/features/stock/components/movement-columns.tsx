@@ -191,7 +191,13 @@ export const getMovementColumns = (locations: Location[]) =>
       cell: ({ row }) => {
         const label = sourceLabel(row.original)
         return label ? (
-          <span className="font-mono text-xs">{label}</span>
+          <span
+            className={
+              row.original.invoiceReference ? 'font-mono text-xs' : undefined
+            }
+          >
+            {label}
+          </span>
         ) : (
           <span className="text-muted-foreground">—</span>
         )

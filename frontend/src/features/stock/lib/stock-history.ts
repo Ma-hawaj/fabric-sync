@@ -1,8 +1,12 @@
 import { FILTERS_KEY } from '@/lib/list-params'
 
-/** URL keys the movements page reads to show one item's history. */
+/**
+ * URL keys the movements page reads to show one item's history. They must not
+ * match a column id: each filterable column also owns a URL key of its own name
+ * (`itemName` would turn into a "contains" filter on the item column).
+ */
 export const ITEM_KEY = 'item'
-export const ITEM_NAME_KEY = 'itemName'
+export const ITEM_NAME_KEY = 'itemLabel'
 
 /**
  * Adds an exact item filter to a list request. It is kept out of the table's
