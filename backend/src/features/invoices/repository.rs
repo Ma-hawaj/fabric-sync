@@ -1948,7 +1948,7 @@ pub async fn invoice_location_usable(
 ) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM branch b WHERE b.id=$1 AND
-            ((b.is_active AND (NOT $2 OR b.receives_orders)) OR EXISTS(
+            ((b.is_active AND b.receives_orders) OR EXISTS(
                 SELECT 1 FROM invoices i WHERE i.id=$3 AND
                 CASE WHEN $2 THEN i.branch_id ELSE i.issuing_branch_id END = b.id)))",
     )

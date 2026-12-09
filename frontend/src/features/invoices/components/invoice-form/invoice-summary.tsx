@@ -373,7 +373,7 @@ export function InvoiceSummary({
                   value={field.state.value || null}
                   onValueChange={(value) => field.handleChange(value ?? '')}
                   placeholder="Search branch..."
-                  emptyMessage="No active branches found."
+                  emptyMessage="No active order-receiving branches found."
                 />
                 <FieldError errors={field.state.meta.errors} />
               </Field>

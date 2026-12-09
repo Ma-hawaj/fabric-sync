@@ -799,7 +799,9 @@ fn validate_order(order: &CreateOrderInput) -> Result<(), AppError> {
 }
 
 // Preserve historical choices, including retired branches, while validating
-// newly selected issuing and collection locations against their capabilities.
+// newly selected issuing and collection locations: both must be active
+// locations that receive orders. `receiving` only picks which stored column
+// counts as the invoice's historical choice.
 async fn validate_invoice_locations(
     tx: &mut sqlx::PgTransaction<'_>,
     input: &CreateInvoiceInput,
@@ -813,7 +815,7 @@ async fn validate_invoice_locations(
             return Err(AppError::BadRequest(if receiving {
                 "choose an active collection branch".into()
             } else {
-                "choose an active issuing branch".into()
+                "choose an active issuing branch that receives orders".into()
             }));
         }
     }
