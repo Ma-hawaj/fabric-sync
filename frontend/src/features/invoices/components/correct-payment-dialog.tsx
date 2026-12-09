@@ -117,7 +117,7 @@ function CorrectPaymentSession({
             invoiceId,
             paymentId: payment.id,
             amount: value.amount as number,
-            paymentType: value.paymentType as PaymentType,
+            paymentType: value.paymentType || undefined,
             reason,
           })
       toast.promise(pending, {

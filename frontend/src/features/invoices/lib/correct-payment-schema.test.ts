@@ -50,6 +50,24 @@ describe('correctPaymentSchema', () => {
     expect(issue.path).toEqual(['amount'])
   })
 
+  it('fixes the amount of a payment recorded without a method', () => {
+    const unknown = { amount: 50, paymentType: null }
+    const parse = (values: object) =>
+      correctPaymentSchema('edit', unknown, 100).safeParse({
+        ...createCorrectPaymentForm(unknown),
+        reason: 'Typo',
+        ...values,
+      })
+    expect(parse({ amount: 40 }).success).toBe(true)
+    expect(parse({}).success).toBe(false)
+  })
+
+  it('refuses clearing a known method', () => {
+    const [issue] = issues('edit', { reason: 'Typo', paymentType: '' })
+    expect(issue.message).toMatch(/pick a payment method/i)
+    expect(issue.path).toEqual(['paymentType'])
+  })
+
   it('refuses a zero amount', () => {
     const [issue] = issues('edit', { reason: 'Typo', amount: 0 })
     expect(issue.message).toMatch(/greater than zero/i)

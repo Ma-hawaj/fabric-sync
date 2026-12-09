@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT id AS order_id, order_number, collected_at AS \"collected_at!\"\n        FROM orders WHERE invoice_id = $1 AND status = 'collected' ORDER BY collected_at, id\n        ",
+  "query": "\n        SELECT id AS order_id, order_number, collected_at AS \"collected_at!\"\n        FROM orders\n        WHERE invoice_id = $1 AND status = 'collected' AND collected_at IS NOT NULL\n        ORDER BY collected_at, id\n        ",
   "describe": {
     "columns": [
       {
@@ -30,5 +30,5 @@
       true
     ]
   },
-  "hash": "c44f7dd75fe643577d39d1f5530d1db2e14a6e0bed5752996448d99f147b1280"
+  "hash": "d4d1a12fff9ae1a49644d9b3667c746e19d2d9ef908142374e1b4667e5adf586"
 }

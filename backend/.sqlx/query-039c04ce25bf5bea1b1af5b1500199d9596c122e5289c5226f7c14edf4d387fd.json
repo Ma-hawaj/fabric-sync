@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO invoice_payment_corrections (\n            invoice_id, payment_id, action, amount_before, amount_after,\n            payment_type_before, payment_type_after, request_id, reason, actor,\n            paid_at, order_id, recorded_by\n        )\n        VALUES ($1, $2, $3, $4::float8, $5::float8, $6, $7, $8, $9, $10, $11, $12, $13)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Float8",
+        "Float8",
+        "Text",
+        "Text",
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "039c04ce25bf5bea1b1af5b1500199d9596c122e5289c5226f7c14edf4d387fd"
+}

@@ -78,7 +78,7 @@ pub async fn get_invoice(state: &AppState, invoice_id: Uuid) -> Result<InvoiceDe
         accounting.prepaid_amount,
     );
 
-    let payments = repository::list_payments(state, invoice_id).await?;
+    let payments = repository::list_payments(state.db(), invoice_id).await?;
 
     Ok(InvoiceDetail {
         kind: invoice.kind,
@@ -3016,12 +3016,9 @@ pub async fn invoice_history(
             });
         }
     }
-    for payment in repository::list_payments(state, invoice_id).await? {
-        entries.push(super::history::payment_entry(payment));
-    }
-    for record in repository::list_payment_corrections(&mut tx, invoice_id).await? {
-        entries.push(super::history::correction_entry(record));
-    }
+    let payments = repository::list_payments(&mut *tx, invoice_id).await?;
+    let corrections = repository::list_payment_corrections(&mut tx, invoice_id).await?;
+    entries.extend(super::history::payment_entries(payments, corrections));
     for order in repository::collected_orders(&mut tx, invoice_id).await? {
         entries.push(InvoiceHistoryEntry::Collection {
             order_id: order.order_id,
@@ -3276,6 +3273,13 @@ pub async fn update_invoice(
     // this invoice. Reuse unchanged snapshots, append changed values, and
     // retain records even when their customer block has been removed.
     let package_ids = packages::insert_packages(&mut tx, invoice_id, &sold_packages).await?;
+    // Packages are inserted in input order, so each kept one pairs with its id.
+    let package_identity: HashMap<Uuid, Uuid> = input
+        .packages
+        .iter()
+        .zip(&package_ids)
+        .filter_map(|(line, new_id)| line.original_package_id.map(|old| (*new_id, old)))
+        .collect();
     let mut order_identity: HashMap<Uuid, Uuid> = HashMap::new();
     for customer in &input.customers {
         let customer_id = resolve_customer_id(&mut tx, customer).await?;
@@ -3396,8 +3400,12 @@ pub async fn update_invoice(
     let after = repository::fetch_invoice_edit_conn(&mut *tx, invoice_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("invoice {invoice_id} not found")))?;
-    let changes =
-        super::history::diff_invoice_edits(&before, &after, &order_identity, &item_identity);
+    let identity = super::history::EditIdentity {
+        orders: order_identity,
+        items: item_identity,
+        packages: package_identity,
+    };
+    let changes = super::history::diff_invoice_edits(&before, &after, &identity);
     repository::insert_edit_event(
         &mut tx,
         invoice_id,

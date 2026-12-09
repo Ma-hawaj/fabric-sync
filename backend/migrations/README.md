@@ -42,7 +42,9 @@ SQLx applies the files in version order:
     `invoice_edit_events` records invoice creation and each edit (actor,
     timestamp, before/after totals and a field-level JSON diff), and
     `invoice_payment_corrections` records manager edits and removals of
-    recorded payments (before/after amount and method, reason, actor). A
+    recorded payments (before/after amount and method, reason, actor, and
+    the payment's original time, pickup and taker, so a removed payment
+    still shows where it happened). A
     payment row is corrected in place, so every balance that sums
     `invoice_payments` needs no voided-row filter. Payments, collections,
     returns and refunds stay in their own ledgers and are merged into the

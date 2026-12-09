@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT id, payment_id, action,\n               amount_before::float8 AS \"amount_before!\",\n               amount_after::float8 AS \"amount_after?\",\n               payment_type_before, payment_type_after, reason, actor, occurred_at\n        FROM invoice_payment_corrections\n        WHERE invoice_id = $1\n        ORDER BY occurred_at, id\n        ",
+  "query": "\n        SELECT id, payment_id, action,\n               amount_before::float8 AS \"amount_before!\",\n               amount_after::float8 AS \"amount_after?\",\n               payment_type_before, payment_type_after, reason, actor, occurred_at,\n               paid_at, order_id, recorded_by\n        FROM invoice_payment_corrections\n        WHERE invoice_id = $1\n        ORDER BY occurred_at, id\n        ",
   "describe": {
     "columns": [
       {
@@ -52,6 +52,21 @@
         "ordinal": 9,
         "name": "occurred_at",
         "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 10,
+        "name": "paid_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 11,
+        "name": "order_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 12,
+        "name": "recorded_by",
+        "type_info": "Text"
       }
     ],
     "parameters": {
@@ -69,8 +84,11 @@
       true,
       false,
       false,
-      false
+      false,
+      false,
+      true,
+      true
     ]
   },
-  "hash": "346509f2c81b30944e63e4d8578c1294d29ca98ddee37ef285c24bbd09a0fad7"
+  "hash": "ce97cf83cb247078a4663e8000c53dbb0000b533bb805a9688219e4e32720685"
 }

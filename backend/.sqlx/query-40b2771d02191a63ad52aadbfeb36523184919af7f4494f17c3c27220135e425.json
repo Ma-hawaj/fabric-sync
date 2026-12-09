@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH carried AS (\n            SELECT $3::text = 'ready' AND production_branch_id IS DISTINCT FROM $8::uuid AS moved\n            FROM orders WHERE id = $1\n        )\n        UPDATE orders\n        SET order_number = $2,\n            status = CASE WHEN carried.moved THEN 'pending' ELSE $3::text END,\n            ready_at = CASE WHEN carried.moved THEN NULL ELSE $4::timestamptz END,\n            ready_by = CASE WHEN carried.moved THEN NULL ELSE $5::text END,\n            readiness_version = CASE WHEN carried.moved THEN $6::bigint + 1 ELSE $6::bigint END,\n            ready_location_id = CASE WHEN carried.moved THEN NULL ELSE $7::uuid END\n        FROM carried\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int8",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Int8",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "40b2771d02191a63ad52aadbfeb36523184919af7f4494f17c3c27220135e425"
+}

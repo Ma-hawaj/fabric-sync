@@ -477,6 +477,10 @@ pub struct InvoiceEdit {
     pub discount_unit: String,
     pub payments: Vec<InvoicePayment>,
     pub customer_id: Option<Uuid>,
+    /// The retail buyer's name, for the edit history; the form reads the
+    /// buyer by `customer_id`.
+    #[serde(skip)]
+    pub buyer_name: Option<String>,
     pub customers: Vec<InvoiceEditCustomer>,
     pub packages: Vec<InvoiceEditPackage>,
     pub products: Vec<InvoiceEditProductLine>,
@@ -595,6 +599,12 @@ pub struct PaymentCorrectionRecord {
     pub reason: String,
     pub actor: String,
     pub occurred_at: DateTime<Utc>,
+    /// The corrected payment as it was first taken: when, at which pickup
+    /// and by whom. A correction never changes these on the ledger row, and
+    /// they let the history show a removed payment where it happened.
+    pub paid_at: DateTime<Utc>,
+    pub order_id: Option<Uuid>,
+    pub recorded_by: Option<String>,
 }
 
 /// A person named on the invoice — the buyer, or the customer a tailoring

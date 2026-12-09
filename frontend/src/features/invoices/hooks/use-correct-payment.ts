@@ -17,7 +17,8 @@ export interface CorrectPaymentInput {
   invoiceId: string
   paymentId: string
   amount: number
-  paymentType: PaymentType
+  /** Omitted to keep the recorded method (one imported without a method). */
+  paymentType?: PaymentType
   reason: string
 }
 

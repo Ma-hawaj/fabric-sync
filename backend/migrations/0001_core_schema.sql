@@ -397,6 +397,12 @@ CREATE TABLE invoice_payment_corrections (
     reason TEXT NOT NULL CHECK (length(btrim(reason)) BETWEEN 1 AND 1000),
     actor TEXT NOT NULL,
     occurred_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    -- The payment as first taken, which a correction never changes: the
+    -- history shows the original payment at its own time, then the correction,
+    -- even once the ledger row is gone.
+    paid_at TIMESTAMPTZ NOT NULL,
+    order_id UUID,
+    recorded_by TEXT,
     CHECK ((action = 'removed') = (amount_after IS NULL))
 );
 

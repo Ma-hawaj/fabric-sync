@@ -70,7 +70,9 @@ export function correctPaymentSchema(
           path: ['amount'],
         })
       }
-      if (!value.paymentType) {
+      // A payment recorded without a method (old imports) may keep it unknown
+      // while its amount is fixed; a known method can't be cleared.
+      if (!value.paymentType && original.paymentType) {
         ctx.addIssue({
           code: 'custom',
           message: 'Pick a payment method.',

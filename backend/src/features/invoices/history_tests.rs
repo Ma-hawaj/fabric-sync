@@ -319,3 +319,75 @@ async fn only_a_manager_can_edit_once_production_has_started(db: PgPool) {
     .await
     .unwrap();
 }
+
+#[sqlx::test]
+async fn moving_a_ready_garment_to_another_workshop_clears_its_readiness(db: PgPool) {
+    let (invoice, orders, _, pickup) = test_support::invoice(&db, 1, false).await;
+    sqlx::query("UPDATE orders SET status='ready', ready_at=now(), ready_by='staff', ready_location_id=$2, readiness_version=1 WHERE id=$1")
+        .bind(orders[0]).bind(pickup).execute(&db).await.unwrap();
+    let original_number: i64 = sqlx::query_scalar("SELECT order_number FROM orders WHERE id=$1")
+        .bind(orders[0])
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let workshop: Uuid = sqlx::query_scalar(
+        "INSERT INTO branch(name,produces_orders) VALUES('Second workshop',true) RETURNING id",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+
+    let state = test_support::state(db.clone(), None, None).await;
+    let edit = service::get_invoice_for_edit(&state, invoice)
+        .await
+        .unwrap();
+    let mut payload = edit_payload(&edit, orders[0], "Moved");
+    payload["customers"][0]["orders"][0]["productionLocationId"] = json!(workshop);
+    service::update_invoice(
+        &state,
+        invoice,
+        serde_json::from_value(payload).unwrap(),
+        "manager",
+        true,
+    )
+    .await
+    .unwrap();
+
+    let (number, status, ready_by, version): (i64, String, Option<String>, i64) = sqlx::query_as(
+        "SELECT order_number, status, ready_by, readiness_version FROM orders WHERE invoice_id=$1",
+    )
+    .bind(invoice)
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    assert_eq!(number, original_number);
+    assert_eq!(status, "pending");
+    assert_eq!(ready_by, None);
+    assert_eq!(version, 2);
+}
+
+#[sqlx::test]
+async fn an_imported_collection_with_no_date_does_not_break_the_history(db: PgPool) {
+    let (invoice, orders, _, _) = test_support::invoice(&db, 2, false).await;
+    sqlx::query("UPDATE orders SET status='collected', collected_at=NULL WHERE id=$1")
+        .bind(orders[0])
+        .execute(&db)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE orders SET status='collected', collected_at=now() WHERE id=$1")
+        .bind(orders[1])
+        .execute(&db)
+        .await
+        .unwrap();
+    let state = test_support::state(db.clone(), None, None).await;
+
+    let history = service::invoice_history(&state, invoice).await.unwrap();
+    let collected: Vec<Uuid> = history
+        .iter()
+        .filter_map(|entry| match entry {
+            super::history::InvoiceHistoryEntry::Collection { order_id, .. } => Some(*order_id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(collected, vec![orders[1]]);
+}

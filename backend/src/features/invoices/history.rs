@@ -8,7 +8,7 @@ use crate::features::{customers::types::CreateMeasurementInput, returns::types::
 
 use super::types::{
     InvoiceEdit, InvoiceEditCustomer, InvoiceEditMaterialLine, InvoiceEditOrder,
-    InvoiceEditProductLine, InvoicePayment,
+    InvoiceEditPackage, InvoiceEditProductLine, InvoicePayment,
 };
 
 /// One field that differs between two versions of an invoice. Values are
@@ -105,18 +105,27 @@ impl InvoiceHistoryEntry {
     }
 }
 
-/// Diffs two edit snapshots. `order_identity`/`item_identity` map a rebuilt
-/// row's new id back to the original id the client sent, so an unchanged line
-/// is reported as the same line rather than an unrelated add/remove pair.
+/// Maps each rebuilt row's new id back to the original id the client sent, so
+/// an unchanged line is reported as the same line rather than an unrelated
+/// add/remove pair.
+#[derive(Default)]
+pub struct EditIdentity {
+    pub orders: HashMap<Uuid, Uuid>,
+    pub items: HashMap<Uuid, Uuid>,
+    pub packages: HashMap<Uuid, Uuid>,
+}
+
+/// Diffs two edit snapshots, matching rebuilt rows through `identity`.
 pub fn diff_invoice_edits(
     before: &InvoiceEdit,
     after: &InvoiceEdit,
-    order_identity: &HashMap<Uuid, Uuid>,
-    item_identity: &HashMap<Uuid, Uuid>,
+    identity: &EditIdentity,
 ) -> Vec<FieldChange> {
     let mut changes = Vec::new();
     diff_header(&mut changes, before, after);
-    diff_customers(&mut changes, before, after, order_identity);
+    diff_customers(&mut changes, before, after, &identity.orders);
+    diff_packages(&mut changes, before, after, &identity.packages);
+    let item_identity = &identity.items;
     diff_products(&mut changes, before, after, item_identity);
     diff_materials(&mut changes, before, after, item_identity);
     diff_gift_cards(&mut changes, before, after);
@@ -174,6 +183,83 @@ fn diff_header(changes: &mut Vec<FieldChange>, before: &InvoiceEdit, after: &Inv
         num(before.delivery_charge).as_deref(),
         num(after.delivery_charge).as_deref(),
     );
+    if before.customer_id != after.customer_id {
+        changes.push(FieldChange {
+            path: "header.customerId".into(),
+            label: "Buyer".into(),
+            before: buyer_label(before),
+            after: buyer_label(after),
+        });
+    }
+}
+
+fn buyer_label(edit: &InvoiceEdit) -> Option<String> {
+    let id = edit.customer_id?;
+    Some(
+        edit.buyer_name
+            .clone()
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| id.to_string()),
+    )
+}
+
+/// A kept package keeps its price and contents, so only where its products
+/// come off can change; packages added or dropped are reported by name.
+fn diff_packages(
+    changes: &mut Vec<FieldChange>,
+    before: &InvoiceEdit,
+    after: &InvoiceEdit,
+    identity: &HashMap<Uuid, Uuid>,
+) {
+    let before_by_id: HashMap<Uuid, &InvoiceEditPackage> = before
+        .packages
+        .iter()
+        .map(|package| (package.original_package_id, package))
+        .collect();
+    let after_by_id: HashMap<Uuid, &InvoiceEditPackage> = after
+        .packages
+        .iter()
+        .map(|package| {
+            (
+                identity
+                    .get(&package.original_package_id)
+                    .copied()
+                    .unwrap_or(package.original_package_id),
+                package,
+            )
+        })
+        .collect();
+
+    for (id, package) in &before_by_id {
+        let path = format!("packages[{id}]");
+        let Some(updated) = after_by_id.get(id) else {
+            changes.push(FieldChange {
+                path,
+                label: "Package".into(),
+                before: Some(package.name.clone()),
+                after: None,
+            });
+            continue;
+        };
+        change(
+            changes,
+            format!("{path}.location"),
+            "Package stock location",
+            opt_str(&package.branch_name).as_deref(),
+            opt_str(&updated.branch_name).as_deref(),
+        );
+    }
+
+    for (id, package) in &after_by_id {
+        if !before_by_id.contains_key(id) {
+            changes.push(FieldChange {
+                path: format!("packages[{id}]"),
+                label: "Package".into(),
+                before: None,
+                after: Some(package.name.clone()),
+            });
+        }
+    }
 }
 
 fn diff_customers(
@@ -182,19 +268,12 @@ fn diff_customers(
     after: &InvoiceEdit,
     order_identity: &HashMap<Uuid, Uuid>,
 ) {
-    let before_by_id: HashMap<Uuid, &InvoiceEditCustomer> = before
-        .customers
-        .iter()
-        .map(|c| (c.existing_customer_id, c))
-        .collect();
-    let after_by_id: HashMap<Uuid, &InvoiceEditCustomer> = after
-        .customers
-        .iter()
-        .map(|c| (c.existing_customer_id, c))
-        .collect();
+    let before_by_id = blocks_by_customer(&before.customers);
+    let after_by_id = blocks_by_customer(&after.customers);
 
-    for (id, customer) in &before_by_id {
-        let Some(updated) = after_by_id.get(id) else {
+    for (id, blocks) in &before_by_id {
+        let customer = blocks[0];
+        let Some(updated_blocks) = after_by_id.get(id) else {
             changes.push(FieldChange {
                 path: format!("customers[{id}]"),
                 label: "Customer".into(),
@@ -203,6 +282,7 @@ fn diff_customers(
             });
             continue;
         };
+        let updated = updated_blocks[0];
         let base = format!("customers[{id}]");
         change(
             changes,
@@ -225,22 +305,94 @@ fn diff_customers(
             opt_str(&customer.customer_address).as_deref(),
             opt_str(&updated.customer_address).as_deref(),
         );
-        changes.extend(measurement_changes(
-            &format!("{base}.measurement"),
-            &customer.measurement,
-            &updated.measurement,
-        ));
-        diff_orders(changes, &base, customer, updated, order_identity);
+        diff_measurement_blocks(changes, &base, blocks, updated_blocks, order_identity);
+        diff_orders(
+            changes,
+            &base,
+            &block_orders(blocks),
+            &block_orders(updated_blocks),
+            order_identity,
+        );
     }
 
-    for (id, customer) in &after_by_id {
+    for (id, blocks) in &after_by_id {
         if !before_by_id.contains_key(id) {
             changes.push(FieldChange {
                 path: format!("customers[{id}]"),
                 label: "Customer".into(),
                 before: None,
-                after: Some(customer_label(customer)),
+                after: Some(customer_label(blocks[0])),
             });
+        }
+    }
+}
+
+fn block_orders<'a>(blocks: &[&'a InvoiceEditCustomer]) -> Vec<&'a InvoiceEditOrder> {
+    blocks
+        .iter()
+        .flat_map(|block| block.orders.iter())
+        .collect()
+}
+
+/// A customer can appear in several blocks, one per measurement their
+/// garments were cut to; keep every block, in order.
+fn blocks_by_customer(
+    customers: &[InvoiceEditCustomer],
+) -> HashMap<Uuid, Vec<&InvoiceEditCustomer>> {
+    let mut grouped: HashMap<Uuid, Vec<&InvoiceEditCustomer>> = HashMap::new();
+    for block in customers {
+        grouped
+            .entry(block.existing_customer_id)
+            .or_default()
+            .push(block);
+    }
+    grouped
+}
+
+/// Compares a customer's measurements block by block. With one block on each
+/// side they are compared directly; otherwise a block is paired with the
+/// rebuilt block holding any of its garments, so a change to one block's
+/// measurements is not lost or compared against another block's.
+fn diff_measurement_blocks(
+    changes: &mut Vec<FieldChange>,
+    base: &str,
+    before: &[&InvoiceEditCustomer],
+    after: &[&InvoiceEditCustomer],
+    order_identity: &HashMap<Uuid, Uuid>,
+) {
+    if let ([before], [after]) = (before, after) {
+        changes.extend(measurement_changes(
+            &format!("{base}.measurement"),
+            &before.measurement,
+            &after.measurement,
+        ));
+        return;
+    }
+    for (index, block) in before.iter().enumerate() {
+        let garments: std::collections::HashSet<Uuid> = block
+            .orders
+            .iter()
+            .map(|order| order.original_order_id)
+            .collect();
+        let paired = after.iter().find(|candidate| {
+            candidate.orders.iter().any(|order| {
+                let original = order_identity
+                    .get(&order.original_order_id)
+                    .copied()
+                    .unwrap_or(order.original_order_id);
+                garments.contains(&original)
+            })
+        });
+        if let Some(paired) = paired {
+            let key = block
+                .measurement_id
+                .map(|id| id.to_string())
+                .unwrap_or_else(|| index.to_string());
+            changes.extend(measurement_changes(
+                &format!("{base}.measurements[{key}]"),
+                &block.measurement,
+                &paired.measurement,
+            ));
         }
     }
 }
@@ -248,17 +400,13 @@ fn diff_customers(
 fn diff_orders(
     changes: &mut Vec<FieldChange>,
     base: &str,
-    before: &InvoiceEditCustomer,
-    after: &InvoiceEditCustomer,
+    before: &[&InvoiceEditOrder],
+    after: &[&InvoiceEditOrder],
     order_identity: &HashMap<Uuid, Uuid>,
 ) {
-    let before_by_id: HashMap<Uuid, &InvoiceEditOrder> = before
-        .orders
-        .iter()
-        .map(|o| (o.original_order_id, o))
-        .collect();
+    let before_by_id: HashMap<Uuid, &InvoiceEditOrder> =
+        before.iter().map(|o| (o.original_order_id, *o)).collect();
     let after_by_id: HashMap<Uuid, &InvoiceEditOrder> = after
-        .orders
         .iter()
         .map(|o| {
             (
@@ -266,7 +414,7 @@ fn diff_orders(
                     .get(&o.original_order_id)
                     .copied()
                     .unwrap_or(o.original_order_id),
-                o,
+                *o,
             )
         })
         .collect();
@@ -675,7 +823,7 @@ fn measurement_changes(
     before: &CreateMeasurementInput,
     after: &CreateMeasurementInput,
 ) -> Vec<FieldChange> {
-    let fields: [(&str, &str, Option<String>, Option<String>); 30] = [
+    let fields: [(&str, &str, Option<String>, Option<String>); 31] = [
         (
             "date",
             "Date",
@@ -692,130 +840,141 @@ fn measurement_changes(
         (
             "frontHeight",
             "Front height",
-            opt_num(&before.front_height),
-            opt_num(&after.front_height),
+            opt_measure(&before.front_height),
+            opt_measure(&after.front_height),
         ),
         (
             "backHeight",
             "Back height",
-            opt_num(&before.back_height),
-            opt_num(&after.back_height),
+            opt_measure(&before.back_height),
+            opt_measure(&after.back_height),
         ),
         (
             "chest",
             "Chest",
-            opt_num(&before.chest),
-            opt_num(&after.chest),
+            opt_measure(&before.chest),
+            opt_measure(&after.chest),
         ),
         (
             "waist",
             "Waist",
-            opt_num(&before.waist),
-            opt_num(&after.waist),
+            opt_measure(&before.waist),
+            opt_measure(&after.waist),
         ),
-        ("hip", "Hip", opt_num(&before.hip), opt_num(&after.hip)),
+        (
+            "hip",
+            "Hip",
+            opt_measure(&before.hip),
+            opt_measure(&after.hip),
+        ),
         (
             "shoulder",
             "Shoulder",
-            opt_num(&before.shoulder),
-            opt_num(&after.shoulder),
+            opt_measure(&before.shoulder),
+            opt_measure(&after.shoulder),
         ),
         (
             "shoulderDown",
             "Shoulder down",
-            opt_num(&before.shoulder_down),
-            opt_num(&after.shoulder_down),
+            opt_measure(&before.shoulder_down),
+            opt_measure(&after.shoulder_down),
         ),
         (
             "sleeveLength",
             "Sleeve length",
-            opt_num(&before.sleeve_length),
-            opt_num(&after.sleeve_length),
+            opt_measure(&before.sleeve_length),
+            opt_measure(&after.sleeve_length),
         ),
         (
             "neckSize",
             "Neck size",
-            opt_num(&before.neck_size),
-            opt_num(&after.neck_size),
+            opt_measure(&before.neck_size),
+            opt_measure(&after.neck_size),
         ),
         (
             "openHand",
             "Open hand",
-            opt_num(&before.open_hand),
-            opt_num(&after.open_hand),
+            opt_measure(&before.open_hand),
+            opt_measure(&after.open_hand),
         ),
         (
             "chestUp",
             "Chest up",
-            opt_num(&before.chest_up),
-            opt_num(&after.chest_up),
+            opt_measure(&before.chest_up),
+            opt_measure(&after.chest_up),
         ),
         (
             "cuffWidth",
             "Cuff width",
-            opt_num(&before.cuff_width),
-            opt_num(&after.cuff_width),
+            opt_measure(&before.cuff_width),
+            opt_measure(&after.cuff_width),
         ),
         (
             "cuffSize",
             "Cuff size",
-            opt_num(&before.cuff_size),
-            opt_num(&after.cuff_size),
+            opt_measure(&before.cuff_size),
+            opt_measure(&after.cuff_size),
         ),
         (
             "neckWidth",
             "Neck width",
-            opt_num(&before.neck_width),
-            opt_num(&after.neck_width),
+            opt_measure(&before.neck_width),
+            opt_measure(&after.neck_width),
         ),
         (
             "armhole",
             "Armhole",
-            opt_num(&before.armhole),
-            opt_num(&after.armhole),
+            opt_measure(&before.armhole),
+            opt_measure(&after.armhole),
+        ),
+        (
+            "armholeSecond",
+            "Armhole (second)",
+            opt_measure(&before.armhole_second),
+            opt_measure(&after.armhole_second),
         ),
         (
             "foWidth",
             "FO width",
-            opt_num(&before.fo_width),
-            opt_num(&after.fo_width),
+            opt_measure(&before.fo_width),
+            opt_measure(&after.fo_width),
         ),
-        ("fo", "FO", opt_num(&before.fo), opt_num(&after.fo)),
+        ("fo", "FO", opt_measure(&before.fo), opt_measure(&after.fo)),
         (
             "bottom",
             "Bottom",
-            opt_num(&before.bottom),
-            opt_num(&after.bottom),
+            opt_measure(&before.bottom),
+            opt_measure(&after.bottom),
         ),
         (
             "bottomFold",
             "Bottom fold",
-            opt_num(&before.bottom_fold),
-            opt_num(&after.bottom_fold),
+            opt_measure(&before.bottom_fold),
+            opt_measure(&after.bottom_fold),
         ),
         (
             "fullBody",
             "Full body",
-            opt_num(&before.full_body),
-            opt_num(&after.full_body),
+            opt_measure(&before.full_body),
+            opt_measure(&after.full_body),
         ),
         (
             "sleeveHalf",
             "Sleeve half",
-            opt_num(&before.sleeve_half),
-            opt_num(&after.sleeve_half),
+            opt_measure(&before.sleeve_half),
+            opt_measure(&after.sleeve_half),
         ),
         (
             "openFold",
             "Open fold",
-            opt_num(&before.open_fold),
-            opt_num(&after.open_fold),
+            opt_measure(&before.open_fold),
+            opt_measure(&after.open_fold),
         ),
         (
             "frontPocketLength",
             "Front pocket length",
-            opt_num(&before.front_pocket_length),
-            opt_num(&after.front_pocket_length),
+            opt_measure(&before.front_pocket_length),
+            opt_measure(&after.front_pocket_length),
         ),
         (
             "frontPocketLengthByWidth",
@@ -826,8 +985,8 @@ fn measurement_changes(
         (
             "sidePocket",
             "Side pocket",
-            opt_num(&before.side_pocket),
-            opt_num(&after.side_pocket),
+            opt_measure(&before.side_pocket),
+            opt_measure(&after.side_pocket),
         ),
         (
             "sidePocketLengthByWidth",
@@ -909,8 +1068,13 @@ fn num(value: f64) -> Option<String> {
     Some(format!("{value:.2}"))
 }
 
-fn opt_num(value: &Option<f64>) -> Option<String> {
-    value.map(|value| format!("{value:.2}"))
+/// Measurements are stored to three decimals (eighth-inch fractions), so they
+/// are compared and shown at that precision, without trailing zeros.
+fn opt_measure(value: &Option<f64>) -> Option<String> {
+    value.map(|value| {
+        let text = format!("{value:.3}");
+        text.trim_end_matches('0').trim_end_matches('.').to_owned()
+    })
 }
 
 fn bool_str(value: bool) -> Option<String> {
@@ -938,15 +1102,54 @@ pub fn correction_entry(record: super::types::PaymentCorrectionRecord) -> Invoic
     }
 }
 
-pub fn payment_entry(payment: InvoicePayment) -> InvoiceHistoryEntry {
-    InvoiceHistoryEntry::Payment {
-        id: payment.id,
-        at: payment.paid_at,
-        actor: payment.recorded_by,
-        amount: payment.amount,
-        payment_type: payment.payment_type,
-        order_id: payment.order_id,
+/// The payment timeline: each payment as it was first taken, at its own time,
+/// followed by any corrections made to it. The ledger row holds the corrected
+/// values (or is gone, once removed), so a corrected payment's original amount
+/// and method come from its earliest correction, and a removed payment is
+/// rebuilt from the correction that removed it.
+pub fn payment_entries(
+    payments: Vec<InvoicePayment>,
+    corrections: Vec<super::types::PaymentCorrectionRecord>,
+) -> Vec<InvoiceHistoryEntry> {
+    let mut first: HashMap<Uuid, &super::types::PaymentCorrectionRecord> = HashMap::new();
+    for record in &corrections {
+        let earliest = first.entry(record.payment_id).or_insert(record);
+        if (record.occurred_at, record.id) < (earliest.occurred_at, earliest.id) {
+            *earliest = record;
+        }
     }
+
+    let mut entries = Vec::with_capacity(payments.len() + corrections.len());
+    let mut on_ledger = std::collections::HashSet::new();
+    for payment in payments {
+        on_ledger.insert(payment.id);
+        let (amount, payment_type) = match first.get(&payment.id) {
+            Some(original) => (original.amount_before, original.payment_type_before.clone()),
+            None => (payment.amount, payment.payment_type),
+        };
+        entries.push(InvoiceHistoryEntry::Payment {
+            id: payment.id,
+            at: payment.paid_at,
+            actor: payment.recorded_by,
+            amount,
+            payment_type,
+            order_id: payment.order_id,
+        });
+    }
+    for (payment_id, original) in &first {
+        if !on_ledger.contains(payment_id) {
+            entries.push(InvoiceHistoryEntry::Payment {
+                id: *payment_id,
+                at: original.paid_at,
+                actor: original.recorded_by.clone(),
+                amount: original.amount_before,
+                payment_type: original.payment_type_before.clone(),
+                order_id: original.order_id,
+            });
+        }
+    }
+    entries.extend(corrections.into_iter().map(correction_entry));
+    entries
 }
 
 #[cfg(test)]
@@ -1022,6 +1225,7 @@ mod tests {
             discount_unit: "amount".into(),
             payments: vec![],
             customer_id: None,
+            buyer_name: None,
             customers,
             packages: vec![],
             products: vec![],
@@ -1037,7 +1241,7 @@ mod tests {
         let order_id = Uuid::new_v4();
         let before = edit(vec![customer(customer_id, vec![order(order_id, 100.0)])]);
         let after = edit(vec![customer(customer_id, vec![order(order_id, 100.0)])]);
-        let changes = diff_invoice_edits(&before, &after, &HashMap::new(), &HashMap::new());
+        let changes = diff_invoice_edits(&before, &after, &EditIdentity::default());
         assert!(changes.is_empty());
     }
 
@@ -1048,7 +1252,7 @@ mod tests {
         after.discount = 5.0;
         after.collection_method = "delivery".into();
         after.delivery_charge = 3.0;
-        let changes = diff_invoice_edits(&before, &after, &HashMap::new(), &HashMap::new());
+        let changes = diff_invoice_edits(&before, &after, &EditIdentity::default());
         let paths: Vec<&str> = changes.iter().map(|c| c.path.as_str()).collect();
         assert!(paths.contains(&"header.discount"));
         assert!(paths.contains(&"header.collectionMethod"));
@@ -1068,9 +1272,9 @@ mod tests {
         let new_id = Uuid::new_v4();
         let before = edit(vec![customer(customer_id, vec![order(old_id, 100.0)])]);
         let after = edit(vec![customer(customer_id, vec![order(new_id, 120.0)])]);
-        let mut identity = HashMap::new();
-        identity.insert(new_id, old_id);
-        let changes = diff_invoice_edits(&before, &after, &identity, &HashMap::new());
+        let mut identity = EditIdentity::default();
+        identity.orders.insert(new_id, old_id);
+        let changes = diff_invoice_edits(&before, &after, &identity);
         // A price change on the same garment, not an add/remove pair.
         let price = changes.iter().find(|c| c.label == "Price").unwrap();
         assert_eq!(price.before.as_deref(), Some("100.00"));
@@ -1085,7 +1289,7 @@ mod tests {
         let added = Uuid::new_v4();
         let before = edit(vec![customer(customer_id, vec![order(removed, 100.0)])]);
         let after = edit(vec![customer(customer_id, vec![order(added, 90.0)])]);
-        let changes = diff_invoice_edits(&before, &after, &HashMap::new(), &HashMap::new());
+        let changes = diff_invoice_edits(&before, &after, &EditIdentity::default());
         assert_eq!(changes.len(), 2);
         assert!(changes
             .iter()
@@ -1104,10 +1308,193 @@ mod tests {
         after_customer.measurement =
             serde_json::from_value(json!({"date":"2026-01-01","chest":42.0})).unwrap();
         let after = edit(vec![after_customer]);
-        let changes = diff_invoice_edits(&before, &after, &HashMap::new(), &HashMap::new());
+        let changes = diff_invoice_edits(&before, &after, &EditIdentity::default());
         let chest = changes.iter().find(|c| c.path.ends_with(".chest")).unwrap();
-        assert_eq!(chest.before.as_deref(), Some("40.00"));
-        assert_eq!(chest.after.as_deref(), Some("42.00"));
+        assert_eq!(chest.before.as_deref(), Some("40"));
+        assert_eq!(chest.after.as_deref(), Some("42"));
+    }
+
+    #[test]
+    fn measurements_compare_at_three_decimals_including_the_second_armhole() {
+        let customer_id = Uuid::new_v4();
+        let order_id = Uuid::new_v4();
+        let mut before_customer = customer(customer_id, vec![order(order_id, 100.0)]);
+        before_customer.measurement = serde_json::from_value(
+            json!({"date":"2026-01-01","chest":40.001,"armhole":22.0,"armholeSecond":33.0}),
+        )
+        .unwrap();
+        let mut after_customer = customer(customer_id, vec![order(order_id, 100.0)]);
+        after_customer.measurement = serde_json::from_value(
+            json!({"date":"2026-01-01","chest":40.002,"armhole":22.0,"armholeSecond":34.0}),
+        )
+        .unwrap();
+        let changes = diff_invoice_edits(
+            &edit(vec![before_customer]),
+            &edit(vec![after_customer]),
+            &EditIdentity::default(),
+        );
+        let chest = changes.iter().find(|c| c.path.ends_with(".chest")).unwrap();
+        assert_eq!(chest.before.as_deref(), Some("40.001"));
+        assert_eq!(chest.after.as_deref(), Some("40.002"));
+        let second = changes
+            .iter()
+            .find(|c| c.path.ends_with(".armholeSecond"))
+            .unwrap();
+        assert_eq!(second.before.as_deref(), Some("33"));
+        assert_eq!(second.after.as_deref(), Some("34"));
+        assert!(!changes.iter().any(|c| c.path.ends_with(".armhole")));
+    }
+
+    #[test]
+    fn each_measurement_block_of_a_customer_is_compared_with_its_own_garments() {
+        let customer_id = Uuid::new_v4();
+        let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
+        let (first_new, second_new) = (Uuid::new_v4(), Uuid::new_v4());
+        let block = |order_id: Uuid, chest: f64| {
+            let mut block = customer(customer_id, vec![order(order_id, 100.0)]);
+            block.measurement =
+                serde_json::from_value(json!({"date":"2026-01-01","chest":chest})).unwrap();
+            block
+        };
+        let before = edit(vec![block(first, 40.0), block(second, 44.0)]);
+        // Rebuilt in the other order, and only the second block changed.
+        let after = edit(vec![block(second_new, 45.0), block(first_new, 40.0)]);
+        let mut identity = EditIdentity::default();
+        identity.orders.insert(first_new, first);
+        identity.orders.insert(second_new, second);
+        let changes = diff_invoice_edits(&before, &after, &identity);
+        let chests: Vec<_> = changes
+            .iter()
+            .filter(|c| c.path.ends_with(".chest"))
+            .collect();
+        assert_eq!(chests.len(), 1);
+        assert_eq!(chests[0].before.as_deref(), Some("44"));
+        assert_eq!(chests[0].after.as_deref(), Some("45"));
+        assert!(!changes.iter().any(|c| c.label == "Garment"));
+    }
+
+    #[test]
+    fn a_buyer_change_is_recorded_by_name() {
+        let mut before = edit(vec![]);
+        before.customer_id = Some(Uuid::new_v4());
+        before.buyer_name = Some("Ali".into());
+        let mut after = edit(vec![]);
+        after.customer_id = Some(Uuid::new_v4());
+        after.buyer_name = Some("Sara".into());
+        let changes = diff_invoice_edits(&before, &after, &EditIdentity::default());
+        let buyer = changes.iter().find(|c| c.label == "Buyer").unwrap();
+        assert_eq!(buyer.before.as_deref(), Some("Ali"));
+        assert_eq!(buyer.after.as_deref(), Some("Sara"));
+    }
+
+    fn package(id: Uuid, branch: &str) -> InvoiceEditPackage {
+        InvoiceEditPackage {
+            key: id,
+            original_package_id: id,
+            package_id: Uuid::new_v4(),
+            name: "Eid set".into(),
+            price: 30.0,
+            thobe_count: 1,
+            branch_id: Some(Uuid::new_v4()),
+            branch_name: Some(branch.into()),
+            products: vec![],
+            min_fabric_price: None,
+            max_fabric_price: None,
+            kept_material_ids: vec![],
+        }
+    }
+
+    #[test]
+    fn a_kept_package_records_where_its_products_come_off() {
+        let (old_id, new_id) = (Uuid::new_v4(), Uuid::new_v4());
+        let mut before = edit(vec![]);
+        before.packages.push(package(old_id, "Manama"));
+        let mut after = edit(vec![]);
+        after.packages.push(package(new_id, "Riffa"));
+        let mut identity = EditIdentity::default();
+        identity.packages.insert(new_id, old_id);
+        let changes = diff_invoice_edits(&before, &after, &identity);
+        assert_eq!(changes.len(), 1);
+        assert_eq!(changes[0].label, "Package stock location");
+        assert_eq!(changes[0].before.as_deref(), Some("Manama"));
+        assert_eq!(changes[0].after.as_deref(), Some("Riffa"));
+    }
+
+    fn payment(id: Uuid, amount: f64, method: &str, at: DateTime<Utc>) -> InvoicePayment {
+        InvoicePayment {
+            id,
+            amount,
+            payment_type: Some(method.into()),
+            paid_at: at,
+            order_id: None,
+            recorded_by: Some("cashier".into()),
+        }
+    }
+
+    fn correction(
+        payment_id: Uuid,
+        before: (f64, &str),
+        after: Option<(f64, &str)>,
+        paid_at: DateTime<Utc>,
+    ) -> super::super::types::PaymentCorrectionRecord {
+        super::super::types::PaymentCorrectionRecord {
+            id: Uuid::new_v4(),
+            payment_id,
+            action: if after.is_some() { "edited" } else { "removed" }.into(),
+            amount_before: before.0,
+            amount_after: after.map(|a| a.0),
+            payment_type_before: Some(before.1.into()),
+            payment_type_after: after.map(|a| a.1.into()),
+            reason: "typo".into(),
+            actor: "manager".into(),
+            occurred_at: paid_at + chrono::Duration::hours(1),
+            paid_at,
+            order_id: None,
+            recorded_by: Some("cashier".into()),
+        }
+    }
+
+    fn payment_amounts(entries: &[InvoiceHistoryEntry]) -> Vec<(Uuid, f64, Option<String>)> {
+        entries
+            .iter()
+            .filter_map(|entry| match entry {
+                InvoiceHistoryEntry::Payment {
+                    id,
+                    amount,
+                    payment_type,
+                    ..
+                } => Some((*id, *amount, payment_type.clone())),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_corrected_payment_shows_as_first_taken() {
+        let id = Uuid::new_v4();
+        let at = Utc::now();
+        let entries = payment_entries(
+            vec![payment(id, 20.0, "card", at)],
+            vec![correction(id, (10.0, "cash"), Some((20.0, "card")), at)],
+        );
+        assert_eq!(
+            payment_amounts(&entries),
+            vec![(id, 10.0, Some("cash".into()))]
+        );
+        assert_eq!(entries.len(), 2);
+    }
+
+    #[test]
+    fn a_removed_payment_stays_in_the_history_at_its_own_time() {
+        let id = Uuid::new_v4();
+        let at = Utc::now() - chrono::Duration::days(2);
+        let entries = payment_entries(vec![], vec![correction(id, (10.0, "cash"), None, at)]);
+        assert_eq!(
+            payment_amounts(&entries),
+            vec![(id, 10.0, Some("cash".into()))]
+        );
+        assert_eq!(entries[0].occurred_at(), at);
+        assert!(matches!(entries[1], InvoiceHistoryEntry::Correction { .. }));
     }
 
     #[test]
@@ -1133,7 +1520,7 @@ mod tests {
             recipient_phone: None,
             expires_on: None,
         });
-        let changes = diff_invoice_edits(&before, &after, &HashMap::new(), &HashMap::new());
+        let changes = diff_invoice_edits(&before, &after, &EditIdentity::default());
         assert!(changes.iter().any(|c| c.path == "giftCards[GC-1].amount"));
         assert!(changes
             .iter()

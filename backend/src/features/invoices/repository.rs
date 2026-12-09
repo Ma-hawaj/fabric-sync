@@ -971,9 +971,10 @@ pub async fn insert_payment_correction(
         r#"
         INSERT INTO invoice_payment_corrections (
             invoice_id, payment_id, action, amount_before, amount_after,
-            payment_type_before, payment_type_after, request_id, reason, actor
+            payment_type_before, payment_type_after, request_id, reason, actor,
+            paid_at, order_id, recorded_by
         )
-        VALUES ($1, $2, $3, $4::float8, $5::float8, $6, $7, $8, $9, $10)
+        VALUES ($1, $2, $3, $4::float8, $5::float8, $6, $7, $8, $9, $10, $11, $12, $13)
         "#,
         invoice_id,
         before.id,
@@ -985,6 +986,9 @@ pub async fn insert_payment_correction(
         request_id,
         reason,
         actor,
+        before.paid_at,
+        before.order_id,
+        before.recorded_by.as_deref(),
     )
     .execute(&mut **tx)
     .await?;
@@ -1022,7 +1026,8 @@ pub async fn list_payment_corrections(
         SELECT id, payment_id, action,
                amount_before::float8 AS "amount_before!",
                amount_after::float8 AS "amount_after?",
-               payment_type_before, payment_type_after, reason, actor, occurred_at
+               payment_type_before, payment_type_after, reason, actor, occurred_at,
+               paid_at, order_id, recorded_by
         FROM invoice_payment_corrections
         WHERE invoice_id = $1
         ORDER BY occurred_at, id
@@ -1036,7 +1041,7 @@ pub async fn list_payment_corrections(
 /// Every payment on the invoice, oldest first — the history the detail page
 /// and the printed document read.
 pub async fn list_payments(
-    state: &AppState,
+    executor: impl sqlx::PgExecutor<'_>,
     invoice_id: Uuid,
 ) -> Result<Vec<InvoicePayment>, sqlx::Error> {
     sqlx::query_as!(
@@ -1049,7 +1054,7 @@ pub async fn list_payments(
         "#,
         invoice_id,
     )
-    .fetch_all(state.db())
+    .fetch_all(executor)
     .await
 }
 
@@ -1437,9 +1442,11 @@ pub(crate) async fn fetch_invoice_edit_conn(
             b.name AS "branch_name?",
             i.discount::float8 AS "discount!",
             i.discount_unit,
-            i.customer_id
+            i.customer_id,
+            buyer.name AS "buyer_name?"
         FROM invoices i
         LEFT JOIN branch b ON b.id = i.branch_id
+        LEFT JOIN customers buyer ON buyer.id = i.customer_id
         WHERE i.id = $1
         "#,
         invoice_id,
@@ -1708,6 +1715,7 @@ pub(crate) async fn fetch_invoice_edit_conn(
         discount_unit: header.discount_unit,
         payments,
         customer_id: header.customer_id,
+        buyer_name: header.buyer_name,
         customers,
         packages: edit_packages(&mut *conn, invoice_id).await?,
         materials: material_lines(&mut *conn, invoice_id).await?,
@@ -2317,6 +2325,7 @@ pub struct OrderLifecycle {
     pub ready_by: Option<String>,
     pub readiness_version: i64,
     pub ready_location_id: Option<Uuid>,
+    pub production_branch_id: Option<Uuid>,
     pub has_production: bool,
 }
 
@@ -2328,7 +2337,7 @@ pub async fn order_lifecycle(
         OrderLifecycle,
         r#"
         SELECT o.id AS order_id, o.order_number, o.status, o.ready_at, o.ready_by,
-               o.readiness_version, o.ready_location_id,
+               o.readiness_version, o.ready_location_id, o.production_branch_id,
                (o.status = 'ready'
                 OR EXISTS(SELECT 1 FROM order_stage_progress p WHERE p.order_id = o.id)
                 OR EXISTS(SELECT 1 FROM order_stage_assignments a WHERE a.order_id = o.id)
@@ -2495,6 +2504,10 @@ pub async fn restore_assignment(
 /// Reapply a garment's quotable number and readiness state to its rebuilt row.
 /// Done after production rows are restored so the readiness triggers do not
 /// immediately reset a carried `ready` state back to pending.
+/// Puts the garment's number and readiness back on its rebuilt row. A ready
+/// garment whose production location the edit changed goes back to pending
+/// with a new readiness version, as the readiness trigger would have done had
+/// the location been changed on the original row.
 pub async fn carry_order_lifecycle(
     tx: &mut sqlx::PgTransaction<'_>,
     order_id: Uuid,
@@ -2502,9 +2515,18 @@ pub async fn carry_order_lifecycle(
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
         r#"
+        WITH carried AS (
+            SELECT $3::text = 'ready' AND production_branch_id IS DISTINCT FROM $8::uuid AS moved
+            FROM orders WHERE id = $1
+        )
         UPDATE orders
-        SET order_number = $2, status = $3, ready_at = $4, ready_by = $5,
-            readiness_version = $6, ready_location_id = $7
+        SET order_number = $2,
+            status = CASE WHEN carried.moved THEN 'pending' ELSE $3::text END,
+            ready_at = CASE WHEN carried.moved THEN NULL ELSE $4::timestamptz END,
+            ready_by = CASE WHEN carried.moved THEN NULL ELSE $5::text END,
+            readiness_version = CASE WHEN carried.moved THEN $6::bigint + 1 ELSE $6::bigint END,
+            ready_location_id = CASE WHEN carried.moved THEN NULL ELSE $7::uuid END
+        FROM carried
         WHERE id = $1
         "#,
         order_id,
@@ -2514,6 +2536,7 @@ pub async fn carry_order_lifecycle(
         lifecycle.ready_by,
         lifecycle.readiness_version,
         lifecycle.ready_location_id,
+        lifecycle.production_branch_id,
     )
     .execute(&mut **tx)
     .await?;
@@ -2619,7 +2642,9 @@ pub async fn collected_orders(
         CollectedOrder,
         r#"
         SELECT id AS order_id, order_number, collected_at AS "collected_at!"
-        FROM orders WHERE invoice_id = $1 AND status = 'collected' ORDER BY collected_at, id
+        FROM orders
+        WHERE invoice_id = $1 AND status = 'collected' AND collected_at IS NOT NULL
+        ORDER BY collected_at, id
         "#,
         invoice_id,
     )
