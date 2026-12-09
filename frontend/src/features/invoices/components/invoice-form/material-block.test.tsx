@@ -10,7 +10,6 @@ import {
 } from '../../types/invoice-form'
 import type { InvoiceMaterialDraft } from '../../types/invoice-form'
 import type { Material } from '../../types/materials'
-import { materialStockAvailable } from '../../types/materials'
 
 const MATERIALS: Material[] = [
   {
@@ -52,13 +51,6 @@ const MATERIALS: Material[] = [
     locations: [],
   },
 ]
-// What GET /materials carries for the picker's in-stock filter.
-const MATERIAL_ROWS = MATERIALS.map((material) => ({
-  ...material,
-  inStockAt: material.locations
-    .filter(materialStockAvailable)
-    .map((stock) => stock.locationId),
-}))
 const { apiGet } = vi.hoisted(() => ({ apiGet: vi.fn() }))
 vi.mock('@/lib/api', () => ({
   apiClient: { get: apiGet },
@@ -98,7 +90,7 @@ function Harness({
         }
       : null,
   })
-  apiGet.mockImplementation(apiGetMock({ '/materials': MATERIAL_ROWS }))
+  apiGet.mockImplementation(apiGetMock({ '/materials': MATERIALS }))
   return (
     <QueryClientProvider client={client}>
       <MaterialBlock
@@ -174,17 +166,20 @@ describe('MaterialBlock stock locations', () => {
     await pickMaterial('Cotton')
     await waitFor(() => expect(draft().branchId).toBe('stock-2'))
   })
-  it('does not offer a material with no stock', async () => {
+  it('lists a material with no stock but will not let it be picked', async () => {
     render(<Harness />)
     openInput('Material')
-    expect(await screen.findByRole('option', { name: 'Linen' })).toBeTruthy()
-    expect(screen.queryByRole('option', { name: 'Empty Fabric' })).toBeNull()
+    const empty = await screen.findByRole('option', {
+      name: /Empty Fabric.*Out of stock/,
+    })
+    expect(empty.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(empty)
+    expect(draft().materialId).toBe('')
     expect(
-      apiGet.mock.calls.some(([url]) => {
-        const { searchParams } = new URL(String(url), 'http://localhost')
-        return (searchParams.get('filters') ?? '').includes('inStockAt')
-      }),
-    ).toBe(true)
+      screen
+        .getByRole('option', { name: 'Linen' })
+        .getAttribute('aria-disabled'),
+    ).not.toBe('true')
   })
   it('keeps the saved location visible when an edited sale exhausted its stock', () => {
     render(<Harness line={{ materialId: 'linen', branchId: 'empty-stock' }} />)

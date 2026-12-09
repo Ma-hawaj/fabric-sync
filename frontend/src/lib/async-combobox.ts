@@ -7,6 +7,10 @@ export const PICKER_PER_PAGE = 20
 export interface AsyncComboboxOption {
   value: string
   label: string
+  /** Shown in the list but can't be chosen, e.g. a product out of stock. */
+  disabled?: boolean
+  /** A short note beside a disabled option saying why, e.g. "Out of stock". */
+  hint?: string
 }
 
 /**

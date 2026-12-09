@@ -16,16 +16,24 @@ import type { InvoiceFormApi } from '../../types/invoice-form'
 import type { Material, MaterialLocationStock } from '../../types/materials'
 import { materialStockAvailable } from '../../types/materials'
 import { computeProductLineTotal } from '../../lib/invoice-pricing'
-import type { PickerFilter } from '@/lib/async-combobox'
+import type { AsyncComboboxOption } from '@/lib/async-combobox'
 import { GrossVatHint } from './gross-vat-hint'
 import { InvoiceLineItem } from './invoice-line-item'
 
-// Only materials with stock at some active, stock-holding location — the same
-// rule `materialStockAvailable` applies to the "Sold From" picker — so an
-// out-of-stock material can't be chosen in the first place.
-const IN_STOCK_MATERIAL_FILTER: readonly PickerFilter[] = [
-  { id: 'inStockAt', value: '', variant: 'text', operator: 'isNotEmpty' },
-]
+/**
+ * A material's picker entry: listed either way, but disabled without stock at
+ * an active, stock-holding location — the rule the "Sold From" picker uses —
+ * since there would be nowhere to sell it from.
+ */
+export function materialPickerOption(material: Material): AsyncComboboxOption {
+  return {
+    value: material.id,
+    label: material.name,
+    ...(material.locations.some(materialStockAvailable)
+      ? {}
+      : { disabled: true, hint: 'Out of stock' }),
+  }
+}
 
 interface MaterialBlockProps {
   form: InvoiceFormApi
@@ -75,11 +83,7 @@ export function MaterialBlock({
                 endpoint="/materials"
                 queryKey="invoice-material"
                 searchField="name"
-                filters={IN_STOCK_MATERIAL_FILTER}
-                toOption={(material) => ({
-                  value: material.id,
-                  label: material.name,
-                })}
+                toOption={materialPickerOption}
                 getValueLabel={materialLabelForId}
                 value={field.state.value || null}
                 onValueChange={(id) => {
@@ -91,7 +95,7 @@ export function MaterialBlock({
                   onMaterialPicked(material)
                 }}
                 placeholder="Search material..."
-                emptyMessage="No materials in stock."
+                emptyMessage="No materials found."
               />
               <FieldError errors={field.state.meta.errors} />
             </Field>

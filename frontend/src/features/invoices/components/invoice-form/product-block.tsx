@@ -1,37 +1,43 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { AsyncCombobox } from '@/components/form/async-combobox'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { NumberField } from '@/components/form/fields'
 import {
   productOptionLabel,
   productStockAt,
+  productTotalStock,
 } from '@/features/products/types/product'
 import type { Product } from '@/features/products/types/product'
-import type { PickerFilter } from '@/lib/async-combobox'
+import type { AsyncComboboxOption, PickerFilter } from '@/lib/async-combobox'
 import { CURRENCY } from '@/lib/currency'
 import { GrossVatHint } from './gross-vat-hint'
 import { InvoiceLineItem } from './invoice-line-item'
 import type { InvoiceFormApi } from '../../types/invoice-form'
 
-// Products come off the shelf only while they are on sale and in stock at the
-// location the sale draws from (anywhere, until one is chosen). A single search
+// Products come off the shelf only while they are on sale. A single search
 // field (name) rather than name+SKU because the backend joins every filter —
-// the search text and these — with one connector, so an OR of two search
-// fields cannot be ANDed with them.
-export function sellableProductFilters(
+// the search text and this — with one connector, so an OR of two search fields
+// cannot be ANDed with an active-only filter.
+const ACTIVE_PRODUCT_FILTER: readonly PickerFilter[] = [
+  { id: 'isActive', value: true, variant: 'boolean', operator: 'eq' },
+]
+
+/**
+ * A product's picker entry: listed either way, but disabled when there is
+ * nothing to sell at the sold-from location (anywhere, until one is chosen).
+ */
+export function productPickerOption(
+  product: Product,
   branchId: string,
-): readonly PickerFilter[] {
-  return [
-    { id: 'isActive', value: true, variant: 'boolean', operator: 'eq' },
-    branchId
-      ? {
-          id: 'inStockAt',
-          value: branchId,
-          variant: 'multiSelect',
-          operator: 'inArray',
-        }
-      : { id: 'inStockAt', value: '', variant: 'text', operator: 'isNotEmpty' },
-  ]
+): AsyncComboboxOption {
+  const stock = branchId
+    ? productStockAt(product, branchId)
+    : productTotalStock(product)
+  return {
+    value: product.id,
+    label: productOptionLabel(product),
+    ...(stock > 0 ? {} : { disabled: true, hint: 'Out of stock' }),
+  }
 }
 
 interface ProductBlockProps {
@@ -72,7 +78,10 @@ export function ProductBlock({
   const [picked, setPicked] = useState<Product | null>(() =>
     storedProductId ? (initialProductForId?.(storedProductId) ?? null) : null,
   )
-  const filters = useMemo(() => sellableProductFilters(branchId), [branchId])
+  const toOption = useCallback(
+    (product: Product) => productPickerOption(product, branchId),
+    [branchId],
+  )
 
   return (
     <InvoiceLineItem kind="product" lineIndex={lineIndex} onRemove={onRemove}>
@@ -92,11 +101,8 @@ export function ProductBlock({
                   endpoint="/products"
                   queryKey="invoice-product"
                   searchField="name"
-                  filters={filters}
-                  toOption={(product) => ({
-                    value: product.id,
-                    label: productOptionLabel(product),
-                  })}
+                  filters={ACTIVE_PRODUCT_FILTER}
+                  toOption={toOption}
                   getValueLabel={productLabelForId}
                   value={field.state.value || null}
                   onValueChange={(id) => field.handleChange(id ?? '')}
@@ -111,11 +117,7 @@ export function ProductBlock({
                     )
                   }}
                   placeholder="Search product by name..."
-                  emptyMessage={
-                    branchId
-                      ? `No products in stock at ${branchName}.`
-                      : 'No products in stock.'
-                  }
+                  emptyMessage="No products found."
                 />
                 {picked && branchId && (
                   <p className="text-xs text-muted-foreground">

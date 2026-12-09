@@ -269,8 +269,17 @@ export function AsyncCombobox<T>({
           )}
           {!loading &&
             options.map((option) => (
-              <ComboboxItem key={option.value} value={option}>
+              <ComboboxItem
+                key={option.value}
+                value={option}
+                disabled={option.disabled}
+              >
                 <span className="truncate">{option.label}</span>
+                {option.hint && (
+                  <span className="ms-auto shrink-0 text-muted-foreground">
+                    {option.hint}
+                  </span>
+                )}
               </ComboboxItem>
             ))}
           <div

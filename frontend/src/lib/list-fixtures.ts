@@ -60,17 +60,6 @@ export function pickerResponse(
           .toLowerCase()
           .includes(String(filter.value).toLowerCase())
       }
-      if (filter.operator === 'isEmpty' || filter.operator === 'isNotEmpty') {
-        const empty =
-          value == null ||
-          value === '' ||
-          (Array.isArray(value) && value.length === 0)
-        return filter.operator === 'isEmpty' ? empty : !empty
-      }
-      if (filter.operator === 'inArray' && Array.isArray(value)) {
-        const wanted = ([] as unknown[]).concat(filter.value).map(String)
-        return value.some((element) => wanted.includes(String(element)))
-      }
       return String(value) === String(filter.value)
     }
     return operator === 'or' ? parsed.some(pass) : parsed.every(pass)
