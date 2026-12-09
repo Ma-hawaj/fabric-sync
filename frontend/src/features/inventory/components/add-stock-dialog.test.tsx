@@ -81,7 +81,11 @@ vi.mock('@/lib/api', () => ({
   ApiError: class ApiError extends Error {},
 }))
 
-function renderDialog(material?: Material, colourOf?: NewColourTarget) {
+function renderDialog(
+  material?: Material,
+  colourOf?: NewColourTarget,
+  mode?: 'existing',
+) {
   const onOpenChange = vi.fn()
   apiPost.mockReset().mockResolvedValue({ data: MATERIALS[0] })
   apiGet.mockClear().mockImplementation(
@@ -120,6 +124,7 @@ function renderDialog(material?: Material, colourOf?: NewColourTarget) {
         open
         material={material}
         colourOf={colourOf}
+        mode={mode}
         onOpenChange={onOpenChange}
       />
     </QueryClientProvider>,
@@ -203,6 +208,12 @@ describe('AddStockDialog', () => {
       )
     },
   )
+
+  it('is titled Receive Stock when opened from the page header', () => {
+    renderDialog(undefined, undefined, 'existing')
+    expect(screen.getByRole('heading', { name: 'Receive Stock' })).toBeTruthy()
+    expect(screen.queryByRole('radio', { name: 'New Material' })).toBeNull()
+  })
 
   it('saves existing stock and closes the dialog without navigating away', async () => {
     const { onOpenChange } = renderDialog()

@@ -128,7 +128,7 @@ export function InventoryPage() {
               }}
             >
               <PlusIcon className="h-4 w-4" />
-              Add Stock
+              Receive Stock
             </Button>
           </PermissionGuard>
         </div>

@@ -64,13 +64,17 @@ export function AddStockDialog({
   colourOf?: NewColourTarget | null
   onOpenChange: (open: boolean) => void
 }) {
-  const title = colourOf ? 'Add Colour' : 'Add Stock'
+  const title = colourOf
+    ? 'Add Colour'
+    : !material && mode === 'existing'
+      ? 'Receive Stock'
+      : 'Add Stock'
   const description = colourOf
     ? `Add a new colour to the ${colourOf.familyName} family. It sells at the family price unless you give it its own.`
     : material
       ? `Add stock for ${materialOptionLabel(material)} across one or more locations.`
       : mode === 'existing'
-        ? 'Add stock to an existing material, across one or more locations at once.'
+        ? 'Receive stock for an existing material, across one or more locations at once.'
         : 'Add stock to an existing material or register a new material, across one or more locations at once.'
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
