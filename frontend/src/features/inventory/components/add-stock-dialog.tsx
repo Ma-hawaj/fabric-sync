@@ -133,11 +133,15 @@ export function AddStockForm({
           value.mode === 'existing' ? 'Adding stock...' : 'Adding material...',
         success: value.mode === 'existing' ? 'Stock added.' : 'Material added.',
         // A refusal explains itself (say, a colour following a family that
-        // has no price yet); anything else gets the generic retry message.
-        error: (error) =>
-          error instanceof ApiError && error.status === 400
+        // has no price yet), a 409 is a SKU another material already uses, and
+        // anything else gets the generic retry message.
+        error: (error) => {
+          if (error instanceof ApiError && error.status === 409)
+            return 'Another material already has this SKU. Use a different one.'
+          return error instanceof ApiError && error.status === 400
             ? error.message
-            : 'Could not save this stock. Please try again.',
+            : 'Could not save this stock. Please try again.'
+        },
       })
 
       try {

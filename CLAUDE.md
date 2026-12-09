@@ -145,7 +145,7 @@ Two things that follow from the server doing the work: an option list must be _d
 
 `backend/migrations/0001_core_schema.sql` defines `branch`, `customers`, `materials`, `material_stock`, `invoices`, `measurements`, `orders`, `order_stages`, `order_repairs`, `order_stage_progress`. All primary keys are `UUID DEFAULT uuidv7()` — time-ordered (sortable/monotonic by creation, unlike `gen_random_uuid()`'s v4), which is why Postgres 18+ is required (see above).
 
-`measurements` is one flat row per visit (`measurement_date` plus 18 measurement columns) — repeat visits are repeat rows, which is exactly what the `json_agg (... ORDER BY m.measurement_date DESC)` aggregation below depends on. `material_stock` holds a quantity per material/location pair (`UNIQUE (material_id, branch_id)`) because a material can be stocked at more than one location.
+`measurements` is one flat row per visit (`measurement_date` plus 18 measurement columns) — repeat visits are repeat rows, which is exactly what the `json_agg (... ORDER BY m.measurement_date DESC)` aggregation below depends on. `materials.sku` is `UNIQUE` like `products.sku` (the service stores a blank SKU as NULL, so blanks never collide), which is what lets a scanned barcode name exactly one material; a duplicate is a 409. `material_stock` holds a quantity per material/location pair (`UNIQUE (material_id, branch_id)`) because a material can be stocked at more than one location.
 
 ## Order tracking and repairs
 

@@ -14,7 +14,8 @@ SQLx applies the files in version order:
    Invoices snapshot the applied VAT rate and rounded
    taxable/VAT amounts so later configuration changes cannot alter issued tax figures. The invoice charge column stores the computed sum of its
    order charges. Numeric measurements use three decimal places to preserve
-   eighth-inch fractions. Armhole has an optional second number
+   eighth-inch fractions. Material SKUs are unique (blank SKUs
+   are stored as NULL), as product SKUs are. Armhole has an optional second number
    (`armhole_second`) for armholes recorded as two ("22-33"). Fabric families
    (`material_families`, names unique ignoring case) own the junior/normal/large price their colours share;
    `materials.family_id` links a colour to its family, and a colour's own

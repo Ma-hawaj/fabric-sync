@@ -46,7 +46,9 @@ CREATE UNIQUE INDEX material_families_name_key ON material_families (lower(name)
 CREATE TABLE materials (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     name TEXT NOT NULL,
-    sku TEXT,
+    -- Unique, like products.sku: a scanned barcode resolves to one material
+    -- by its SKU. Blank SKUs are stored as NULL, which never collide.
+    sku TEXT UNIQUE,
     unit TEXT NOT NULL DEFAULT 'meters',
     -- The family this colour belongs to; NULL for a material outside any
     -- family, which prices itself.
