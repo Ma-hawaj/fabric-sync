@@ -166,14 +166,20 @@ describe('MaterialBlock stock locations', () => {
     await pickMaterial('Cotton')
     await waitFor(() => expect(draft().branchId).toBe('stock-2'))
   })
-  it('shows an empty message for a material with no stock', async () => {
+  it('lists a material with no stock but will not let it be picked', async () => {
     render(<Harness />)
-    await pickMaterial('Empty Fabric')
-    openInput('Sold From')
+    openInput('Material')
+    const empty = await screen.findByRole('option', {
+      name: /Empty Fabric.*Out of stock/,
+    })
+    expect(empty.getAttribute('aria-disabled')).toBe('true')
+    fireEvent.click(empty)
+    expect(draft().materialId).toBe('')
     expect(
-      await screen.findByText('This material has no stock available.'),
-    ).toBeTruthy()
-    expect(screen.queryByRole('option')).toBeNull()
+      screen
+        .getByRole('option', { name: 'Linen' })
+        .getAttribute('aria-disabled'),
+    ).not.toBe('true')
   })
   it('keeps the saved location visible when an edited sale exhausted its stock', () => {
     render(<Harness line={{ materialId: 'linen', branchId: 'empty-stock' }} />)

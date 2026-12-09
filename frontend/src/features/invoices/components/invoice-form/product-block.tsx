@@ -1,13 +1,14 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 import { AsyncCombobox } from '@/components/form/async-combobox'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { NumberField } from '@/components/form/fields'
 import {
   productOptionLabel,
   productStockAt,
+  productTotalStock,
 } from '@/features/products/types/product'
 import type { Product } from '@/features/products/types/product'
-import type { PickerFilter } from '@/lib/async-combobox'
+import type { AsyncComboboxOption, PickerFilter } from '@/lib/async-combobox'
 import { CURRENCY } from '@/lib/currency'
 import { GrossVatHint } from './gross-vat-hint'
 import { InvoiceLineItem } from './invoice-line-item'
@@ -20,6 +21,24 @@ import type { InvoiceFormApi } from '../../types/invoice-form'
 const ACTIVE_PRODUCT_FILTER: readonly PickerFilter[] = [
   { id: 'isActive', value: true, variant: 'boolean', operator: 'eq' },
 ]
+
+/**
+ * A product's picker entry: listed either way, but disabled when there is
+ * nothing to sell at the sold-from location (anywhere, until one is chosen).
+ */
+export function productPickerOption(
+  product: Product,
+  branchId: string,
+): AsyncComboboxOption {
+  const stock = branchId
+    ? productStockAt(product, branchId)
+    : productTotalStock(product)
+  return {
+    value: product.id,
+    label: productOptionLabel(product),
+    ...(stock > 0 ? {} : { disabled: true, hint: 'Out of stock' }),
+  }
+}
 
 interface ProductBlockProps {
   form: InvoiceFormApi
@@ -59,6 +78,10 @@ export function ProductBlock({
   const [picked, setPicked] = useState<Product | null>(() =>
     storedProductId ? (initialProductForId?.(storedProductId) ?? null) : null,
   )
+  const toOption = useCallback(
+    (product: Product) => productPickerOption(product, branchId),
+    [branchId],
+  )
 
   return (
     <InvoiceLineItem kind="product" lineIndex={lineIndex} onRemove={onRemove}>
@@ -79,10 +102,7 @@ export function ProductBlock({
                   queryKey="invoice-product"
                   searchField="name"
                   filters={ACTIVE_PRODUCT_FILTER}
-                  toOption={(product) => ({
-                    value: product.id,
-                    label: productOptionLabel(product),
-                  })}
+                  toOption={toOption}
                   getValueLabel={productLabelForId}
                   value={field.state.value || null}
                   onValueChange={(id) => field.handleChange(id ?? '')}
