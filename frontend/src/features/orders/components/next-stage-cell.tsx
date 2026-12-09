@@ -38,7 +38,7 @@ export function NextStageCell({ order }: { order: Order }) {
         <Button
           size="sm"
           variant="outline"
-          className="w-44 shrink-0 justify-start"
+          className="w-44 shrink-0"
           title={blocked ?? `Mark ${stage.name} done`}
           disabled={blocked !== null || isPending}
           onClick={() => void record(order, stage, 'done')}
