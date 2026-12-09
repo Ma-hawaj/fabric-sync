@@ -15,6 +15,7 @@ import type { Location } from '@/features/locations/types/location'
 import { ApiError } from '@/lib/api'
 import { useSetReorderLevels } from '../hooks/use-set-reorder-levels'
 import {
+  DEFAULT_REORDER_LEVEL,
   changedReorderLevels,
   createReorderLevelsForm,
   reorderLevelsSchema,
@@ -128,7 +129,8 @@ function LevelsForm({
     >
       <p className="text-sm text-muted-foreground">
         An item is low at a location once its stock there is at or below the
-        level. Leave a location blank for no level.
+        level. Stock arriving at a new location starts at{' '}
+        {DEFAULT_REORDER_LEVEL}. Clear a level for none.
       </p>
 
       <form.Field name="levels">

@@ -472,24 +472,49 @@ async fn a_write_without_context_is_still_recorded(pool: PgPool) {
 
 #[sqlx::test]
 async fn reorder_levels_flag_low_stock_in_the_lists(pool: PgPool) {
+    // The fixture stocks 20 m of linen and 10 cufflinks at the shop.
     let f = fixture(&pool).await;
     let low = |value: bool| filter("lowStock", json!(value), "boolean", "eq");
-
     let levels = |location: Uuid, level: Option<f64>| {
         serde_json::from_value(
             json!({ "levels": [{ "locationId": location, "reorderLevel": level }] }),
         )
         .unwrap()
     };
+    let low_products = |state: AppState| async move {
+        products::list_products(&state, &low(true))
+            .await
+            .unwrap()
+            .total
+    };
+
+    // New stock rows start at the default level of 10, and at-or-below is low.
+    let material = materials::get_material(&f.state, f.material).await.unwrap();
+    assert_eq!(material.locations[0].reorder_level, Some(10.0));
+    assert!(!material.low_stock);
+    let product = products::get_product(&f.state, f.product).await.unwrap();
+    assert_eq!(product.locations[0].reorder_level, Some(10.0));
+    assert!(product.low_stock);
+    assert_eq!(low_products(f.state.clone()).await, 1);
+
+    // Raising a level makes the material low; clearing one means never low.
     let material =
         service::set_material_reorder_levels(&f.state, f.material, levels(f.shop, Some(25.0)))
             .await
             .unwrap();
     assert!(material.low_stock);
     assert_eq!(material.locations[0].reorder_level, Some(25.0));
-    // A level at a location with no stock yet makes the item low there too.
+    let product = service::set_product_reorder_levels(&f.state, f.product, levels(f.shop, None))
+        .await
+        .unwrap();
+    assert!(!product.low_stock);
+    assert_eq!(product.locations[0].reorder_level, None);
+    assert_eq!(low_products(f.state.clone()).await, 0);
+
+    // A level at a location with no stock yet makes the item low there too,
+    // and writes no movement.
     let product =
-        service::set_product_reorder_levels(&f.state, f.product, levels(f.store, Some(1.0)))
+        service::set_product_reorder_levels(&f.state, f.product, levels(f.store, Some(0.0)))
             .await
             .unwrap();
     assert!(product.low_stock);
@@ -503,41 +528,13 @@ async fn reorder_levels_flag_low_stock_in_the_lists(pool: PgPool) {
     let groups = materials::list_groups(&f.state, &low(true)).await.unwrap();
     assert_eq!(groups.total, 1);
     assert_eq!(groups.data[0].low_stock_count, 1);
-    assert_eq!(
-        products::list_products(&f.state, &low(true))
-            .await
-            .unwrap()
-            .total,
-        1
-    );
-
-    service::set_material_reorder_levels(&f.state, f.material, levels(f.shop, None))
-        .await
-        .unwrap();
-    service::set_product_reorder_levels(&f.state, f.product, levels(f.store, Some(0.0)))
-        .await
-        .unwrap();
-    // At or below the level is low, so a level of 0 with nothing there still is.
-    assert_eq!(
-        materials::list_materials(&f.state, &low(true))
-            .await
-            .unwrap()
-            .total,
-        0
-    );
-    assert_eq!(
-        products::list_products(&f.state, &low(true))
-            .await
-            .unwrap()
-            .total,
-        1
-    );
+    assert_eq!(low_products(f.state.clone()).await, 1);
     assert_eq!(
         materials::list_groups(&f.state, &low(false))
             .await
             .unwrap()
             .total,
-        1
+        0
     );
 }
 

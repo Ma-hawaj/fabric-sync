@@ -6,6 +6,14 @@ import type { ReorderLevelInput } from '../types/stock'
 // A blank string means "no reorder level here".
 export type LevelInput = number | ''
 
+/**
+ * The level every stock row starts with — existing rows when the ledger
+ * migration ran, and new rows when stock first reaches a location. The value
+ * itself is the column DEFAULT in `backend/migrations/0006_stock_ledger.sql`;
+ * this copy only tells staff about it.
+ */
+export const DEFAULT_REORDER_LEVEL = 10
+
 export interface ReorderLevelRow {
   locationId: string
   location: string

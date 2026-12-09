@@ -136,7 +136,11 @@ WHERE quantity <> 0;
 
 -- Reorder levels are per item *and* location: each stock row already is that
 -- pair, and a busy branch and a back-room store need different levels for the
--- same fabric. NULL means no level (never low). A row is low when its
--- quantity is at or below its level.
-ALTER TABLE material_stock ADD COLUMN reorder_level NUMERIC(10, 2) CHECK (reorder_level >= 0);
-ALTER TABLE product_stock ADD COLUMN reorder_level NUMERIC(10, 2) CHECK (reorder_level >= 0);
+-- same fabric. A row is low when its quantity is at or below its level.
+-- Every row starts at 10 — existing rows when this runs, and any row created
+-- when stock first reaches a location. Staff can change a level per location,
+-- or clear it (NULL), which means "never low".
+ALTER TABLE material_stock
+    ADD COLUMN reorder_level NUMERIC(10, 2) DEFAULT 10 CHECK (reorder_level >= 0);
+ALTER TABLE product_stock
+    ADD COLUMN reorder_level NUMERIC(10, 2) DEFAULT 10 CHECK (reorder_level >= 0);
