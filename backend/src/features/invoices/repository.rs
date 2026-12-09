@@ -972,9 +972,13 @@ pub async fn insert_payment_correction(
         INSERT INTO invoice_payment_corrections (
             invoice_id, payment_id, action, amount_before, amount_after,
             payment_type_before, payment_type_after, request_id, reason, actor,
-            paid_at, order_id, recorded_by
+            paid_at, order_id, recorded_by, occurred_at
         )
-        VALUES ($1, $2, $3, $4::float8, $5::float8, $6, $7, $8, $9, $10, $11, $12, $13)
+        -- clock_timestamp(), not the default now(): now() is when the
+        -- transaction began, before it waited for the invoice lock, so a
+        -- correction that queued behind another would be dated before it.
+        VALUES ($1, $2, $3, $4::float8, $5::float8, $6, $7, $8, $9, $10, $11, $12, $13,
+                clock_timestamp())
         "#,
         invoice_id,
         before.id,
@@ -2581,8 +2585,11 @@ pub async fn insert_edit_event(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         r#"
-        INSERT INTO invoice_edit_events (invoice_id, event_type, actor, changes, total_before, total_after)
-        VALUES ($1, $2, $3, $4, $5::float8, $6::float8)
+        INSERT INTO invoice_edit_events
+            (invoice_id, event_type, actor, changes, total_before, total_after, occurred_at)
+        -- Dated when written, after the invoice lock, so queued edits keep
+        -- their order (see insert_payment_correction).
+        VALUES ($1, $2, $3, $4, $5::float8, $6::float8, clock_timestamp())
         "#,
     )
     .bind(invoice_id)

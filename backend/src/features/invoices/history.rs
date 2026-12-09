@@ -123,7 +123,8 @@ pub fn diff_invoice_edits(
 ) -> Vec<FieldChange> {
     let mut changes = Vec::new();
     diff_header(&mut changes, before, after);
-    diff_customers(&mut changes, before, after, &identity.orders);
+    let membership = PackageMembership::new(before, after, &identity.packages);
+    diff_customers(&mut changes, before, after, &identity.orders, &membership);
     diff_packages(&mut changes, before, after, &identity.packages);
     let item_identity = &identity.items;
     diff_products(&mut changes, before, after, item_identity);
@@ -262,11 +263,68 @@ fn diff_packages(
     }
 }
 
+/// Which package a garment belongs to, as a label both snapshots agree on: a
+/// rebuilt package is folded back to its original id, so an unchanged package
+/// reads the same on both sides. Packages are named; when several share a
+/// name each gets a number, so garments swapping between two identical
+/// packages still read as a change.
+struct PackageMembership<'a> {
+    identity: &'a HashMap<Uuid, Uuid>,
+    labels: HashMap<Uuid, String>,
+}
+
+impl<'a> PackageMembership<'a> {
+    fn new(before: &InvoiceEdit, after: &InvoiceEdit, identity: &'a HashMap<Uuid, Uuid>) -> Self {
+        let normalize = |id: Uuid| identity.get(&id).copied().unwrap_or(id);
+        let mut packages: Vec<(Uuid, &str)> = before
+            .packages
+            .iter()
+            .map(|p| (p.original_package_id, p.name.as_str()))
+            .collect();
+        for package in &after.packages {
+            let id = normalize(package.original_package_id);
+            if !packages.iter().any(|(known, _)| *known == id) {
+                packages.push((id, package.name.as_str()));
+            }
+        }
+        let mut seen: HashMap<&str, usize> = HashMap::new();
+        let mut labels = HashMap::new();
+        for (id, name) in &packages {
+            let shared = packages.iter().filter(|(_, other)| other == name).count() > 1;
+            let n = seen.entry(name).or_default();
+            *n += 1;
+            let label = if shared {
+                format!("{name} #{n}")
+            } else {
+                (*name).to_owned()
+            };
+            labels.insert(*id, label);
+        }
+        Self { identity, labels }
+    }
+
+    fn label(&self, package_key: Option<Uuid>, rebuilt: bool) -> Option<String> {
+        let key = package_key?;
+        let key = if rebuilt {
+            self.identity.get(&key).copied().unwrap_or(key)
+        } else {
+            key
+        };
+        Some(
+            self.labels
+                .get(&key)
+                .cloned()
+                .unwrap_or_else(|| key.to_string()),
+        )
+    }
+}
+
 fn diff_customers(
     changes: &mut Vec<FieldChange>,
     before: &InvoiceEdit,
     after: &InvoiceEdit,
     order_identity: &HashMap<Uuid, Uuid>,
+    membership: &PackageMembership,
 ) {
     let before_by_id = blocks_by_customer(&before.customers);
     let after_by_id = blocks_by_customer(&after.customers);
@@ -312,6 +370,7 @@ fn diff_customers(
             &block_orders(blocks),
             &block_orders(updated_blocks),
             order_identity,
+            membership,
         );
     }
 
@@ -403,6 +462,7 @@ fn diff_orders(
     before: &[&InvoiceEditOrder],
     after: &[&InvoiceEditOrder],
     order_identity: &HashMap<Uuid, Uuid>,
+    membership: &PackageMembership,
 ) {
     let before_by_id: HashMap<Uuid, &InvoiceEditOrder> =
         before.iter().map(|o| (o.original_order_id, *o)).collect();
@@ -429,7 +489,15 @@ fn diff_orders(
             });
             continue;
         };
-        order_changes(changes, &format!("{base}.orders[{id}]"), order, updated);
+        let path = format!("{base}.orders[{id}]");
+        change(
+            changes,
+            format!("{path}.package"),
+            "Package",
+            membership.label(order.package_key, false).as_deref(),
+            membership.label(updated.package_key, true).as_deref(),
+        );
+        order_changes(changes, &path, order, updated);
     }
 
     for (id, order) in &after_by_id {
@@ -1418,6 +1486,62 @@ mod tests {
         assert_eq!(changes[0].label, "Package stock location");
         assert_eq!(changes[0].before.as_deref(), Some("Manama"));
         assert_eq!(changes[0].after.as_deref(), Some("Riffa"));
+    }
+
+    /// Two identical packages, each with one garment, before and after a
+    /// rebuild that gives both packages and both garments new ids.
+    fn packaged(swap: bool) -> Vec<FieldChange> {
+        let customer_id = Uuid::new_v4();
+        let (p1, p2, n1, n2) = (
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        );
+        let (g1, g2, h1, h2) = (
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        );
+        let garment = |id: Uuid, package: Uuid| {
+            let mut garment = order(id, 15.0);
+            garment.package_key = Some(package);
+            garment
+        };
+        let mut before = edit(vec![customer(
+            customer_id,
+            vec![garment(g1, p1), garment(g2, p2)],
+        )]);
+        before.packages = vec![package(p1, "Manama"), package(p2, "Manama")];
+        let (to_first, to_second) = if swap { (n2, n1) } else { (n1, n2) };
+        let mut after = edit(vec![customer(
+            customer_id,
+            vec![garment(h1, to_first), garment(h2, to_second)],
+        )]);
+        after.packages = vec![package(n1, "Manama"), package(n2, "Manama")];
+        let mut identity = EditIdentity::default();
+        identity.orders.insert(h1, g1);
+        identity.orders.insert(h2, g2);
+        identity.packages.insert(n1, p1);
+        identity.packages.insert(n2, p2);
+        diff_invoice_edits(&before, &after, &identity)
+    }
+
+    #[test]
+    fn an_unchanged_rebuilt_package_records_no_membership_change() {
+        assert!(packaged(false).is_empty());
+    }
+
+    #[test]
+    fn garments_swapping_between_identical_packages_are_recorded() {
+        let changes = packaged(true);
+        let moves: Vec<_> = changes.iter().filter(|c| c.label == "Package").collect();
+        assert_eq!(moves.len(), 2);
+        assert!(moves
+            .iter()
+            .any(|c| c.before.as_deref() == Some("Eid set #1")
+                && c.after.as_deref() == Some("Eid set #2")));
     }
 
     fn payment(id: Uuid, amount: f64, method: &str, at: DateTime<Utc>) -> InvoicePayment {

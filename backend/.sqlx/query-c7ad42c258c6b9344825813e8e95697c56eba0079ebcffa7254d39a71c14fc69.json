@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO invoice_payment_corrections (\n            invoice_id, payment_id, action, amount_before, amount_after,\n            payment_type_before, payment_type_after, request_id, reason, actor,\n            paid_at, order_id, recorded_by, occurred_at\n        )\n        -- clock_timestamp(), not the default now(): now() is when the\n        -- transaction began, before it waited for the invoice lock, so a\n        -- correction that queued behind another would be dated before it.\n        VALUES ($1, $2, $3, $4::float8, $5::float8, $6, $7, $8, $9, $10, $11, $12, $13,\n                clock_timestamp())\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Float8",
+        "Float8",
+        "Text",
+        "Text",
+        "Uuid",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c7ad42c258c6b9344825813e8e95697c56eba0079ebcffa7254d39a71c14fc69"
+}
