@@ -67,14 +67,19 @@ SQLx applies the files in version order:
 3. `0003_readiness_and_revisions.sql` creates the invoice-readiness view and the
    triggers that serialize related writes and invalidate outdated previews.
    Readiness excludes closed orders, and credits/refunds invalidate previews.
+   It also holds the stock ledger's triggers: one on `material_stock` and
+   `product_stock` that records every quantity change in `stock_movements`,
+   and one that refuses updates and deletes on the ledger itself.
 4. `0004_list_indexes.sql` adds indexes used by list queries and joins, including
-   gift-card sale and return-line lookups, and the unique index allowing one
-   closure per garment.
-5. `0005_stock_ledger.sql` adds the append-only `stock_movements` ledger (one
-   table for materials and products), the trigger on `material_stock` and
-   `product_stock` that writes it, and a per-location `reorder_level` (default
-   10) on both stock tables. It backfills one `opening` movement per non-zero
-   stock row, so the ledger sums to current quantities.
+   gift-card sale and return-line lookups, the unique index allowing one
+   closure per garment, and the stock ledger's per-item, newest-first and
+   per-invoice lookups.
+
+The core schema also holds the stock ledger: `stock_movements` (one
+append-only table for materials and products: signed change, resulting balance,
+reason, source references, actor and note) and a per-location `reorder_level`
+on `material_stock` and `product_stock` (default 10; NULL means never low). The
+baseline assumes a fresh database, so there is no opening-balance backfill.
 
 The core schema also holds each production stage's staff list
 (`order_stage_workers`: stage id + Zitadel user id). Only those people can be

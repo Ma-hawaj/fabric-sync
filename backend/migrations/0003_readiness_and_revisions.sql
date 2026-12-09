@@ -97,3 +97,78 @@ BEGIN
     RETURN NEW;
 END $$;
 CREATE TRIGGER customers_notification_revision BEFORE UPDATE ON customers FOR EACH ROW EXECUTE FUNCTION customer_notification_revision();
+
+-- Stock ledger: refuse edits to the history, and record every quantity
+-- change on the two stock tables (see stock_movements in 0001).
+CREATE FUNCTION stock_movements_append_only() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+    RAISE EXCEPTION 'stock_movements is append-only';
+END;
+$$;
+
+CREATE TRIGGER stock_movements_append_only
+    BEFORE UPDATE OR DELETE ON stock_movements
+    FOR EACH ROW EXECUTE FUNCTION stock_movements_append_only();
+
+CREATE FUNCTION record_stock_movement() RETURNS trigger
+LANGUAGE plpgsql AS $$
+DECLARE
+    ctx JSONB := NULLIF(current_setting('fabric_sync.stock_context', true), '')::jsonb;
+    stock_row JSONB;
+    change NUMERIC;
+    movement_reason TEXT;
+BEGIN
+    IF TG_OP = 'DELETE' THEN
+        stock_row := to_jsonb(OLD);
+        change := -OLD.quantity;
+    ELSIF TG_OP = 'INSERT' THEN
+        stock_row := to_jsonb(NEW);
+        change := NEW.quantity;
+    ELSE
+        stock_row := to_jsonb(NEW);
+        change := NEW.quantity - OLD.quantity;
+    END IF;
+
+    IF change = 0 THEN
+        RETURN NULL;
+    END IF;
+
+    movement_reason := COALESCE(ctx->>'reason', 'other');
+    -- Both legs of a transfer are written under one context; the sign tells
+    -- which leg this is.
+    IF movement_reason = 'transfer' THEN
+        movement_reason := CASE WHEN change < 0 THEN 'transfer_out' ELSE 'transfer_in' END;
+    END IF;
+
+    INSERT INTO stock_movements (
+        material_id, product_id, branch_id, quantity_change, balance, reason,
+        invoice_id, invoice_item_id, order_id, return_line_id, transfer_id,
+        actor_id, actor_name, note
+    ) VALUES (
+        (stock_row->>'material_id')::uuid,
+        (stock_row->>'product_id')::uuid,
+        (stock_row->>'branch_id')::uuid,
+        change,
+        CASE WHEN TG_OP = 'DELETE' THEN 0 ELSE NEW.quantity END,
+        movement_reason,
+        (ctx->>'invoice_id')::uuid,
+        (ctx->>'invoice_item_id')::uuid,
+        (ctx->>'order_id')::uuid,
+        (ctx->>'return_line_id')::uuid,
+        (ctx->>'transfer_id')::uuid,
+        ctx->>'actor_id',
+        ctx->>'actor_name',
+        ctx->>'note'
+    );
+    RETURN NULL;
+END;
+$$;
+
+CREATE TRIGGER material_stock_movement
+    AFTER INSERT OR DELETE OR UPDATE OF quantity ON material_stock
+    FOR EACH ROW EXECUTE FUNCTION record_stock_movement();
+
+CREATE TRIGGER product_stock_movement
+    AFTER INSERT OR DELETE OR UPDATE OF quantity ON product_stock
+    FOR EACH ROW EXECUTE FUNCTION record_stock_movement();

@@ -1,7 +1,8 @@
 //! Attribution for the stock movement ledger.
 //!
 //! `stock_movements` is written by a trigger on `material_stock` and
-//! `product_stock` (`migrations/0005_stock_ledger.sql`), so every change to a
+//! `product_stock` (the table is in `migrations/0001_core_schema.sql`, the trigger in
+//! `migrations/0003_readiness_and_revisions.sql`), so every change to a
 //! quantity is recorded whichever code path made it. What the trigger cannot
 //! see is *why*: this module hands it that, as a JSON object in the
 //! transaction-local setting `fabric_sync.stock_context`.
@@ -19,7 +20,7 @@ use crate::auth::AuthenticatedUser;
 
 /// Why a stock quantity changed. `Transfer` is stored as `transfer_out` or
 /// `transfer_in`, decided by the trigger from the sign of the change. The
-/// table also allows `opening` (the migration's backfill, seeds and imports,
+/// table also allows `opening` (seeds and imports,
 /// all written from SQL) and `other` (a change made with no context set).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]

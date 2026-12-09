@@ -64,11 +64,19 @@ CREATE TABLE materials (
 
 -- A material can be stocked at more than one location (branch), so stock is
 -- tracked per material/location pair rather than as a single quantity.
+--
+-- Reorder levels are per item *and* location for the same reason: a busy
+-- branch and a back-room store need different levels for the same fabric. A
+-- row is low when its quantity is at or below its level. Every row starts at
+-- 10; staff can change it per location, or clear it (NULL) for "never low".
+-- Every change to `quantity` is recorded in stock_movements (below) by the
+-- trigger in 0003_readiness_and_revisions.sql.
 CREATE TABLE material_stock (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     material_id UUID NOT NULL REFERENCES materials(id),
     branch_id UUID NOT NULL REFERENCES branch(id),
     quantity NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    reorder_level NUMERIC(10, 2) DEFAULT 10 CHECK (reorder_level >= 0),
     UNIQUE (material_id, branch_id)
 );
 
@@ -504,12 +512,14 @@ CREATE TABLE products (
     is_active BOOLEAN NOT NULL DEFAULT TRUE
 );
 
--- Mirrors material_stock: a product can sit at more than one location.
+-- Mirrors material_stock: a product can sit at more than one location, with
+-- its own reorder level at each (default 10, NULL for "never low").
 CREATE TABLE product_stock (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     product_id UUID NOT NULL REFERENCES products(id),
     branch_id UUID NOT NULL REFERENCES branch(id),
     quantity NUMERIC(10, 2) NOT NULL DEFAULT 0,
+    reorder_level NUMERIC(10, 2) DEFAULT 10 CHECK (reorder_level >= 0),
     UNIQUE (product_id, branch_id)
 );
 
@@ -698,6 +708,46 @@ CREATE TABLE invoice_return_lines (
     CHECK (order_id IS NULL OR (quantity = 1 AND NOT restocked)),
     UNIQUE (return_id, order_id),
     UNIQUE (return_id, item_id)
+);
+
+-- The stock ledger: an append-only history of every change to
+-- material_stock/product_stock quantities. It is written by a trigger on the
+-- two stock tables (0003_readiness_and_revisions.sql) rather than by each code
+-- path, so no write can skip it. The application attributes a change by
+-- setting the transaction-local `fabric_sync.stock_context` to a JSON object
+-- (reason, references, actor, note) before the statement — see
+-- `backend/src/stock_ledger.rs`. A change made without that context is still
+-- recorded, as reason `other`, so an unattributed write shows up.
+--
+-- One table for both stock kinds: the history page lists materials and
+-- products together, sorted by time, and every reference/actor column is the
+-- same for both. Exactly one of material_id/product_id is set.
+--
+-- invoice_item_id and order_id carry no foreign key on purpose: an invoice
+-- edit deletes and rebuilds its lines, and the movements that consumed the old
+-- lines must survive that. invoice_id is stable and keeps its key.
+CREATE TABLE stock_movements (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    material_id UUID REFERENCES materials(id),
+    product_id UUID REFERENCES products(id),
+    branch_id UUID NOT NULL REFERENCES branch(id),
+    quantity_change NUMERIC(10, 2) NOT NULL CHECK (quantity_change <> 0),
+    balance NUMERIC(10, 2) NOT NULL,
+    reason TEXT NOT NULL CHECK (reason IN (
+        'opening', 'receipt', 'sale', 'sale_edit', 'return', 'cancellation',
+        'transfer_out', 'transfer_in', 'adjustment', 'other'
+    )),
+    invoice_id UUID REFERENCES invoices(id),
+    invoice_item_id UUID,
+    order_id UUID,
+    return_line_id UUID REFERENCES invoice_return_lines(id),
+    -- Both legs of a transfer share one id; there is no transfers table.
+    transfer_id UUID,
+    actor_id TEXT,
+    actor_name TEXT,
+    note TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CHECK ((material_id IS NULL) <> (product_id IS NULL))
 );
 
 CREATE TABLE invoice_refunds (

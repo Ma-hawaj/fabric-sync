@@ -60,3 +60,12 @@ CREATE INDEX invoice_return_lines_order_idx ON invoice_return_lines(order_id);
 CREATE INDEX invoice_return_lines_item_idx ON invoice_return_lines(item_id);
 CREATE UNIQUE INDEX invoice_return_lines_order_once
     ON invoice_return_lines(order_id) WHERE order_id IS NOT NULL;
+
+-- Stock ledger: one item's history, the newest-first movements page, and the
+-- movements of one invoice.
+CREATE INDEX stock_movements_material_idx
+    ON stock_movements (material_id, branch_id, created_at) WHERE material_id IS NOT NULL;
+CREATE INDEX stock_movements_product_idx
+    ON stock_movements (product_id, branch_id, created_at) WHERE product_id IS NOT NULL;
+CREATE INDEX stock_movements_created_idx ON stock_movements (created_at DESC, id DESC);
+CREATE INDEX stock_movements_invoice_idx ON stock_movements (invoice_id) WHERE invoice_id IS NOT NULL;
