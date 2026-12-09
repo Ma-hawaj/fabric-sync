@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE design_options AS d\n        SET sort_order = o.position::int\n        FROM unnest($2::uuid[]) WITH ORDINALITY AS o(id, position)\n        WHERE d.id = o.id AND d.category = $1\n        RETURNING d.id, d.category, d.slug, d.label, d.sort_order, d.is_active, d.is_default,\n            d.cost::float8 AS \"cost!\",\n            (d.image IS NOT NULL) AS \"has_image!\",\n            ('/design-options/' || d.id::text || '/image?v=' || d.image_version::text) AS \"image_url!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "category",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "slug",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "label",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "sort_order",
+        "type_info": "Int4"
+      },
+      {
+        "ordinal": 5,
+        "name": "is_active",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 6,
+        "name": "is_default",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 7,
+        "name": "cost!",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 8,
+        "name": "has_image!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 9,
+        "name": "image_url!",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "6d837b6e423483c3473c41e04f4c96d89411dd4e2331cad142ec32a88165e2c5"
+}

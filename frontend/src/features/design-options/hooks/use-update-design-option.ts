@@ -12,7 +12,6 @@ export interface UpdateDesignOptionInput {
   id: string
   label?: string
   cost?: number
-  sortOrder?: number
   isActive?: boolean
   isDefault?: boolean
   imageDataUrl?: string | null

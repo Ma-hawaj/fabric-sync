@@ -1,7 +1,7 @@
 import { PermissionGuard } from '@/components/permission-guard'
 import * as React from 'react'
 import { Link } from '@tanstack/react-router'
-import { PlusIcon } from 'lucide-react'
+import { ArrowDownUpIcon, PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { useDataTable } from '@/hooks/use-data-table'
 import { Button } from '@/components/ui/button'
@@ -82,15 +82,27 @@ export function DesignOptionsPage() {
             already used it.
           </p>
         </div>
-        <PermissionGuard method="POST" path="/design-options">
-          <Button
-            nativeButton={false}
-            render={<Link to="/design-options/new" />}
-          >
-            <PlusIcon className="h-4 w-4" />
-            Add Option
-          </Button>
-        </PermissionGuard>
+        <div className="flex shrink-0 gap-2">
+          <PermissionGuard method="PUT" path="/design-options/order">
+            <Button
+              variant="outline"
+              nativeButton={false}
+              render={<Link to="/design-options/arrange" />}
+            >
+              <ArrowDownUpIcon className="h-4 w-4" />
+              Arrange
+            </Button>
+          </PermissionGuard>
+          <PermissionGuard method="POST" path="/design-options">
+            <Button
+              nativeButton={false}
+              render={<Link to="/design-options/new" />}
+            >
+              <PlusIcon className="h-4 w-4" />
+              Add Option
+            </Button>
+          </PermissionGuard>
+        </div>
       </div>
 
       <DataTable isLoading={isLoading} isFetching={isFetching} table={table}>

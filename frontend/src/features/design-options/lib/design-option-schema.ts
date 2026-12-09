@@ -28,10 +28,6 @@ export const designOptionFormSchema = z.object({
     .trim()
     .min(1, 'Enter a display label.')
     .max(120, 'Keep the label to 120 characters or fewer.'),
-  sortOrder: z.union([
-    z.number().int().min(1, 'Enter a position of 1 or more.'),
-    z.literal('').refine(() => false, { message: 'Enter a position.' }),
-  ]),
   cost: moneyInputSchema,
   isActive: z.boolean(),
   isDefault: z.boolean(),

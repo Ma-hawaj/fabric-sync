@@ -175,6 +175,11 @@
     "roles": ["manager"]
   },
   {
+    "method": "PUT",
+    "path": "/design-options/order",
+    "roles": ["manager"]
+  },
+  {
     "method": "GET",
     "path": "/order-stages",
     "roles": ["sales", "production"]
