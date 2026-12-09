@@ -14,7 +14,7 @@ pub const WIDTH: u32 = 1080;
 pub const HEIGHT: u32 = 1920;
 const TEMPLATE: &str = include_str!("../../../templates/gift-card.svg");
 const BUNDLED_ARTWORK: &[u8] = include_bytes!("../../../assets/gift-card/artwork.png");
-const RECIPIENT_SIZE: f64 = 48.0;
+const RECIPIENT_SIZE: f64 = 44.0;
 const RECIPIENT_MAX_WIDTH: f64 = 760.0;
 
 fn denomination_label(initial_amount: f64) -> Option<&'static str> {
@@ -113,7 +113,7 @@ fn svg(card: &GiftCard, on: NaiveDate, artwork: &Artwork) -> Result<String, AppE
         .map(|node| node.abs_bounding_box().width())
         .unwrap_or(1.0);
     let code_size = 38.0 * (400.0 / code_width.max(1.0)).min(1.0);
-    // The recipient's name sits in the open band under "a special gift just
+    // The recipient's name sits in the open band above "a special gift just
     // for you!", centred, and shrinks to stay inside it.
     let recipient = card
         .bought_for
@@ -489,7 +489,7 @@ mod tests {
     }
 
     #[test]
-    fn long_recipient_names_shrink_into_the_band_under_the_heading() {
+    fn long_recipient_names_shrink_into_the_band_above_the_greeting() {
         let mut card = card();
         for name in [
             "أحمد",
@@ -513,7 +513,7 @@ mod tests {
                 "{name}: {bounds:?}"
             );
             assert!(
-                bounds.top() >= 805.0 && bounds.bottom() <= 905.0,
+                bounds.top() >= 590.0 && bounds.bottom() <= 670.0,
                 "{name}: {bounds:?}"
             );
         }

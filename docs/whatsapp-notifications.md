@@ -143,7 +143,7 @@ denomination name, code, expiry, the recipient's name, QR, and status are drawn 
 issued for 20, 30, and 40 or more display Bronze, Silver, and Premium
 respectively, based on their original amount. Other amounts show the remaining
 numeric balance. The recipient's name (the card's "bought for" name), when
-recorded, is centred under "a special gift just for you!" and shrinks to fit;
+recorded, is centred above "a special gift just for you!" and shrinks to fit;
 the buyer's name never appears on the image. The larger code and expiry sit below their labels,
 with the full code on one line. The entire source image is fitted to the
 portrait canvas, with no added mask, fade, crop, or branding override. See

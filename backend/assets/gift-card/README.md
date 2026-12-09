@@ -30,7 +30,7 @@ The code and expiry use Space Grotesk Medium in larger text below their labels,
 without guide lines. The complete code stays on one line and scales down to fit
 when its measured text width exceeds the field. The recipient's name ("bought
 for"), when recorded, is centred in Thmanyah Serif Display Bold in the open band
-under "a special gift just for you!" and scales down to fit; the buyer's name
+above "a special gift just for you!" and scales down to fit; the buyer's name
 does not appear on the image.
 Thmanyah Serif Display Bold (supplied with the design),
 Space Grotesk Medium, and the existing DejaVu fonts are bundled for variable
