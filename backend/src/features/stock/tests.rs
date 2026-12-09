@@ -327,11 +327,12 @@ async fn sales_edits_returns_and_cancellations_reference_their_source(pool: PgPo
     );
 
     // An edit hands back what the old lines took and takes the new amounts.
-    invoices::update_invoice_as(
+    invoices::update_invoice(
         &f.state,
         created.id,
         serde_json::from_value(sale(&f, 1.0, 1.0)).unwrap(),
         &actor(),
+        false,
     )
     .await
     .unwrap();

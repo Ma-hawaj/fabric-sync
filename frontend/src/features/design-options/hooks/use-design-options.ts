@@ -1,5 +1,6 @@
 import { useListQuery } from '@/hooks/use-list-query'
 import { apiBaseUrl } from '@/lib/api'
+import { byCatalogOrder } from '../lib/arrange-design-options'
 import type { DesignOption } from '../types/design-option'
 
 const ENDPOINT = '/design-options'
@@ -31,7 +32,7 @@ export function selectCategoryOptions(
 ): DesignOption[] {
   return options
     .filter((option) => option.category === category && option.isActive)
-    .sort((a, b) => a.sortOrder - b.sortOrder || a.label.localeCompare(b.label))
+    .sort(byCatalogOrder)
 }
 
 /**

@@ -190,6 +190,11 @@
     "roles": ["manager"]
   },
   {
+    "method": "PUT",
+    "path": "/design-options/order",
+    "roles": ["manager"]
+  },
+  {
     "method": "GET",
     "path": "/order-stages",
     "roles": ["sales", "production"]
@@ -221,6 +226,11 @@
   },
   {
     "method": "GET",
+    "path": "/invoices/:id/history",
+    "roles": ["sales"]
+  },
+  {
+    "method": "GET",
     "path": "/invoices/:id/document",
     "roles": ["sales"]
   },
@@ -238,6 +248,16 @@
     "method": "POST",
     "path": "/invoices/:id/payments",
     "roles": ["sales"]
+  },
+  {
+    "method": "PATCH",
+    "path": "/invoices/:id/payments/:paymentId",
+    "roles": ["manager"]
+  },
+  {
+    "method": "DELETE",
+    "path": "/invoices/:id/payments/:paymentId",
+    "roles": ["manager"]
   },
   {
     "method": "PUT",

@@ -45,6 +45,7 @@ import { Route as AuthenticatedInventoryNewRouteImport } from './routes/_authent
 import { Route as AuthenticatedGiftCardsNewRouteImport } from './routes/_authenticated/gift-cards/new'
 import { Route as AuthenticatedGiftCardsCodeRouteImport } from './routes/_authenticated/gift-cards/$code'
 import { Route as AuthenticatedDesignOptionsNewRouteImport } from './routes/_authenticated/design-options/new'
+import { Route as AuthenticatedDesignOptionsArrangeRouteImport } from './routes/_authenticated/design-options/arrange'
 import { Route as AuthenticatedCustomersNewRouteImport } from './routes/_authenticated/customers/new'
 import { Route as AuthenticatedInvoicesInvoiceIdRouteRouteImport } from './routes/_authenticated/invoices/$invoiceId/route'
 import { Route as AuthenticatedInvoicesInvoiceIdIndexRouteImport } from './routes/_authenticated/invoices/$invoiceId/index'
@@ -270,6 +271,12 @@ const AuthenticatedDesignOptionsNewRoute =
     path: '/new',
     getParentRoute: () => AuthenticatedDesignOptionsRouteRoute,
   } as any)
+const AuthenticatedDesignOptionsArrangeRoute =
+  AuthenticatedDesignOptionsArrangeRouteImport.update({
+    id: '/arrange',
+    path: '/arrange',
+    getParentRoute: () => AuthenticatedDesignOptionsRouteRoute,
+  } as any)
 const AuthenticatedCustomersNewRoute =
   AuthenticatedCustomersNewRouteImport.update({
     id: '/new',
@@ -360,6 +367,7 @@ export interface FileRoutesByFullPath {
   '/users': typeof AuthenticatedUsersRoute
   '/invoices/$invoiceId': typeof AuthenticatedInvoicesInvoiceIdRouteRouteWithChildren
   '/customers/new': typeof AuthenticatedCustomersNewRoute
+  '/design-options/arrange': typeof AuthenticatedDesignOptionsArrangeRoute
   '/design-options/new': typeof AuthenticatedDesignOptionsNewRoute
   '/gift-cards/$code': typeof AuthenticatedGiftCardsCodeRoute
   '/gift-cards/new': typeof AuthenticatedGiftCardsNewRoute
@@ -398,6 +406,7 @@ export interface FileRoutesByTo {
   '/stock-movements': typeof AuthenticatedStockMovementsRoute
   '/users': typeof AuthenticatedUsersRoute
   '/customers/new': typeof AuthenticatedCustomersNewRoute
+  '/design-options/arrange': typeof AuthenticatedDesignOptionsArrangeRoute
   '/design-options/new': typeof AuthenticatedDesignOptionsNewRoute
   '/gift-cards/$code': typeof AuthenticatedGiftCardsCodeRoute
   '/gift-cards/new': typeof AuthenticatedGiftCardsNewRoute
@@ -449,6 +458,7 @@ export interface FileRoutesById {
   '/_authenticated/users': typeof AuthenticatedUsersRoute
   '/_authenticated/invoices/$invoiceId': typeof AuthenticatedInvoicesInvoiceIdRouteRouteWithChildren
   '/_authenticated/customers/new': typeof AuthenticatedCustomersNewRoute
+  '/_authenticated/design-options/arrange': typeof AuthenticatedDesignOptionsArrangeRoute
   '/_authenticated/design-options/new': typeof AuthenticatedDesignOptionsNewRoute
   '/_authenticated/gift-cards/$code': typeof AuthenticatedGiftCardsCodeRoute
   '/_authenticated/gift-cards/new': typeof AuthenticatedGiftCardsNewRoute
@@ -500,6 +510,7 @@ export interface FileRouteTypes {
     | '/users'
     | '/invoices/$invoiceId'
     | '/customers/new'
+    | '/design-options/arrange'
     | '/design-options/new'
     | '/gift-cards/$code'
     | '/gift-cards/new'
@@ -538,6 +549,7 @@ export interface FileRouteTypes {
     | '/stock-movements'
     | '/users'
     | '/customers/new'
+    | '/design-options/arrange'
     | '/design-options/new'
     | '/gift-cards/$code'
     | '/gift-cards/new'
@@ -588,6 +600,7 @@ export interface FileRouteTypes {
     | '/_authenticated/users'
     | '/_authenticated/invoices/$invoiceId'
     | '/_authenticated/customers/new'
+    | '/_authenticated/design-options/arrange'
     | '/_authenticated/design-options/new'
     | '/_authenticated/gift-cards/$code'
     | '/_authenticated/gift-cards/new'
@@ -880,6 +893,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedDesignOptionsNewRouteImport
       parentRoute: typeof AuthenticatedDesignOptionsRouteRoute
     }
+    '/_authenticated/design-options/arrange': {
+      id: '/_authenticated/design-options/arrange'
+      path: '/arrange'
+      fullPath: '/design-options/arrange'
+      preLoaderRoute: typeof AuthenticatedDesignOptionsArrangeRouteImport
+      parentRoute: typeof AuthenticatedDesignOptionsRouteRoute
+    }
     '/_authenticated/customers/new': {
       id: '/_authenticated/customers/new'
       path: '/new'
@@ -993,6 +1013,7 @@ const AuthenticatedCustomersRouteRouteWithChildren =
   )
 
 interface AuthenticatedDesignOptionsRouteRouteChildren {
+  AuthenticatedDesignOptionsArrangeRoute: typeof AuthenticatedDesignOptionsArrangeRoute
   AuthenticatedDesignOptionsNewRoute: typeof AuthenticatedDesignOptionsNewRoute
   AuthenticatedDesignOptionsIndexRoute: typeof AuthenticatedDesignOptionsIndexRoute
   AuthenticatedDesignOptionsDesignOptionIdEditRoute: typeof AuthenticatedDesignOptionsDesignOptionIdEditRoute
@@ -1000,6 +1021,8 @@ interface AuthenticatedDesignOptionsRouteRouteChildren {
 
 const AuthenticatedDesignOptionsRouteRouteChildren: AuthenticatedDesignOptionsRouteRouteChildren =
   {
+    AuthenticatedDesignOptionsArrangeRoute:
+      AuthenticatedDesignOptionsArrangeRoute,
     AuthenticatedDesignOptionsNewRoute: AuthenticatedDesignOptionsNewRoute,
     AuthenticatedDesignOptionsIndexRoute: AuthenticatedDesignOptionsIndexRoute,
     AuthenticatedDesignOptionsDesignOptionIdEditRoute:

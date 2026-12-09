@@ -477,6 +477,10 @@ pub struct InvoiceEdit {
     pub discount_unit: String,
     pub payments: Vec<InvoicePayment>,
     pub customer_id: Option<Uuid>,
+    /// The retail buyer's name, for the edit history; the form reads the
+    /// buyer by `customer_id`.
+    #[serde(skip)]
+    pub buyer_name: Option<String>,
     pub customers: Vec<InvoiceEditCustomer>,
     pub packages: Vec<InvoiceEditPackage>,
     pub products: Vec<InvoiceEditProductLine>,
@@ -551,6 +555,56 @@ pub struct PaymentSummary {
 pub struct RecordedPayment {
     pub payment: InvoicePayment,
     pub summary: PaymentSummary,
+}
+
+/// A manager's correction to a recorded payment: a new amount, a new method,
+/// or both. The reason is required and kept in the payment's audit trail.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CorrectPaymentInput {
+    #[serde(default)]
+    pub amount: Option<f64>,
+    #[serde(default)]
+    pub payment_type: Option<PaymentType>,
+    pub reason: String,
+}
+
+/// A manager's removal of a payment recorded by mistake (a duplicate, or a
+/// payment entered on the wrong invoice).
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RemovePaymentInput {
+    pub reason: String,
+}
+
+/// The corrected payment (absent after a removal) and the invoice's balance
+/// afterwards, so the client can update without refetching.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CorrectedPayment {
+    pub payment: Option<InvoicePayment>,
+    pub summary: PaymentSummary,
+}
+
+/// One row of `invoice_payment_corrections`, read for the invoice history.
+#[derive(Clone, Debug)]
+pub struct PaymentCorrectionRecord {
+    pub id: Uuid,
+    pub payment_id: Uuid,
+    pub action: String,
+    pub amount_before: f64,
+    pub amount_after: Option<f64>,
+    pub payment_type_before: Option<String>,
+    pub payment_type_after: Option<String>,
+    pub reason: String,
+    pub actor: String,
+    pub occurred_at: DateTime<Utc>,
+    /// The corrected payment as it was first taken: when, at which pickup
+    /// and by whom. A correction never changes these on the ledger row, and
+    /// they let the history show a removed payment where it happened.
+    pub paid_at: DateTime<Utc>,
+    pub order_id: Option<Uuid>,
+    pub recorded_by: Option<String>,
 }
 
 /// A person named on the invoice — the buyer, or the customer a tailoring

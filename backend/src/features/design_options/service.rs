@@ -6,7 +6,10 @@ use crate::{error::AppError, list, state::AppState};
 
 use super::{
     repository,
-    types::{CreateDesignOptionInput, DesignAsset, DesignOption, UpdateDesignOptionInput},
+    types::{
+        CreateDesignOptionInput, DesignAsset, DesignOption, ReorderDesignOptionsInput,
+        UpdateDesignOptionInput,
+    },
 };
 
 /// The fixed order design slots, matching the `orders` columns and the
@@ -252,6 +255,45 @@ pub async fn update_option(
     Ok(option)
 }
 
+/// Rewrites one category's positions from an arrangement made on the
+/// Arrange page. The list must name every option in the category exactly
+/// once; a list that no longer matches (someone added an option meanwhile)
+/// is a 409 so the page can reload rather than guess where the newcomer goes.
+pub async fn reorder_category(
+    state: &AppState,
+    input: ReorderDesignOptionsInput,
+) -> Result<Vec<DesignOption>, AppError> {
+    let category = normalized_category(&input.category)?;
+    validate_reorder_ids(&input.ids)?;
+
+    let options = repository::reorder_category(state, &category, &input.ids)
+        .await?
+        .ok_or_else(|| {
+            AppError::Conflict(
+                "the options in this category changed; reload and try again".to_string(),
+            )
+        })?;
+
+    tracing::info!(category = %category, count = options.len(), "design catalog reordered");
+
+    Ok(options)
+}
+
+fn validate_reorder_ids(ids: &[Uuid]) -> Result<(), AppError> {
+    if ids.is_empty() {
+        return Err(AppError::BadRequest(
+            "list at least one design option to reorder".to_string(),
+        ));
+    }
+    let unique: HashSet<&Uuid> = ids.iter().collect();
+    if unique.len() != ids.len() {
+        return Err(AppError::BadRequest(
+            "each design option can appear only once".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 pub async fn get_image(
     state: &AppState,
     option_id: Uuid,
@@ -345,6 +387,90 @@ mod tests {
                 .map(|row| row.slug)
                 .collect::<Vec<_>>();
         assert_eq!(defaults, vec!["c"]);
+    }
+
+    #[sqlx::test]
+    async fn reordering_renumbers_one_category_and_refuses_a_stale_list(pool: sqlx::PgPool) {
+        let state = crate::test_support::state(pool, None, None).await;
+        let mut neck = Vec::new();
+        // Gapped and tied positions, as hand-typed numbers used to leave them.
+        for (slug, position) in [("a", 5), ("b", 5), ("c", 9)] {
+            neck.push(
+                repository::create_option(
+                    &state,
+                    "neck",
+                    slug,
+                    slug,
+                    position,
+                    None,
+                    "image/webp",
+                    0.0,
+                )
+                .await
+                .unwrap(),
+            );
+        }
+        let sleeve =
+            repository::create_option(&state, "sleeve", "s", "S", 3, None, "image/webp", 0.0)
+                .await
+                .unwrap();
+
+        let reordered = reorder_category(
+            &state,
+            ReorderDesignOptionsInput {
+                category: "neck".to_string(),
+                ids: vec![neck[2].id, neck[0].id, neck[1].id],
+            },
+        )
+        .await
+        .unwrap();
+        let order: Vec<(&str, i32)> = reordered
+            .iter()
+            .map(|option| (option.slug.as_str(), option.sort_order))
+            .collect();
+        assert_eq!(order, vec![("c", 1), ("a", 2), ("b", 3)]);
+
+        // A list missing an option, or borrowing another category's, changes nothing.
+        for ids in [
+            vec![neck[0].id, neck[1].id],
+            vec![neck[0].id, neck[1].id, neck[2].id, sleeve.id],
+        ] {
+            let error = reorder_category(
+                &state,
+                ReorderDesignOptionsInput {
+                    category: "neck".to_string(),
+                    ids,
+                },
+            )
+            .await
+            .unwrap_err();
+            assert!(matches!(error, AppError::Conflict(_)));
+        }
+        let unchanged = sqlx::query_scalar!(
+            "SELECT slug FROM design_options WHERE category = 'neck' ORDER BY sort_order"
+        )
+        .fetch_all(state.db())
+        .await
+        .unwrap();
+        assert_eq!(unchanged, vec!["c", "a", "b"]);
+        let sleeve_position = sqlx::query_scalar!(
+            "SELECT sort_order FROM design_options WHERE id = $1",
+            sleeve.id
+        )
+        .fetch_one(state.db())
+        .await
+        .unwrap();
+        assert_eq!(sleeve_position, 3);
+    }
+
+    #[test]
+    fn validate_reorder_ids_rejects_empty_and_repeated_lists() {
+        let id = Uuid::new_v4();
+        for ids in [vec![], vec![id, id]] {
+            let error = validate_reorder_ids(&ids).unwrap_err();
+            assert!(matches!(error, AppError::BadRequest(_)));
+        }
+        assert!(validate_reorder_ids(&[id]).is_ok());
     }
 
     #[test]

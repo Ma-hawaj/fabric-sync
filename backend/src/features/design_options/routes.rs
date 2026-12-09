@@ -1,6 +1,6 @@
 use axum::{
     extract::DefaultBodyLimit,
-    routing::{get, patch},
+    routing::{get, patch, put},
     Router,
 };
 
@@ -14,6 +14,8 @@ pub fn router() -> Router<AppState> {
             "/design-options",
             get(handlers::list_options).post(handlers::create_option),
         )
+        // Registered before `/:id`; axum prefers the static segment anyway.
+        .route("/design-options/order", put(handlers::reorder_options))
         .route("/design-options/:id", patch(handlers::update_option))
         // A 2 MiB raw image is ~2.67 MiB after base64 encoding, before the
         // JSON envelope. Keep the service's raw-byte cap, but let valid

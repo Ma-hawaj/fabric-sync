@@ -54,6 +54,8 @@ async fn delivery_uses_the_customer_address_and_keeps_the_issuing_branch(pool: P
         &state,
         created.id,
         serde_json::from_value(payload.clone()).unwrap(),
+        "staff",
+        true,
     )
     .await
     .unwrap();
@@ -81,6 +83,8 @@ async fn delivery_uses_the_customer_address_and_keeps_the_issuing_branch(pool: P
         &state,
         created.id,
         serde_json::from_value(payload.clone()).unwrap(),
+        "staff",
+        true,
     )
     .await
     .unwrap();
@@ -107,4 +111,50 @@ async fn delivery_uses_the_customer_address_and_keeps_the_issuing_branch(pool: P
         detail.buyer.unwrap().address.as_deref(),
         Some("Updated customer address")
     );
+}
+
+#[sqlx::test]
+async fn issuing_branch_must_receive_orders(pool: PgPool) {
+    let (_, _, stock, _) = test_support::invoice(&pool, 0, false).await;
+    let warehouse: Uuid = sqlx::query_scalar(
+        "INSERT INTO branch(name,receives_orders) VALUES('Warehouse only',false) RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let product: Uuid =
+        sqlx::query_scalar("INSERT INTO products(name,unit_price) VALUES('Shirt',20) RETURNING id")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO product_stock(product_id,branch_id,quantity) VALUES($1,$2,10)")
+        .bind(product)
+        .bind(stock)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let state = test_support::state(pool.clone(), None, None).await;
+    let payload = |issuer: Uuid| {
+        json!({
+            "expectedVatRate": 0.1, "discountUnit": "amount", "issuingBranchId": issuer,
+            "branchId": stock, "collectionMethod": "pickup",
+            "products": [{ "productId": product, "branchId": stock, "quantity": 1, "unitPrice": 20 }]
+        })
+    };
+    assert!(matches!(
+        service::create_invoice(
+            &state,
+            serde_json::from_value(payload(warehouse)).unwrap(),
+            "staff"
+        )
+        .await,
+        Err(AppError::BadRequest(_))
+    ));
+    service::create_invoice(
+        &state,
+        serde_json::from_value(payload(stock)).unwrap(),
+        "staff",
+    )
+    .await
+    .unwrap();
 }

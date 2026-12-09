@@ -20,6 +20,8 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { CURRENCY } from '@/lib/currency'
+import { useAuth } from '@/lib/auth'
+import { canAccess } from '@/lib/permissions'
 import { StaffName } from '@/features/users/components/staff-name'
 import { OrderPriorityIndicator } from '@/features/orders/components/order-priority-indicator'
 import {
@@ -33,6 +35,7 @@ import { toast } from 'sonner'
 import { CollectInvoiceDialog } from './components/collect-invoice-dialog'
 import { RecordPaymentDialog } from './components/record-payment-dialog'
 import { InvoicePaymentHistory } from './components/invoice-payment-history'
+import { InvoiceHistory } from './components/invoice-history'
 import { InvoicePriceSummary } from './components/invoice-price-summary'
 import {
   ReturnsPanel,
@@ -63,6 +66,14 @@ export function InvoiceDetailPage({ invoiceId }: { invoiceId: string }) {
   const { data: adjustments } = useReturns(invoiceId)
   const navigate = useNavigate()
   const [resendOpen, setResendOpen] = useState(false)
+  const { user } = useAuth()
+  // Managers correct payments; the backend refuses once returns or refunds
+  // have been settled against them, so the actions hide then too.
+  const canCorrectPayments = canAccess(
+    user,
+    'PATCH',
+    '/invoices/:id/payments/:paymentId',
+  )
 
   // The collect dialog was built around the list row's `Invoice`, so the
   // detail is narrowed into that shape for it — the arithmetic it shows comes
@@ -483,10 +494,20 @@ export function InvoiceDetailPage({ invoiceId }: { invoiceId: string }) {
             <InvoicePaymentHistory
               payments={detail.payments}
               refunds={adjustments?.refunds ?? []}
+              invoiceId={detail.id}
+              balanceDue={detail.totals.balanceDue}
+              canCorrect={
+                canCorrectPayments &&
+                adjustments !== undefined &&
+                adjustments.returns.length === 0 &&
+                adjustments.refunds.length === 0
+              }
             />
           </div>
         </section>
       )}
+
+      <InvoiceHistory invoiceId={detail.id} />
     </div>
   )
 }

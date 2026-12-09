@@ -105,7 +105,8 @@ export function canAccess(
 export function canVisit(user: Principal, pathname: string): boolean {
   const parts = pathname.split('/').filter(Boolean)
   const [section] = parts
-  const editing = parts.includes('new') || parts.includes('edit')
+  const editing =
+    parts.includes('new') || parts.includes('edit') || parts.includes('arrange')
   if (section === 'users') return hasRole(user, 'manager')
   if (['locations', 'order-stages'].includes(section) && editing)
     return hasRole(user, 'admin')

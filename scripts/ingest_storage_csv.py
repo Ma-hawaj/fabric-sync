@@ -312,7 +312,7 @@ def stock_reason(mode: str, existed: bool) -> str:
 
 
 def attribute_stock(cur, reason: str, note: str) -> None:
-    """Tell the stock ledger trigger (migration 0006) why the next stock
+    """Tell the stock ledger trigger (migration 0005) why the next stock
     write happens. The setting is transaction-local, so it is set again before
     every write rather than once per import."""
     cur.execute(

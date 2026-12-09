@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::{
     auth::AuthenticatedUser,
+    authorization::Role,
     error::AppError,
     list::{ListParams, Page},
     state::AppState,
@@ -16,8 +17,9 @@ use crate::{
 use super::{
     document, service,
     types::{
-        CollectInvoiceInput, CollectedInvoice, CreateInvoiceInput, CreatedInvoice, InvoiceDetail,
-        InvoiceEdit, InvoiceListItem, RecordPaymentInput, RecordedPayment,
+        CollectInvoiceInput, CollectedInvoice, CorrectPaymentInput, CorrectedPayment,
+        CreateInvoiceInput, CreatedInvoice, InvoiceDetail, InvoiceEdit, InvoiceListItem,
+        RecordPaymentInput, RecordedPayment, RemovePaymentInput,
     },
 };
 
@@ -73,17 +75,33 @@ pub async fn get_invoice_for_edit(
     ))
 }
 
-/// A full rebuild from a fresh copy of the create input. Refused once the
-/// invoice is paid, collected, or in production — see service::update_invoice.
+/// A full rebuild from a fresh copy of the create input. Production records are
+/// carried onto the rebuilt lines; collected orders and returns/refunds still
+/// block the edit — see service::update_invoice.
 pub async fn update_invoice(
     State(state): State<AppState>,
     Extension(user): Extension<AuthenticatedUser>,
     Path(invoice_id): Path<Uuid>,
     Json(input): Json<CreateInvoiceInput>,
 ) -> Result<Json<CreatedInvoice>, AppError> {
+    // The edit history records "staff" when the token carries no subject;
+    // the stock ledger is attributed the same way.
+    let mut actor = Actor::from_user(&user);
+    actor.id.get_or_insert_with(|| "staff".into());
+    let may_edit_started_work = user.has_any_role(&[Role::Manager]);
     Ok(Json(
-        service::update_invoice_as(&state, invoice_id, input, &Actor::from_user(&user)).await?,
+        service::update_invoice(&state, invoice_id, input, &actor, may_edit_started_work).await?,
     ))
+}
+
+/// The invoice's chronological history: creation, edits with field diffs, and
+/// the payment/collection/return/refund ledger events.
+pub async fn invoice_history(
+    State(state): State<AppState>,
+    Extension(_user): Extension<AuthenticatedUser>,
+    Path(invoice_id): Path<Uuid>,
+) -> Result<Json<Vec<super::history::InvoiceHistoryEntry>>, AppError> {
+    Ok(Json(service::invoice_history(&state, invoice_id).await?))
 }
 
 pub async fn collect_invoice(
@@ -120,6 +138,33 @@ fn financial_actor(user: &AuthenticatedUser) -> Result<&str, AppError> {
                 "a user identity is required to record financial activity".into(),
             )
         })
+}
+
+/// A manager's correction of a recorded payment. See service::correct_payment.
+pub async fn correct_payment(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path((invoice_id, payment_id)): Path<(Uuid, Uuid)>,
+    Json(input): Json<CorrectPaymentInput>,
+) -> Result<Json<CorrectedPayment>, AppError> {
+    let actor = financial_actor(&user)?;
+    Ok(Json(
+        service::correct_payment(&state, invoice_id, payment_id, input, actor).await?,
+    ))
+}
+
+/// A manager's removal of a payment recorded by mistake. See
+/// service::remove_payment.
+pub async fn remove_payment(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path((invoice_id, payment_id)): Path<(Uuid, Uuid)>,
+    Json(input): Json<RemovePaymentInput>,
+) -> Result<Json<CorrectedPayment>, AppError> {
+    let actor = financial_actor(&user)?;
+    Ok(Json(
+        service::remove_payment(&state, invoice_id, payment_id, input, actor).await?,
+    ))
 }
 
 pub async fn mark_ready(

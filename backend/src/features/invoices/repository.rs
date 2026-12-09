@@ -1,3 +1,4 @@
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::{
@@ -6,13 +7,15 @@ use crate::{
     state::AppState,
 };
 
+use super::history::FieldChange;
+
 use super::types::{
     CreateInvoiceInput, CreateMaterialLineInput, CreateOrderInput, CreateProductLineInput,
     InvoiceDetailLine, InvoiceDetailPackage, InvoiceEdit, InvoiceEditCustomer,
     InvoiceEditGiftCardLine, InvoiceEditMaterialLine, InvoiceEditOrder, InvoiceEditPackage,
     InvoiceEditPackageProduct, InvoiceEditProductLine, InvoiceEditRedemption, InvoiceLineKind,
     InvoiceListItem, InvoiceParty, InvoicePayment, InvoiceRecord, InvoiceRedemptionLine,
-    OrderDesignValues, RecordPaymentInput,
+    OrderDesignValues, PaymentCorrectionRecord, RecordPaymentInput,
 };
 use crate::features::customers::types::CreateMeasurementInput;
 
@@ -739,6 +742,7 @@ pub struct LockedInvoice {
     pub delivery_charge: f64,
     pub collection_method: String,
     pub vat_rate: f64,
+    pub total_price: f64,
     /// The server-set creation date. Gift card expiry on an edit is checked
     /// against this — the date the sale happened — not the editable target.
     pub invoice_date: chrono::DateTime<chrono::Utc>,
@@ -750,7 +754,8 @@ pub async fn lock_invoice(
 ) -> Result<Option<LockedInvoice>, sqlx::Error> {
     let row = sqlx::query!(
         r#"
-        SELECT kind AS "kind!", invoice_date, vat_rate::float8 AS "vat_rate!", delivery_charge::float8 AS "delivery_charge!", collection_method
+        SELECT kind AS "kind!", invoice_date, vat_rate::float8 AS "vat_rate!", delivery_charge::float8 AS "delivery_charge!", collection_method,
+               total_price::float8 AS "total_price!"
         FROM invoices
         WHERE id = $1
         FOR UPDATE
@@ -765,6 +770,7 @@ pub async fn lock_invoice(
         delivery_charge: row.delivery_charge,
         collection_method: row.collection_method,
         vat_rate: row.vat_rate,
+        total_price: row.total_price,
         invoice_date: row.invoice_date,
     }))
 }
@@ -881,10 +887,165 @@ pub async fn insert_requested_payment(
     .await
 }
 
+/// One payment of this invoice, locked for a correction. Also returns the
+/// payment's idempotency key, which a removal keeps in the audit trail.
+pub async fn lock_payment(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    payment_id: Uuid,
+) -> Result<Option<(InvoicePayment, Option<Uuid>)>, sqlx::Error> {
+    let row = sqlx::query!(
+        r#"
+        SELECT id, amount::float8 AS "amount!", payment_type, paid_at, order_id, recorded_by,
+               request_id
+        FROM invoice_payments
+        WHERE id = $1 AND invoice_id = $2
+        FOR UPDATE
+        "#,
+        payment_id,
+        invoice_id,
+    )
+    .fetch_optional(&mut **tx)
+    .await?;
+    Ok(row.map(|row| {
+        (
+            InvoicePayment {
+                id: row.id,
+                amount: row.amount,
+                payment_type: row.payment_type,
+                paid_at: row.paid_at,
+                order_id: row.order_id,
+                recorded_by: row.recorded_by,
+            },
+            row.request_id,
+        )
+    }))
+}
+
+/// Rewrites a payment's amount and method in place. `paid_at`, the pickup it
+/// was attributed to and who took it are kept: a correction fixes what was
+/// entered, not when or by whom the money was taken.
+pub async fn update_payment(
+    tx: &mut sqlx::PgTransaction<'_>,
+    payment_id: Uuid,
+    amount: f64,
+    payment_type: Option<&str>,
+) -> Result<InvoicePayment, sqlx::Error> {
+    sqlx::query_as!(
+        InvoicePayment,
+        r#"
+        UPDATE invoice_payments
+        SET amount = $2::float8, payment_type = $3
+        WHERE id = $1
+        RETURNING id, amount::float8 AS "amount!", payment_type, paid_at, order_id, recorded_by
+        "#,
+        payment_id,
+        amount,
+        payment_type,
+    )
+    .fetch_one(&mut **tx)
+    .await
+}
+
+pub async fn delete_payment(
+    tx: &mut sqlx::PgTransaction<'_>,
+    payment_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!("DELETE FROM invoice_payments WHERE id = $1", payment_id)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn insert_payment_correction(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    before: &InvoicePayment,
+    after: Option<&InvoicePayment>,
+    request_id: Option<Uuid>,
+    reason: &str,
+    actor: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        INSERT INTO invoice_payment_corrections (
+            invoice_id, payment_id, action, amount_before, amount_after,
+            payment_type_before, payment_type_after, request_id, reason, actor,
+            paid_at, order_id, recorded_by, occurred_at
+        )
+        -- clock_timestamp(), not the default now(): now() is when the
+        -- transaction began, before it waited for the invoice lock, so a
+        -- correction that queued behind another would be dated before it.
+        VALUES ($1, $2, $3, $4::float8, $5::float8, $6, $7, $8, $9, $10, $11, $12, $13,
+                clock_timestamp())
+        "#,
+        invoice_id,
+        before.id,
+        if after.is_some() { "edited" } else { "removed" },
+        before.amount,
+        after.map(|payment| payment.amount),
+        before.payment_type.as_deref(),
+        after.and_then(|payment| payment.payment_type.as_deref()),
+        request_id,
+        reason,
+        actor,
+        before.paid_at,
+        before.order_id,
+        before.recorded_by.as_deref(),
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// True when the payment a request recorded was later removed by a manager:
+/// a late retry of that request must not record it again.
+pub async fn payment_request_was_removed(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    request_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT EXISTS(
+            SELECT 1 FROM invoice_payment_corrections
+            WHERE invoice_id = $1 AND request_id = $2 AND action = 'removed'
+        ) AS "exists!"
+        "#,
+        invoice_id,
+        request_id,
+    )
+    .fetch_one(&mut **tx)
+    .await
+}
+
+pub async fn list_payment_corrections(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<Vec<PaymentCorrectionRecord>, sqlx::Error> {
+    sqlx::query_as!(
+        PaymentCorrectionRecord,
+        r#"
+        SELECT id, payment_id, action,
+               amount_before::float8 AS "amount_before!",
+               amount_after::float8 AS "amount_after?",
+               payment_type_before, payment_type_after, reason, actor, occurred_at,
+               paid_at, order_id, recorded_by
+        FROM invoice_payment_corrections
+        WHERE invoice_id = $1
+        ORDER BY occurred_at, id
+        "#,
+        invoice_id,
+    )
+    .fetch_all(&mut **tx)
+    .await
+}
+
 /// Every payment on the invoice, oldest first — the history the detail page
 /// and the printed document read.
 pub async fn list_payments(
-    state: &AppState,
+    executor: impl sqlx::PgExecutor<'_>,
     invoice_id: Uuid,
 ) -> Result<Vec<InvoicePayment>, sqlx::Error> {
     sqlx::query_as!(
@@ -897,7 +1058,7 @@ pub async fn list_payments(
         "#,
         invoice_id,
     )
-    .fetch_all(state.db())
+    .fetch_all(executor)
     .await
 }
 
@@ -977,7 +1138,7 @@ pub async fn insert_order(
     urgent_charge: f64,
     invoice_package_id: Option<Uuid>,
 ) -> Result<Uuid, sqlx::Error> {
-    sqlx::query_scalar!(
+    let row = sqlx::query!(
         r#"
         INSERT INTO orders (
             measurement_id, material_id, material_amount, invoice_id, price,
@@ -1014,7 +1175,9 @@ pub async fn insert_order(
         invoice_package_id,
     )
     .fetch_one(&mut **tx)
-    .await
+    .await?;
+
+    Ok(row.id)
 }
 
 // `description` is stored rather than joined at read time so a line keeps the
@@ -1027,7 +1190,7 @@ pub async fn insert_product_item(
     line_total: f64,
     invoice_package_id: Option<Uuid>,
 ) -> Result<Uuid, sqlx::Error> {
-    sqlx::query_scalar!(
+    let row = sqlx::query!(
         r#"
         INSERT INTO invoice_items (
             invoice_id, kind, product_id, branch_id,
@@ -1046,7 +1209,9 @@ pub async fn insert_product_item(
         invoice_package_id,
     )
     .fetch_one(&mut **tx)
-    .await
+    .await?;
+
+    Ok(row.id)
 }
 
 pub async fn insert_gift_card_item(
@@ -1255,6 +1420,16 @@ pub async fn fetch_invoice_edit(
     state: &AppState,
     invoice_id: Uuid,
 ) -> Result<Option<InvoiceEdit>, sqlx::Error> {
+    let mut conn = state.db().acquire().await?;
+    fetch_invoice_edit_conn(&mut conn, invoice_id).await
+}
+
+/// The same read inside an open transaction, so an edit can capture the state
+/// it is about to tear down without seeing another writer's changes.
+pub(crate) async fn fetch_invoice_edit_conn(
+    conn: &mut sqlx::PgConnection,
+    invoice_id: Uuid,
+) -> Result<Option<InvoiceEdit>, sqlx::Error> {
     let Some(header) = sqlx::query!(
         r#"
         SELECT
@@ -1271,14 +1446,16 @@ pub async fn fetch_invoice_edit(
             b.name AS "branch_name?",
             i.discount::float8 AS "discount!",
             i.discount_unit,
-            i.customer_id
+            i.customer_id,
+            buyer.name AS "buyer_name?"
         FROM invoices i
         LEFT JOIN branch b ON b.id = i.branch_id
+        LEFT JOIN customers buyer ON buyer.id = i.customer_id
         WHERE i.id = $1
         "#,
         invoice_id,
     )
-    .fetch_optional(state.db())
+    .fetch_optional(&mut *conn)
     .await?
     else {
         return Ok(None);
@@ -1365,7 +1542,7 @@ pub async fn fetch_invoice_edit(
         "#,
         invoice_id,
     )
-    .fetch_all(state.db())
+    .fetch_all(&mut *conn)
     .await?;
 
     // Grouped by (customer, measurement) the way the form's customer blocks
@@ -1480,7 +1657,7 @@ pub async fn fetch_invoice_edit(
         "#,
         invoice_id,
     )
-    .fetch_all(state.db())
+    .fetch_all(&mut *conn)
     .await?;
 
     let gift_rows = sqlx::query!(
@@ -1493,7 +1670,7 @@ pub async fn fetch_invoice_edit(
         "#,
         invoice_id,
     )
-    .fetch_all(state.db())
+    .fetch_all(&mut *conn)
     .await?;
 
     let redemption_rows = sqlx::query!(
@@ -1507,13 +1684,23 @@ pub async fn fetch_invoice_edit(
         "#,
         invoice_id,
     )
-    .fetch_all(state.db())
+    .fetch_all(&mut *conn)
     .await?;
 
-    // An invoice carrying payments cannot be edited at all, so this is empty
-    // whenever the form actually opens — it is here so the form can map an
+    // The ledger is untouched by edits; it rides along so the form can map an
     // untouched ledger back to its payments input.
-    let payments = list_payments(state, invoice_id).await?;
+    let payments = sqlx::query_as!(
+        InvoicePayment,
+        r#"
+        SELECT id, amount::float8 AS "amount!", payment_type, paid_at, order_id, recorded_by
+        FROM invoice_payments
+        WHERE invoice_id = $1
+        ORDER BY paid_at, id
+        "#,
+        invoice_id,
+    )
+    .fetch_all(&mut *conn)
+    .await?;
 
     Ok(Some(InvoiceEdit {
         issuing_branch_id: header.issuing_branch_id,
@@ -1532,9 +1719,10 @@ pub async fn fetch_invoice_edit(
         discount_unit: header.discount_unit,
         payments,
         customer_id: header.customer_id,
+        buyer_name: header.buyer_name,
         customers,
-        packages: edit_packages(state.db(), invoice_id).await?,
-        materials: material_lines(state.db(), invoice_id).await?,
+        packages: edit_packages(&mut *conn, invoice_id).await?,
+        materials: material_lines(&mut *conn, invoice_id).await?,
         products: product_rows
             .into_iter()
             .map(|row| InvoiceEditProductLine {
@@ -1579,35 +1767,6 @@ pub async fn invoice_has_collected_orders(
         SELECT EXISTS(
             SELECT 1 FROM orders
             WHERE invoice_id = $1 AND status = 'collected'
-        ) AS "exists!"
-        "#,
-        invoice_id,
-    )
-    .fetch_one(&mut **tx)
-    .await?)
-}
-
-/// True once production has touched any order on the invoice: a recorded
-/// stage, an assignee, or a repair. Editing lines under that would rewrite
-/// history the shop floor already acted on.
-pub async fn invoice_has_production_activity(
-    tx: &mut sqlx::PgTransaction<'_>,
-    invoice_id: Uuid,
-) -> Result<bool, sqlx::Error> {
-    Ok(sqlx::query_scalar!(
-        r#"
-        SELECT EXISTS(
-            SELECT 1 FROM order_stage_progress p
-            JOIN orders o ON o.id = p.order_id
-            WHERE o.invoice_id = $1
-        ) OR EXISTS(
-            SELECT 1 FROM order_stage_assignments a
-            JOIN orders o ON o.id = a.order_id
-            WHERE o.invoice_id = $1
-        ) OR EXISTS(
-            SELECT 1 FROM order_repairs r
-            JOIN orders o ON o.id = r.order_id
-            WHERE o.invoice_id = $1
         ) AS "exists!"
         "#,
         invoice_id,
@@ -1950,7 +2109,7 @@ pub async fn invoice_location_usable(
 ) -> Result<bool, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM branch b WHERE b.id=$1 AND
-            ((b.is_active AND (NOT $2 OR b.receives_orders)) OR EXISTS(
+            ((b.is_active AND b.receives_orders) OR EXISTS(
                 SELECT 1 FROM invoices i WHERE i.id=$3 AND
                 CASE WHEN $2 THEN i.branch_id ELSE i.issuing_branch_id END = b.id)))",
     )
@@ -1968,19 +2127,20 @@ pub async fn insert_material_item(
     invoice_id: Uuid,
     line: &CreateMaterialLineInput,
     line_total: f64,
-) -> Result<Option<Uuid>, sqlx::Error> {
-    sqlx::query_scalar!(
+) -> Result<Uuid, sqlx::Error> {
+    let row = sqlx::query!(
         r#"INSERT INTO invoice_items
             (invoice_id, kind, material_id, branch_id, description, unit, quantity, unit_price, line_total)
         SELECT $1, 'material', id, $3, name, unit, $4::float8, $5::float8, $6::float8
         FROM materials WHERE id = $2
         RETURNING id"#,
         invoice_id, line.material_id, line.branch_id, line.quantity, line.unit_price, line_total,
-    ).fetch_optional(&mut **tx).await
+    ).fetch_optional(&mut **tx).await?;
+    row.map(|row| row.id).ok_or(sqlx::Error::RowNotFound)
 }
 
 async fn material_lines(
-    pool: &sqlx::PgPool,
+    conn: &mut sqlx::PgConnection,
     invoice_id: Uuid,
 ) -> Result<Vec<InvoiceEditMaterialLine>, sqlx::Error> {
     sqlx::query_as!(InvoiceEditMaterialLine,
@@ -1992,7 +2152,7 @@ async fn material_lines(
         LEFT JOIN material_stock ms ON ms.material_id = ii.material_id AND ms.branch_id = ii.branch_id
         WHERE ii.invoice_id = $1 AND ii.kind = 'material' ORDER BY ii.id"#,
         invoice_id,
-    ).fetch_all(pool).await
+    ).fetch_all(&mut *conn).await
 }
 
 pub struct OldMaterialLine {
@@ -2161,4 +2321,344 @@ pub async fn delete_invoice_packages(
     .execute(&mut **tx)
     .await?;
     Ok(())
+}
+
+/// The lifecycle facts an edit must carry onto a rebuilt order: its quotable
+/// number, readiness state, and whether any production work has touched it.
+pub struct OrderLifecycle {
+    pub order_id: Uuid,
+    pub order_number: i64,
+    pub status: String,
+    pub ready_at: Option<DateTime<Utc>>,
+    pub ready_by: Option<String>,
+    pub readiness_version: i64,
+    pub ready_location_id: Option<Uuid>,
+    pub production_branch_id: Option<Uuid>,
+    pub has_production: bool,
+}
+
+pub async fn order_lifecycle(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<Vec<OrderLifecycle>, sqlx::Error> {
+    sqlx::query_as!(
+        OrderLifecycle,
+        r#"
+        SELECT o.id AS order_id, o.order_number, o.status, o.ready_at, o.ready_by,
+               o.readiness_version, o.ready_location_id, o.production_branch_id,
+               (o.status = 'ready'
+                OR EXISTS(SELECT 1 FROM order_stage_progress p WHERE p.order_id = o.id)
+                OR EXISTS(SELECT 1 FROM order_stage_assignments a WHERE a.order_id = o.id)
+                OR EXISTS(SELECT 1 FROM order_repairs r WHERE r.order_id = o.id)) AS "has_production!"
+        FROM orders o WHERE o.invoice_id = $1 ORDER BY o.id
+        "#,
+        invoice_id,
+    )
+    .fetch_all(&mut **tx)
+    .await
+}
+
+pub struct StageProgressRow {
+    pub id: Uuid,
+    pub order_id: Uuid,
+    pub stage_id: Uuid,
+    pub status: String,
+    pub completed_at: DateTime<Utc>,
+    pub location_id: Option<Uuid>,
+    pub notes: Option<String>,
+}
+
+pub async fn stage_progress_rows(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<Vec<StageProgressRow>, sqlx::Error> {
+    sqlx::query_as!(
+        StageProgressRow,
+        r#"
+        SELECT p.id, p.order_id, p.stage_id, p.status, p.completed_at, p.location_id, p.notes
+        FROM order_stage_progress p JOIN orders o ON o.id = p.order_id
+        WHERE o.invoice_id = $1 ORDER BY p.id
+        "#,
+        invoice_id,
+    )
+    .fetch_all(&mut **tx)
+    .await
+}
+
+pub struct AssignmentRow {
+    pub id: Uuid,
+    pub order_id: Uuid,
+    pub stage_id: Uuid,
+    pub assignee_id: String,
+    pub assignee_name: String,
+    pub assigned_at: DateTime<Utc>,
+}
+
+pub async fn assignment_rows(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<Vec<AssignmentRow>, sqlx::Error> {
+    sqlx::query_as!(
+        AssignmentRow,
+        r#"
+        SELECT a.id, a.order_id, a.stage_id, a.assignee_id, a.assignee_name, a.assigned_at
+        FROM order_stage_assignments a JOIN orders o ON o.id = a.order_id
+        WHERE o.invoice_id = $1 ORDER BY a.id
+        "#,
+        invoice_id,
+    )
+    .fetch_all(&mut **tx)
+    .await
+}
+
+/// Payments tied to a specific garment (per-pickup collections). Advances and
+/// till payments carry no order and are unaffected by the rebuild.
+pub async fn order_payment_links(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<Vec<(Uuid, Uuid)>, sqlx::Error> {
+    Ok(sqlx::query!(
+        r#"
+        SELECT p.id AS payment_id, p.order_id AS "order_id!"
+        FROM invoice_payments p JOIN orders o ON o.id = p.order_id
+        WHERE o.invoice_id = $1 AND p.order_id IS NOT NULL
+        "#,
+        invoice_id,
+    )
+    .fetch_all(&mut **tx)
+    .await?
+    .into_iter()
+    .map(|row| (row.payment_id, row.order_id))
+    .collect())
+}
+
+pub async fn delete_stage_progress(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        DELETE FROM order_stage_progress p USING orders o
+        WHERE p.order_id = o.id AND o.invoice_id = $1
+        "#,
+        invoice_id,
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub async fn delete_assignments(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        DELETE FROM order_stage_assignments a USING orders o
+        WHERE a.order_id = o.id AND o.invoice_id = $1
+        "#,
+        invoice_id,
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub async fn restore_stage_progress(
+    tx: &mut sqlx::PgTransaction<'_>,
+    row: &StageProgressRow,
+    order_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        INSERT INTO order_stage_progress (id, order_id, stage_id, status, completed_at, location_id, notes)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        "#,
+        row.id,
+        order_id,
+        row.stage_id,
+        row.status,
+        row.completed_at,
+        row.location_id,
+        row.notes,
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub async fn restore_assignment(
+    tx: &mut sqlx::PgTransaction<'_>,
+    row: &AssignmentRow,
+    order_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        INSERT INTO order_stage_assignments (id, order_id, stage_id, assignee_id, assignee_name, assigned_at)
+        VALUES ($1, $2, $3, $4, $5, $6)
+        "#,
+        row.id,
+        order_id,
+        row.stage_id,
+        row.assignee_id,
+        row.assignee_name,
+        row.assigned_at,
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Reapply a garment's quotable number and readiness state to its rebuilt row.
+/// Done after production rows are restored so the readiness triggers do not
+/// immediately reset a carried `ready` state back to pending.
+/// Puts the garment's number and readiness back on its rebuilt row. A ready
+/// garment whose production location the edit changed goes back to pending
+/// with a new readiness version, as the readiness trigger would have done had
+/// the location been changed on the original row.
+pub async fn carry_order_lifecycle(
+    tx: &mut sqlx::PgTransaction<'_>,
+    order_id: Uuid,
+    lifecycle: &OrderLifecycle,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        WITH carried AS (
+            SELECT $3::text = 'ready' AND production_branch_id IS DISTINCT FROM $8::uuid AS moved
+            FROM orders WHERE id = $1
+        )
+        UPDATE orders
+        SET order_number = $2,
+            status = CASE WHEN carried.moved THEN 'pending' ELSE $3::text END,
+            ready_at = CASE WHEN carried.moved THEN NULL ELSE $4::timestamptz END,
+            ready_by = CASE WHEN carried.moved THEN NULL ELSE $5::text END,
+            readiness_version = CASE WHEN carried.moved THEN $6::bigint + 1 ELSE $6::bigint END,
+            ready_location_id = CASE WHEN carried.moved THEN NULL ELSE $7::uuid END
+        FROM carried
+        WHERE id = $1
+        "#,
+        order_id,
+        lifecycle.order_number,
+        lifecycle.status,
+        lifecycle.ready_at,
+        lifecycle.ready_by,
+        lifecycle.readiness_version,
+        lifecycle.ready_location_id,
+        lifecycle.production_branch_id,
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub async fn remap_payment_order(
+    tx: &mut sqlx::PgTransaction<'_>,
+    payment_id: Uuid,
+    order_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "UPDATE invoice_payments SET order_id = $2 WHERE id = $1",
+        payment_id,
+        order_id,
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// One recorded creation or edit, with the field-level diff it produced.
+#[derive(sqlx::FromRow)]
+pub struct InvoiceEditEvent {
+    pub id: Uuid,
+    pub event_type: String,
+    pub occurred_at: DateTime<Utc>,
+    pub actor: Option<String>,
+    pub changes: sqlx::types::Json<Vec<FieldChange>>,
+    pub total_before: Option<f64>,
+    pub total_after: Option<f64>,
+}
+
+pub async fn insert_edit_event(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    event_type: &str,
+    actor: Option<&str>,
+    changes: &[FieldChange],
+    total_before: Option<f64>,
+    total_after: Option<f64>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        r#"
+        INSERT INTO invoice_edit_events
+            (invoice_id, event_type, actor, changes, total_before, total_after, occurred_at)
+        -- Dated when written, after the invoice lock, so queued edits keep
+        -- their order (see insert_payment_correction).
+        VALUES ($1, $2, $3, $4, $5::float8, $6::float8, clock_timestamp())
+        "#,
+    )
+    .bind(invoice_id)
+    .bind(event_type)
+    .bind(actor)
+    .bind(sqlx::types::Json(changes))
+    .bind(total_before)
+    .bind(total_after)
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+pub async fn list_edit_events(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<Vec<InvoiceEditEvent>, sqlx::Error> {
+    sqlx::query_as!(
+        InvoiceEditEvent,
+        r#"
+        SELECT id, event_type, occurred_at, actor,
+               changes AS "changes!: sqlx::types::Json<Vec<FieldChange>>",
+               total_before::float8 AS "total_before?",
+               total_after::float8 AS "total_after?"
+        FROM invoice_edit_events WHERE invoice_id = $1 ORDER BY occurred_at, id
+        "#,
+        invoice_id,
+    )
+    .fetch_all(&mut **tx)
+    .await
+}
+
+pub async fn invoice_created(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<Option<(DateTime<Utc>, Option<String>)>, sqlx::Error> {
+    Ok(sqlx::query!(
+        "SELECT created_at, created_by FROM invoices WHERE id = $1",
+        invoice_id,
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    .map(|row| (row.created_at, row.created_by)))
+}
+
+pub struct CollectedOrder {
+    pub order_id: Uuid,
+    pub order_number: i64,
+    pub collected_at: DateTime<Utc>,
+}
+
+pub async fn collected_orders(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<Vec<CollectedOrder>, sqlx::Error> {
+    sqlx::query_as!(
+        CollectedOrder,
+        r#"
+        SELECT id AS order_id, order_number, collected_at AS "collected_at!"
+        FROM orders
+        WHERE invoice_id = $1 AND status = 'collected' AND collected_at IS NOT NULL
+        ORDER BY collected_at, id
+        "#,
+        invoice_id,
+    )
+    .fetch_all(&mut **tx)
+    .await
 }

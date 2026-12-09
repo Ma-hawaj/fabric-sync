@@ -38,6 +38,18 @@ SQLx applies the files in version order:
     part of the baseline: a sold package is an `invoice_packages` row that its
     orders and product lines point back to.
 
+    The invoice audit trails are part of the baseline too:
+    `invoice_edit_events` records invoice creation and each edit (actor,
+    timestamp, before/after totals and a field-level JSON diff), and
+    `invoice_payment_corrections` records manager edits and removals of
+    recorded payments (before/after amount and method, reason, actor, and
+    the payment's original time, pickup and taker, so a removed payment
+    still shows where it happened). A
+    payment row is corrected in place, so every balance that sums
+    `invoice_payments` needs no voided-row filter. Payments, collections,
+    returns and refunds stay in their own ledgers and are merged into the
+    history read, not duplicated.
+
  2. `0002_notification_schema.sql` creates immutable notification requests, PDF and
     JPEG artifacts (invoice PDFs, invoice-linked ready cards and gift-card JPEGs),
     shared notification previews and approvals, recipients, delivery
@@ -48,21 +60,21 @@ SQLx applies the files in version order:
    dismissals of outstanding requests are stored beside the immutable requests;
    a dismissed request leaves the attention queue until restored, superseded by
    a newer request, or followed by an approved send.
+   The same file holds the disabled-by-default WhatsApp automatic reply
+   settings (including an optional link button), durable per-customer
+   cooldowns, and a message-ID-deduplicated reply queue independent of
+   approved business notifications.
 3. `0003_readiness_and_revisions.sql` creates the invoice-readiness view and the
    triggers that serialize related writes and invalidate outdated previews.
    Readiness excludes closed orders, and credits/refunds invalidate previews.
 4. `0004_list_indexes.sql` adds indexes used by list queries and joins, including
    gift-card sale and return-line lookups, and the unique index allowing one
    closure per garment.
-5. `0005_whatsapp_auto_reply.sql` adds disabled-by-default automatic reply
-   settings (including an optional link button), durable per-customer cooldowns,
-   and a message-ID-deduplicated reply queue independent of approved business
-   notifications.
-6. `0006_stock_ledger.sql` adds the append-only `stock_movements` ledger (one
+5. `0005_stock_ledger.sql` adds the append-only `stock_movements` ledger (one
    table for materials and products), the trigger on `material_stock` and
-   `product_stock` that writes it, and a nullable per-location `reorder_level`
-   on both stock tables. It backfills one `opening`
-   movement per non-zero stock row, so the ledger sums to current quantities.
+   `product_stock` that writes it, and a per-location `reorder_level` (default
+   10) on both stock tables. It backfills one `opening` movement per non-zero
+   stock row, so the ledger sums to current quantities.
 
 The core schema also holds each production stage's staff list
 (`order_stage_workers`: stage id + Zitadel user id). Only those people can be

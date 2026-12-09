@@ -31,14 +31,15 @@ const ACTIVE_FILTER: PickerFilter = {
   operator: 'eq',
 }
 
-/** Any active branch can issue an invoice, independently of fulfilment. */
-export const ISSUING_BRANCH_FILTERS: readonly PickerFilter[] = [ACTIVE_FILTER]
-
 /** Locations a customer can collect a finished order from (server-side). */
 export const ORDER_RECEIVING_FILTERS: readonly PickerFilter[] = [
   ACTIVE_FILTER,
   { id: 'receivesOrders', value: true, variant: 'boolean', operator: 'eq' },
 ]
+
+/** Only an active branch that receives orders can issue an invoice. */
+export const ISSUING_BRANCH_FILTERS: readonly PickerFilter[] =
+  ORDER_RECEIVING_FILTERS
 
 /** Locations material stock can be held at (server-side). */
 export const STOCK_FILTERS: readonly PickerFilter[] = [
@@ -52,16 +53,16 @@ export const PRODUCTION_FILTERS: readonly PickerFilter[] = [
   { id: 'producesOrders', value: true, variant: 'boolean', operator: 'eq' },
 ]
 
-/** Any active location may issue invoices, independently of fulfilment. */
-export function issuingLocations(locations: Location[]): Location[] {
-  return locations.filter((location) => location.isActive)
-}
-
 /** Locations a customer can collect a finished order from. */
 export function orderReceivingLocations(locations: Location[]): Location[] {
   return locations.filter(
     (location) => location.isActive && location.receivesOrders,
   )
+}
+
+/** Only an active location that receives orders may issue invoices. */
+export function issuingLocations(locations: Location[]): Location[] {
+  return orderReceivingLocations(locations)
 }
 
 /** Locations material stock can be held at. */
