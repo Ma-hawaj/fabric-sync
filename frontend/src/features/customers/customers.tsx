@@ -1,5 +1,4 @@
 import * as React from 'react'
-import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
@@ -9,16 +8,11 @@ import { Button } from '@/components/ui/button'
 import { DataTable } from '@/components/data-table/data-table'
 import { DataTableAdvancedToolbar } from '@/components/data-table/data-table-advanced-toolbar'
 import { getCustomerColumns } from './components/customer-columns'
-import { CustomerDetailsSheet } from './components/customer-details-sheet'
 import { useCustomers } from './hooks/use-customers'
 import { printMeasurements } from './lib/print-measurements'
 import type { Customer } from './types/customers'
 
 export function CustomersPage() {
-  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(
-    null,
-  )
-
   const printCustomer = React.useCallback((customer: Customer) => {
     const measurement = customer.measurements[0]
     const pending = printMeasurements(customer, measurement)
@@ -31,7 +25,7 @@ export function CustomersPage() {
   }, [])
 
   const columns = React.useMemo(
-    () => getCustomerColumns(setSelectedCustomer, printCustomer),
+    () => getCustomerColumns(printCustomer),
     [printCustomer],
   )
 
@@ -82,11 +76,6 @@ export function CustomersPage() {
           defaultSearchColumnId="mobileNo"
         />
       </DataTable>
-
-      <CustomerDetailsSheet
-        customer={selectedCustomer}
-        onOpenChange={(open) => !open && setSelectedCustomer(null)}
-      />
     </div>
   )
 }

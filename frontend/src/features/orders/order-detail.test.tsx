@@ -45,6 +45,7 @@ const ORDER: OrderDetail = {
   invoiceId: 'inv-1',
   invoiceDate: new Date('2026-07-28'),
   measurementId: 'm-1',
+  customerId: 'cust-1',
   customerNumber: 23,
   customerName: 'Ahmed Al-Mansoori',
   customerMobile: '+973-3311-2233',
@@ -250,9 +251,14 @@ describe('OrderDetailPage', () => {
   it('shows the customer and the material the order was cut from', () => {
     renderPage()
 
-    expect(screen.getByText('C-23')).toBeTruthy()
+    // The customer's number and name (header and card) open their page.
+    expect(
+      screen.getByRole('link', { name: 'C-23' }).getAttribute('href'),
+    ).toBe('/customers/$customerId')
     expect(screen.getByText('C-23-001')).toBeTruthy()
-    expect(screen.queryByText('Ahmed Al-Mansoori')).toBeTruthy()
+    expect(
+      screen.getAllByRole('link', { name: 'Ahmed Al-Mansoori' }),
+    ).toHaveLength(2)
     expect(screen.queryByText('Japanese Toray Cotton')).toBeTruthy()
     expect(screen.queryByText('3.5 m')).toBeTruthy()
   })

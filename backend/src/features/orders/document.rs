@@ -1376,6 +1376,7 @@ fn services_order() -> crate::features::orders::types::OrderListItem {
         invoice_date: chrono::TimeZone::with_ymd_and_hms(&chrono::Utc, 2026, 7, 30, 9, 30, 0)
             .unwrap(),
         measurement_id: uuid::Uuid::nil(),
+        customer_id: uuid::Uuid::nil(),
         customer_name: "Ahmed".to_string(),
         customer_number: 23,
         customer_mobile: "+973 0000".to_string(),

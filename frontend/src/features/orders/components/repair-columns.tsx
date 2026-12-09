@@ -1,3 +1,4 @@
+import { CustomerLink } from '@/features/customers/components/customer-link'
 import type { ColumnDef } from '@tanstack/react-table'
 import { Link } from '@tanstack/react-router'
 import {
@@ -125,7 +126,11 @@ export function getRepairColumns({
       header: ({ column }) => (
         <DataTableColumnHeader column={column} label="Customer" />
       ),
-      cell: ({ row }) => <div>{row.getValue('customerName')}</div>,
+      cell: ({ row }) => (
+        <CustomerLink customerId={row.original.customerId}>
+          {row.original.customerName}
+        </CustomerLink>
+      ),
       enableSorting: true,
       enableColumnFilter: true,
       filterFn: (row, columnId, filterValue) => {

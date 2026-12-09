@@ -1,28 +1,27 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { CustomerDetailsSheet } from './customer-details-sheet'
-import type { Customer } from '../types/customers'
+import { CustomerDetail, CustomerDetailPage } from './customer-detail'
+import type { Customer } from './types/customers'
 
-// The sheet header links to the edit page and each invoice row links to its
-// invoice; stub Link so the tests don't need a router, keeping the href so
-// the links stay assertable.
+// The page links back to the list, to the edit page and to each invoice;
+// stub Link so the tests don't need a router, building the href from `to` and
+// `params` so the links stay assertable.
 vi.mock('@tanstack/react-router', () => ({
   Link: ({
     children,
+    to,
     params,
   }: {
     children: React.ReactNode
+    to: string
     params?: Record<string, string>
   }) => (
     <a
-      href={
-        params?.customerId
-          ? `/customers/${params.customerId}/edit`
-          : params?.invoiceId
-            ? `/invoices/${params.invoiceId}`
-            : '#'
-      }
+      href={Object.entries(params ?? {}).reduce(
+        (href, [key, value]) => href.replace(`$${key}`, value),
+        to,
+      )}
     >
       {children}
     </a>
@@ -58,16 +57,87 @@ const CUSTOMER: Customer = {
   ],
 }
 
-function renderSheet(customer: Customer | null) {
+function renderSheet(customer: Customer) {
   const client = new QueryClient()
   return render(
     <QueryClientProvider client={client}>
-      <CustomerDetailsSheet customer={customer} onOpenChange={() => {}} />
+      <CustomerDetail customer={customer} />
     </QueryClientProvider>,
   )
 }
 
-describe('CustomerDetailsSheet', () => {
+describe('CustomerDetailPage', () => {
+  it('loads the customer by id and links back to the list and to editing', () => {
+    const client = new QueryClient()
+    client.setQueryData(['customers', CUSTOMER.id], CUSTOMER)
+    render(
+      <QueryClientProvider client={client}>
+        <CustomerDetailPage customerId={CUSTOMER.id} />
+      </QueryClientProvider>,
+    )
+
+    expect(
+      screen.getByRole('heading', { level: 1, name: 'Ahmed Al-Mansoori' }),
+    ).toBeTruthy()
+    expect(
+      screen.getByRole('link', { name: 'Customers' }).getAttribute('href'),
+    ).toBe('/customers')
+    expect(
+      screen.getByRole('link', { name: 'Edit' }).getAttribute('href'),
+    ).toBe('/customers/cust-1/edit')
+  })
+
+  it('links to updating measurements, or adding the first ones', () => {
+    const { unmount } = renderSheet(CUSTOMER)
+    expect(
+      screen
+        .getByRole('link', { name: 'Update measurements' })
+        .getAttribute('href'),
+    ).toBe('/customers/cust-1/measurements')
+    unmount()
+
+    renderSheet({ ...CUSTOMER, measurements: [] })
+    // Both the header and the empty state offer it.
+    expect(
+      screen.getAllByRole('link', { name: 'Add measurements' }),
+    ).toHaveLength(2)
+  })
+
+  it('keeps the picked measurement visit when the customer refetches', () => {
+    const older = {
+      ...CUSTOMER.measurements[0],
+      id: 'meas-0',
+      readableId: 'C-23-000',
+      date: new Date('2026-01-01'),
+      chest: 99,
+    }
+    const withHistory = {
+      ...CUSTOMER,
+      measurements: [CUSTOMER.measurements[0], older],
+    }
+    const client = new QueryClient()
+    const view = (customer: Customer) => (
+      <QueryClientProvider client={client}>
+        <CustomerDetail customer={customer} />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(view(withHistory))
+
+    fireEvent.click(screen.getByRole('button', { name: /C-23-000/ }))
+    expect(screen.queryAllByText('99').length).toBeGreaterThan(0)
+
+    // A refetch hands over a fresh object with the same records.
+    rerender(
+      view({ ...withHistory, measurements: [...withHistory.measurements] }),
+    )
+    expect(
+      screen
+        .getByRole('button', { name: /C-23-000/ })
+        .getAttribute('aria-pressed'),
+    ).toBe('true')
+    expect(screen.queryAllByText('99').length).toBeGreaterThan(0)
+  })
+
   it('shows the readable customer ID', () => {
     renderSheet(CUSTOMER)
     expect(screen.getByText('C-23')).toBeTruthy()
@@ -99,7 +169,6 @@ describe('CustomerDetailsSheet', () => {
     // Body Dimensions has 20 fields and 2 recorded values; Style &
     // Finishing has 2 fields and 1 recorded value; Pockets has 5 fields
     // and none recorded. Every other slot holds a placeholder.
-    // (The sheet renders in a portal, so query the document body.)
     expect(document.body.querySelectorAll('[data-empty]').length).toBe(24)
   })
 

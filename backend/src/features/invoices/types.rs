@@ -558,6 +558,10 @@ pub struct RecordedPayment {
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InvoiceParty {
+    /// The `customers` row this party is, so the app can link to the
+    /// customer's page. `None` only where a party isn't a stored customer
+    /// (document fixtures).
+    pub customer_id: Option<Uuid>,
     pub name: String,
     pub mobile_no: String,
     pub address: Option<String>,

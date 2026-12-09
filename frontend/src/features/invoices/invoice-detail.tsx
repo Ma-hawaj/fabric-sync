@@ -1,3 +1,4 @@
+import { CustomerLink } from '@/features/customers/components/customer-link'
 import { invoiceReference } from '@/features/invoices/lib/invoice-reference'
 import { NotificationDialog } from '@/features/notifications/notification-dialog'
 import { NotificationHistory } from '@/features/notifications/notification-history'
@@ -208,7 +209,12 @@ export function InvoiceDetailPage({ invoiceId }: { invoiceId: string }) {
             <div className="flex flex-wrap gap-x-6 gap-y-2">
               {invoice.customers.map((customer) => (
                 <div key={JSON.stringify([customer.name, customer.mobileNo])}>
-                  <div className="text-sm font-semibold">{customer.name}</div>
+                  <CustomerLink
+                    customerId={customer.customerId}
+                    className="block text-sm font-semibold"
+                  >
+                    {customer.name}
+                  </CustomerLink>
                   <div className="text-xs text-muted-foreground">
                     {customer.mobileNo}
                   </div>
@@ -278,7 +284,9 @@ export function InvoiceDetailPage({ invoiceId }: { invoiceId: string }) {
                         )}
                       {line.customer && (
                         <div className="text-xs text-muted-foreground">
-                          {line.customer.name}
+                          <CustomerLink customerId={line.customer.customerId}>
+                            {line.customer.name}
+                          </CustomerLink>
                         </div>
                       )}
                       {detail.packages

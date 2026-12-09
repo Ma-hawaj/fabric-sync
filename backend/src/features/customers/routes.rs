@@ -1,4 +1,7 @@
-use axum::{routing::get, Router};
+use axum::{
+    routing::{get, post},
+    Router,
+};
 
 use crate::state::AppState;
 
@@ -13,5 +16,9 @@ pub fn router() -> Router<AppState> {
         .route(
             "/customers/:id",
             get(handlers::get_customer).patch(handlers::update_customer),
+        )
+        .route(
+            "/customers/:id/measurements",
+            post(handlers::add_measurement),
         )
 }

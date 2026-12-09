@@ -1,3 +1,4 @@
+import { CustomerLink } from '@/features/customers/components/customer-link'
 import { invoiceReference } from '@/features/invoices/lib/invoice-reference'
 import { ReadinessBadge } from '@/features/notifications/readiness-controls'
 import { defineColumns } from '@/lib/define-columns'
@@ -201,7 +202,12 @@ export const getInvoiceColumns = (
           ) : (
             row.original.customers.map((customer) => (
               <div key={JSON.stringify([customer.name, customer.mobileNo])}>
-                <div className="font-medium">{customer.name}</div>
+                <CustomerLink
+                  customerId={customer.customerId}
+                  className="font-medium"
+                >
+                  {customer.name}
+                </CustomerLink>
                 <div dir="ltr" className="text-xs text-muted-foreground">
                   {customer.mobileNo}
                 </div>

@@ -168,6 +168,7 @@ pub async fn fetch_invoice_detail(
             -- column definition, which says NOT NULL, and can't see that a
             -- LEFT JOIN may not match.
             CASE WHEN i.collection_method = 'pickup' THEN b.name END AS "branch_name?",
+            c.id AS "buyer_id?",
             c.name AS "buyer_name?",
             c.mobile_no AS "buyer_mobile_no?",
             c.address AS "buyer_address?"
@@ -204,6 +205,7 @@ pub async fn fetch_invoice_detail(
         r#"
         SELECT
             o.id AS order_id,
+            c.id AS customer_id,
             o.invoice_package_id,
             c.name AS customer_name,
             c.mobile_no AS customer_mobile_no,
@@ -302,6 +304,7 @@ pub async fn fetch_invoice_detail(
                     design_values.more_details.clone(),
                 ),
                 customer: Some(InvoiceParty {
+                    customer_id: Some(row.customer_id),
                     name: row.customer_name,
                     mobile_no: row.customer_mobile_no,
                     address: row.customer_address,
@@ -372,6 +375,7 @@ pub async fn fetch_invoice_detail(
                 .buyer_name
                 .zip(invoice.buyer_mobile_no)
                 .map(|(name, mobile_no)| InvoiceParty {
+                    customer_id: invoice.buyer_id,
                     name,
                     mobile_no,
                     address: invoice.buyer_address,
@@ -466,6 +470,7 @@ const SPEC: ListSpec = ListSpec {
                 agg.customers,
                 CASE
                     WHEN ic.id IS NOT NULL THEN json_build_array(jsonb_build_object(
+                        'customerId', ic.id,
                         'name', ic.name,
                         'mobileNo', ic.mobile_no
                     ))
@@ -494,6 +499,7 @@ const SPEC: ListSpec = ListSpec {
                 count(*) FILTER (WHERE NOT EXISTS(SELECT 1 FROM order_cancellations x WHERE x.order_id = o.id)) AS collectible_order_count,
                 count(*) FILTER (WHERE o.status = 'collected') AS collected_order_count,
                 json_agg(DISTINCT jsonb_build_object(
+                    'customerId', c.id,
                     'name', c.name,
                     'mobileNo', c.mobile_no
                 )) AS customers,

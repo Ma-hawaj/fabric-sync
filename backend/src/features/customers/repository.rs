@@ -205,6 +205,22 @@ pub async fn insert_measurement(
     .await
 }
 
+// Locks the customer row for the rest of the transaction, so two staff
+// recording a visit at once can't both pass the "same as latest" check.
+// False when there is no such customer.
+pub async fn lock_customer(
+    tx: &mut sqlx::PgTransaction<'_>,
+    customer_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    Ok(sqlx::query_scalar!(
+        "SELECT id FROM customers WHERE id = $1 FOR UPDATE",
+        customer_id
+    )
+    .fetch_optional(&mut **tx)
+    .await?
+    .is_some())
+}
+
 // Repairs compare new measurements with the customer's latest snapshot.
 pub async fn latest_measurement(
     tx: &mut sqlx::PgTransaction<'_>,

@@ -1,3 +1,4 @@
+import { CustomerLink } from '@/features/customers/components/customer-link'
 import { PermissionGuard } from '@/components/permission-guard'
 import { defineColumns } from '@/lib/define-columns'
 import { Link } from '@tanstack/react-router'
@@ -128,9 +129,12 @@ export function getOrderColumns(
           className="truncate leading-tight"
           title={`${row.original.customerName} · ${row.original.customerMobile}`}
         >
-          <div className="truncate font-medium">
+          <CustomerLink
+            customerId={row.original.customerId}
+            className="block truncate font-medium"
+          >
             {row.original.customerName}
-          </div>
+          </CustomerLink>
           <span className="text-xs text-muted-foreground">
             {row.original.customerMobile}
           </span>

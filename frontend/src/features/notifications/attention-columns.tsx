@@ -1,3 +1,4 @@
+import { CustomerLink } from '@/features/customers/components/customer-link'
 import { formatDistanceToNow } from 'date-fns'
 import { Link } from '@tanstack/react-router'
 import { BellOffIcon, ExternalLinkIcon, RotateCcwIcon } from 'lucide-react'
@@ -91,7 +92,12 @@ export function getAttentionColumns({
         <div className="space-y-1">
           {row.original.customers.map((c) => (
             <div key={c.id}>
-              <p className="font-medium">{c.name}</p>
+              <CustomerLink
+                customerId={c.customerId}
+                className="block font-medium"
+              >
+                {c.name}
+              </CustomerLink>
               <p dir="ltr" className="text-xs text-muted-foreground">
                 {c.mobileNo || 'No mobile number'}
               </p>
