@@ -26,15 +26,33 @@ CREATE TABLE customers (
     UNIQUE (name, mobile_no)
 );
 
+-- A fabric family ("Zabrjad") groups the colours of one fabric ("Zabrjad 1",
+-- "Zabrjad 2", ...) and owns the junior/normal/large price they share.
+-- Repricing a family reprices every colour without its own price; issued
+-- invoices are unaffected because they snapshot unit prices.
+CREATE TABLE material_families (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    name TEXT NOT NULL CHECK (btrim(name) <> ''),
+    junior_price NUMERIC(10, 2) CHECK (junior_price >= 0),
+    normal_price NUMERIC(10, 2) CHECK (normal_price >= 0),
+    large_price NUMERIC(10, 2) CHECK (large_price >= 0),
+    CHECK ((junior_price IS NULL AND normal_price IS NULL AND large_price IS NULL)
+        OR (junior_price IS NOT NULL AND normal_price IS NOT NULL AND large_price IS NOT NULL))
+);
+
+-- One family per name, ignoring case: "Zabrjad" and "ZABRJAD" are one fabric.
+CREATE UNIQUE INDEX material_families_name_key ON material_families (lower(name));
+
 CREATE TABLE materials (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     name TEXT NOT NULL,
     sku TEXT,
     unit TEXT NOT NULL DEFAULT 'meters',
-    -- Fabric family grouping a fabric's colour variants ("Zabrjad 1" and
-    -- "Zabrjad 2" are both family "Zabrjad"), so the inventory table can
-    -- cluster them behind one filter. NULL on rows that need no grouping.
-    family TEXT,
+    -- The family this colour belongs to; NULL for a material outside any
+    -- family, which prices itself.
+    family_id UUID REFERENCES material_families(id),
+    -- A colour's own price: an optional override of its family's. The price
+    -- a colour sells at is COALESCE(colour, family).
     junior_price NUMERIC(10, 2) CHECK (junior_price >= 0),
     normal_price NUMERIC(10, 2) CHECK (normal_price >= 0),
     large_price NUMERIC(10, 2) CHECK (large_price >= 0),
@@ -229,6 +247,35 @@ RETURNS TEXT LANGUAGE sql IMMUTABLE STRICT AS $$
         lpad(measurement_number::text, greatest(3, length(measurement_number::text)), '0')
 $$;
 
+-- A staff-edited bundle sold at one price: fixed products (package_products)
+-- plus `thobe_count` garments cut from a shop fabric in the price range.
+-- Retiring one with `is_active` leaves past sales alone.
+CREATE TABLE packages (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    name TEXT NOT NULL UNIQUE,
+    price NUMERIC(10, 2) NOT NULL CHECK (price >= 0),
+    thobe_count INTEGER NOT NULL DEFAULT 0 CHECK (thobe_count >= 0),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    -- Thobe fabrics qualify by their normal price; NULL leaves that end open.
+    min_fabric_price NUMERIC(10, 2) CHECK (min_fabric_price >= 0),
+    max_fabric_price NUMERIC(10, 2) CHECK (max_fabric_price >= 0),
+    CHECK (min_fabric_price <= max_fabric_price)
+);
+
+-- One package as sold on an invoice, with its name and price at the time. Its
+-- contents are ordinary orders and product lines pointing back here, each
+-- priced at its share of `price`.
+CREATE TABLE invoice_packages (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    invoice_id UUID NOT NULL REFERENCES invoices(id),
+    package_id UUID NOT NULL REFERENCES packages(id),
+    name TEXT NOT NULL,
+    price NUMERIC(10, 2) NOT NULL CHECK (price >= 0),
+    -- The fabric range as sold, so a later catalog edit cannot change it.
+    min_fabric_price NUMERIC(10, 2),
+    max_fabric_price NUMERIC(10, 2)
+);
+
 CREATE TABLE orders (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     measurement_id UUID NOT NULL REFERENCES measurements(id),
@@ -276,7 +323,9 @@ CREATE TABLE orders (
     -- between locations, which is what a `requires_delivery` stage tracks.
     production_branch_id UUID REFERENCES branch(id),
     -- The stock deduction location is fixed even when production is reassigned.
-    material_stock_branch_id UUID REFERENCES branch(id)
+    material_stock_branch_id UUID REFERENCES branch(id),
+    -- Set when the garment was sold as part of a package.
+    invoice_package_id UUID REFERENCES invoice_packages(id)
 );
 
 -- Every payment against an invoice, in the order it was taken: advances at
@@ -405,6 +454,14 @@ CREATE TABLE product_stock (
     UNIQUE (product_id, branch_id)
 );
 
+CREATE TABLE package_products (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    package_id UUID NOT NULL REFERENCES packages(id),
+    product_id UUID NOT NULL REFERENCES products(id),
+    quantity NUMERIC(10, 2) NOT NULL CHECK (quantity > 0),
+    UNIQUE (package_id, product_id)
+);
+
 -- Stored value. `balance` is decremented as the card is spent across invoices,
 -- so it outlives the sale that created it. The invoice that sold a card is
 -- found through invoice_items rather than duplicated here.
@@ -466,6 +523,9 @@ CREATE TABLE invoice_items (
     quantity NUMERIC(10, 2) NOT NULL DEFAULT 1,
     unit_price NUMERIC(10, 2) NOT NULL,
     line_total NUMERIC(10, 2) NOT NULL,
+    -- Set on the product lines a package expanded into.
+    invoice_package_id UUID REFERENCES invoice_packages(id)
+        CHECK (invoice_package_id IS NULL OR kind = 'product'),
     CHECK (
         (kind = 'product' AND product_id IS NOT NULL AND gift_card_id IS NULL AND material_id IS NULL)
         OR (kind = 'gift_card' AND gift_card_id IS NOT NULL AND product_id IS NULL AND material_id IS NULL)

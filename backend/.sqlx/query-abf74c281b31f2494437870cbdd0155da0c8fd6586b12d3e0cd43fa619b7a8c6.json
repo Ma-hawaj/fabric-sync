@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO material_families (name, junior_price, normal_price, large_price)\n        VALUES ($1, $2::float8, $3::float8, $4::float8)\n        RETURNING id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Float8",
+        "Float8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "abf74c281b31f2494437870cbdd0155da0c8fd6586b12d3e0cd43fa619b7a8c6"
+}

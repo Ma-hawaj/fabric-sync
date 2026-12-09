@@ -35,6 +35,7 @@ export function useCreateInvoice() {
       // balance on existing ones.
       void queryClient.invalidateQueries({ queryKey: ['products'] })
       void queryClient.invalidateQueries({ queryKey: ['materials'] })
+      void queryClient.invalidateQueries({ queryKey: ['material-groups'] })
       void queryClient.invalidateQueries({ queryKey: ['invoice-material'] })
       void queryClient.invalidateQueries({
         queryKey: ['invoice-order-material'],

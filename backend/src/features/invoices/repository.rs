@@ -8,15 +8,17 @@ use crate::{
 
 use super::types::{
     CreateInvoiceInput, CreateMaterialLineInput, CreateOrderInput, CreateProductLineInput,
-    InvoiceDetailLine, InvoiceEdit, InvoiceEditCustomer, InvoiceEditGiftCardLine,
-    InvoiceEditMaterialLine, InvoiceEditOrder, InvoiceEditProductLine, InvoiceEditRedemption,
-    InvoiceLineKind, InvoiceListItem, InvoiceParty, InvoicePayment, InvoiceRecord,
-    InvoiceRedemptionLine, OrderDesignValues, RecordPaymentInput,
+    InvoiceDetailLine, InvoiceDetailPackage, InvoiceEdit, InvoiceEditCustomer,
+    InvoiceEditGiftCardLine, InvoiceEditMaterialLine, InvoiceEditOrder, InvoiceEditPackage,
+    InvoiceEditPackageProduct, InvoiceEditProductLine, InvoiceEditRedemption, InvoiceLineKind,
+    InvoiceListItem, InvoiceParty, InvoicePayment, InvoiceRecord, InvoiceRedemptionLine,
+    OrderDesignValues, RecordPaymentInput,
 };
 use crate::features::customers::types::CreateMeasurementInput;
 
 /// Everything `GET /invoices/:id` reads, before the totals are worked out.
 pub struct InvoiceDetailRows {
+    pub packages: Vec<InvoiceDetailPackage>,
     pub invoice: InvoiceRecord,
     pub lines: Vec<InvoiceDetailLine>,
     pub redemptions: Vec<InvoiceRedemptionLine>,
@@ -108,6 +110,13 @@ pub async fn fetch_invoice_detail(
     state: &AppState,
     invoice_id: Uuid,
 ) -> Result<Option<InvoiceDetailRows>, sqlx::Error> {
+    // One snapshot for every query below: an edit committing between two of
+    // them would otherwise pair old lines with new package ids, and the
+    // printed invoice would drop the lines that match neither.
+    let mut tx = state.db().begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+        .execute(&mut *tx)
+        .await?;
     let Some(invoice) = sqlx::query!(
         r#"
         SELECT
@@ -184,7 +193,7 @@ pub async fn fetch_invoice_detail(
         "#,
         invoice_id,
     )
-    .fetch_optional(state.db())
+    .fetch_optional(&mut *tx)
     .await?
     else {
         return Ok(None);
@@ -197,6 +206,7 @@ pub async fn fetch_invoice_detail(
         SELECT
             o.id AS order_id,
             c.id AS customer_id,
+            o.invoice_package_id,
             c.name AS customer_name,
             c.mobile_no AS customer_mobile_no,
             c.address AS customer_address,
@@ -225,13 +235,14 @@ pub async fn fetch_invoice_detail(
         "#,
         invoice_id,
     )
-    .fetch_all(state.db())
+    .fetch_all(&mut *tx)
     .await?;
 
     let items = sqlx::query!(
         r#"
         SELECT
             kind,
+            invoice_package_id,
             unit,
             description,
             quantity::float8 AS "quantity!",
@@ -243,7 +254,7 @@ pub async fn fetch_invoice_detail(
         "#,
         invoice_id,
     )
-    .fetch_all(state.db())
+    .fetch_all(&mut *tx)
     .await?;
 
     let redemptions = sqlx::query!(
@@ -256,7 +267,7 @@ pub async fn fetch_invoice_detail(
         "#,
         invoice_id,
     )
-    .fetch_all(state.db())
+    .fetch_all(&mut *tx)
     .await?;
 
     let mut lines: Vec<InvoiceDetailLine> = orders
@@ -280,6 +291,7 @@ pub async fn fetch_invoice_detail(
                 is_urgent: row.is_urgent,
                 urgent_charge: row.urgent_charge,
                 order_id: Some(row.order_id),
+                package_id: row.invoice_package_id,
                 description: row.material_name,
                 detail: order_specification(
                     design_values.thobe_type.clone(),
@@ -320,6 +332,7 @@ pub async fn fetch_invoice_detail(
         InvoiceDetailLine {
             kind,
             order_id: None,
+            package_id: row.invoice_package_id,
             is_urgent: false,
             urgent_charge: 0.0,
             description: row.description,
@@ -333,6 +346,16 @@ pub async fn fetch_invoice_detail(
             design_values: None,
         }
     }));
+
+    let packages = sqlx::query_as!(
+        InvoiceDetailPackage,
+        r#"SELECT id, name, price::float8 AS "price!" FROM invoice_packages
+            WHERE invoice_id = $1 ORDER BY id"#,
+        invoice_id,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
 
     Ok(Some(InvoiceDetailRows {
         invoice: InvoiceRecord {
@@ -382,6 +405,7 @@ pub async fn fetch_invoice_detail(
             has_adjustments: invoice.has_adjustments,
         },
         lines,
+        packages,
         redemptions: redemptions
             .into_iter()
             .map(|row| InvoiceRedemptionLine {
@@ -951,15 +975,17 @@ pub async fn insert_order(
     measurement_id: Uuid,
     order: &CreateOrderInput,
     urgent_charge: f64,
+    invoice_package_id: Option<Uuid>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
         r#"
         INSERT INTO orders (
             measurement_id, material_id, material_amount, invoice_id, price,
             thobe_type, f_pocket, s_pocket, collar, sleeve, patti, emd, more_details,
-            production_branch_id, material_source, customer_material_description, base_price, is_urgent, urgent_charge, material_stock_branch_id
+            production_branch_id, material_source, customer_material_description, base_price, is_urgent, urgent_charge, material_stock_branch_id,
+            invoice_package_id
         )
-        VALUES ($1, $2, $3::float8, $4, $5::float8, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::float8, $18, $19::float8, $20)
+        VALUES ($1, $2, $3::float8, $4, $5::float8, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::float8, $18, $19::float8, $20, $21)
         "#,
         measurement_id,
         order.material_id,
@@ -984,6 +1010,7 @@ pub async fn insert_order(
         order.is_urgent,
         urgent_charge,
         order.material_location_id,
+        invoice_package_id,
     )
     .execute(&mut **tx)
     .await?;
@@ -999,14 +1026,15 @@ pub async fn insert_product_item(
     line: &CreateProductLineInput,
     description: &str,
     line_total: f64,
+    invoice_package_id: Option<Uuid>,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
         r#"
         INSERT INTO invoice_items (
             invoice_id, kind, product_id, branch_id,
-            description, quantity, unit_price, line_total
+            description, quantity, unit_price, line_total, invoice_package_id
         )
-        VALUES ($1, 'product', $2, $3, $4, $5::float8, $6::float8, $7::float8)
+        VALUES ($1, 'product', $2, $3, $4, $5::float8, $6::float8, $7::float8, $8)
         "#,
         invoice_id,
         line.product_id,
@@ -1015,6 +1043,7 @@ pub async fn insert_product_item(
         line.quantity,
         line.unit_price,
         line_total,
+        invoice_package_id,
     )
     .execute(&mut **tx)
     .await?;
@@ -1263,6 +1292,7 @@ pub async fn fetch_invoice_edit(
         r#"
         SELECT
             o.id AS original_order_id,
+            o.invoice_package_id,
             m.customer_id,
             c.customer_number,
             c.name AS customer_name,
@@ -1379,6 +1409,7 @@ pub async fn fetch_invoice_edit(
         };
         let order = InvoiceEditOrder {
             original_order_id: row.original_order_id,
+            package_key: row.invoice_package_id,
             base_price: row.base_price,
             material_id: row.material_id,
             material_source: row.material_source.clone(),
@@ -1446,7 +1477,7 @@ pub async fn fetch_invoice_edit(
         LEFT JOIN product_stock ps
             ON ps.product_id = ii.product_id
             AND ps.branch_id = ii.branch_id
-        WHERE invoice_id = $1 AND kind = 'product'
+        WHERE invoice_id = $1 AND kind = 'product' AND invoice_package_id IS NULL
         ORDER BY ii.id
         "#,
         invoice_id,
@@ -1504,6 +1535,7 @@ pub async fn fetch_invoice_edit(
         payments,
         customer_id: header.customer_id,
         customers,
+        packages: edit_packages(state.db(), invoice_id).await?,
         materials: material_lines(state.db(), invoice_id).await?,
         products: product_rows
             .into_iter()
@@ -2000,7 +2032,7 @@ pub async fn saved_order_prices(
 ) -> Result<Vec<super::types::SavedOrderPricing>, sqlx::Error> {
     sqlx::query_as!(
         super::types::SavedOrderPricing,
-        r#"SELECT id, material_source, material_id, material_amount::float8 AS "material_amount!",
+        r#"SELECT id, invoice_package_id, material_source, material_id, material_amount::float8 AS "material_amount!",
             is_urgent, thobe_type, f_pocket, s_pocket, collar, sleeve, patti, emd,
             base_price::float8 AS "base_price!", price::float8 AS "price!",
             urgent_charge::float8 AS "urgent_charge!"
@@ -2024,4 +2056,107 @@ pub async fn original_item_ids(
     .into_iter()
     .map(|row| (row.id, row.kind))
     .collect())
+}
+
+/// The packages as sold: price and contents come from the invoice's own rows,
+/// so a later catalog edit cannot rewrite them. The allowed fabrics are the
+/// catalog's current ones plus any this sale already used.
+pub async fn edit_packages<'e>(
+    db: impl sqlx::PgExecutor<'e>,
+    invoice_id: Uuid,
+) -> Result<Vec<InvoiceEditPackage>, sqlx::Error> {
+    let rows = sqlx::query!(
+        r#"
+        SELECT
+            k.id,
+            k.package_id,
+            k.name,
+            k.price::float8 AS "price!",
+            (SELECT count(*) FROM orders o WHERE o.invoice_package_id = k.id) AS "thobe_count!",
+            stock.branch_id AS "branch_id?",
+            stock.branch_name AS "branch_name?",
+            COALESCE((
+                SELECT json_agg(json_build_object(
+                    'productId', ii.product_id,
+                    'name', ii.description,
+                    'quantity', ii.quantity,
+                    'shareTotal', ii.line_total
+                ) ORDER BY ii.id)
+                FROM invoice_items ii WHERE ii.invoice_package_id = k.id
+            ), '[]') AS "products!: sqlx::types::Json<Vec<InvoiceEditPackageProduct>>",
+            k.min_fabric_price::float8 AS min_fabric_price,
+            k.max_fabric_price::float8 AS max_fabric_price,
+            ARRAY(
+                SELECT DISTINCT material_id FROM orders
+                WHERE invoice_package_id = k.id AND material_id IS NOT NULL
+            ) AS "kept_material_ids!: Vec<Uuid>"
+        FROM invoice_packages k
+        LEFT JOIN LATERAL (
+            SELECT ii.branch_id, b.name AS branch_name
+            FROM invoice_items ii JOIN branch b ON b.id = ii.branch_id
+            WHERE ii.invoice_package_id = k.id
+            LIMIT 1
+        ) stock ON true
+        WHERE k.invoice_id = $1
+        ORDER BY k.id
+        "#,
+        invoice_id,
+    )
+    .fetch_all(db)
+    .await?;
+
+    Ok(rows
+        .into_iter()
+        .map(|row| InvoiceEditPackage {
+            key: row.id,
+            original_package_id: row.id,
+            package_id: row.package_id,
+            name: row.name,
+            price: row.price,
+            thobe_count: row.thobe_count,
+            branch_id: row.branch_id,
+            branch_name: row.branch_name,
+            products: row.products.0,
+            min_fabric_price: row.min_fabric_price,
+            max_fabric_price: row.max_fabric_price,
+            kept_material_ids: row.kept_material_ids,
+        })
+        .collect())
+}
+
+pub async fn insert_invoice_package(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    package_id: Uuid,
+    name: &str,
+    price: f64,
+    fabric_price: crate::features::packages::types::FabricPriceRange,
+) -> Result<Uuid, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"INSERT INTO invoice_packages
+            (invoice_id, package_id, name, price, min_fabric_price, max_fabric_price)
+        VALUES ($1, $2, $3, $4::float8, $5::float8, $6::float8) RETURNING id"#,
+        invoice_id,
+        package_id,
+        name,
+        price,
+        fabric_price.min,
+        fabric_price.max,
+    )
+    .fetch_one(&mut **tx)
+    .await
+}
+
+/// Runs after the orders and items pointing at these rows are gone.
+pub async fn delete_invoice_packages(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "DELETE FROM invoice_packages WHERE invoice_id = $1",
+        invoice_id
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }

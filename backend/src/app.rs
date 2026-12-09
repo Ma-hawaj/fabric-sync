@@ -7,8 +7,9 @@ use tower_http::{
 use crate::{
     auth,
     features::{
-        customers, design_options, gift_cards, health, invoices, locations, materials,
-        notifications, order_stages, orders, preferences, pricing, products, returns, users,
+        customers, design_options, gift_cards, health, invoices, locations, material_families,
+        materials, notifications, order_stages, orders, packages, preferences, pricing, products,
+        returns, users,
     },
     request_log,
     state::AppState,
@@ -57,6 +58,12 @@ pub fn router(state: AppState) -> Router {
             )),
         )
         .merge(
+            material_families::router().route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                auth::require_auth,
+            )),
+        )
+        .merge(
             locations::router().route_layer(middleware::from_fn_with_state(
                 state.clone(),
                 auth::require_auth,
@@ -74,6 +81,12 @@ pub fn router(state: AppState) -> Router {
         )))
         .merge(
             products::router().route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                auth::require_auth,
+            )),
+        )
+        .merge(
+            packages::router().route_layer(middleware::from_fn_with_state(
                 state.clone(),
                 auth::require_auth,
             )),

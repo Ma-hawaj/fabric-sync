@@ -15,7 +15,10 @@ SQLx applies the files in version order:
    taxable/VAT amounts so later configuration changes cannot alter issued tax figures. The invoice charge column stores the computed sum of its
    order charges. Numeric measurements use three decimal places to preserve
    eighth-inch fractions. Armhole has an optional second number
-   (`armhole_second`) for armholes recorded as two ("22-33"). Gift card recipient names and phone numbers are
+   (`armhole_second`) for armholes recorded as two ("22-33"). Fabric families
+   (`material_families`, names unique ignoring case) own the junior/normal/large price their colours share;
+   `materials.family_id` links a colour to its family, and a colour's own
+   prices are an optional override (effective price `COALESCE(colour, family)`). Gift card recipient names and phone numbers are
    declared here. Direct material sales are invoice items with a material reference,
    the stock location, and a description/unit snapshot; they share the existing
    return-credit and refund tables. Gift-card issuer attribution, replacement
@@ -29,6 +32,10 @@ SQLx applies the files in version order:
     constraints remain enforced. The staff-editable design catalog carries a
     per-category default flag, backed by a partial unique index so new invoices
     preselect exactly one choice per design slot.
+
+    Packages (a staff-edited catalog of products and garments at one price) are
+    part of the baseline: a sold package is an `invoice_packages` row that its
+    orders and product lines point back to.
 
  2. `0002_notification_schema.sql` creates immutable notification requests, PDF and
     JPEG artifacts (invoice PDFs, invoice-linked ready cards and gift-card JPEGs),

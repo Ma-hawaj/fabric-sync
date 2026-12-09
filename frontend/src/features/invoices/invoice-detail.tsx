@@ -289,6 +289,18 @@ export function InvoiceDetailPage({ invoiceId }: { invoiceId: string }) {
                           </CustomerLink>
                         </div>
                       )}
+                      {detail.packages
+                        ?.filter((item) => item.id === line.packageId)
+                        .map((item) => (
+                          <div
+                            key={item.id}
+                            className="text-xs text-muted-foreground"
+                          >
+                            Part of {item.name} (
+                            {currencyFormatter.format(item.price)}); the amount
+                            shown is this line’s share.
+                          </div>
+                        ))}
                       {line.urgentCharge > 0 && (
                         <div className="text-xs text-muted-foreground">
                           Urgent charge for this order (incl. VAT):{' '}

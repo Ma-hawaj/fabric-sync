@@ -21,7 +21,12 @@ export function useTransferStock() {
       ).data,
     onSuccess: () => {
       // Moving stock also changes which production location can be inferred.
-      for (const key of ['materials', 'invoice-order-material', 'orders'])
+      for (const key of [
+        'materials',
+        'material-groups',
+        'invoice-order-material',
+        'orders',
+      ])
         void queryClient.invalidateQueries({ queryKey: [key] })
     },
   })

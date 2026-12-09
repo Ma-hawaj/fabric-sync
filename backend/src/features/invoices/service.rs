@@ -21,7 +21,7 @@ use crate::{
 use uuid::Uuid;
 
 use super::{
-    repository,
+    packages, repository,
     types::{
         CollectedInvoice, CreateGiftCardLineInput, CreateInvoiceInput, CreateMaterialLineInput,
         CreateOrderInput, CreateProductLineInput, CreatedInvoice, DiscountUnit,
@@ -101,6 +101,7 @@ pub async fn get_invoice(state: &AppState, invoice_id: Uuid) -> Result<InvoiceDe
         collected_order_count: invoice.collected_order_count,
         last_collected_at: invoice.last_collected_at,
         lines: rows.lines,
+        packages: rows.packages,
         redemptions: rows.redemptions,
         payments,
         has_adjustments: invoice.has_adjustments,
@@ -355,7 +356,8 @@ fn round2(value: f64) -> f64 {
 // Unlike an order, whose price is the whole line, a product line is priced per
 // unit and multiplied out.
 fn product_line_total(line: &CreateProductLineInput) -> f64 {
-    round2(line.quantity * line.unit_price)
+    line.share_total
+        .unwrap_or_else(|| round2(line.quantity * line.unit_price))
 }
 
 fn material_line_total(line: &CreateMaterialLineInput) -> f64 {
@@ -575,6 +577,22 @@ fn validate_original_ids(
     Ok(())
 }
 
+/// The saved prices an edit keeps: an unchanged order sold outside a package,
+/// before and after.
+fn retained_pricing<'a>(
+    order: &CreateOrderInput,
+    saved: &'a HashMap<Uuid, super::types::SavedOrderPricing>,
+) -> Option<&'a super::types::SavedOrderPricing> {
+    order
+        .original_order_id
+        .and_then(|id| saved.get(&id))
+        .filter(|old| {
+            order.package_key.is_none()
+                && old.invoice_package_id.is_none()
+                && same_order_pricing(order, old)
+        })
+}
+
 /// Price new or changed orders from the catalog; unknown fabric must retain saved pricing.
 fn price_order(
     order: &mut CreateOrderInput,
@@ -590,12 +608,20 @@ fn price_order(
             let prices = materials
                 .get(&id)
                 .ok_or_else(|| AppError::BadRequest(format!("no material with id {id}")))?;
-            let (junior, normal, large) = prices.ok_or_else(|| {
-                AppError::BadRequest(
-                    "configure all three prices for this material before invoicing it".into(),
-                )
-            })?;
-            tier_price(order.material_amount, junior, normal, large)
+            match *prices {
+                Some((junior, normal, large)) => {
+                    tier_price(order.material_amount, junior, normal, large)
+                }
+                // A package's price covers its fabric, and an "Any fabric"
+                // package admits one with no catalog price: it only weighs
+                // nothing when the package price is split.
+                None if order.package_key.is_some() => 0.0,
+                None => {
+                    return Err(AppError::BadRequest(
+                        "configure all three prices for this material before invoicing it".into(),
+                    ));
+                }
+            }
         }
         MaterialSource::Customer => {
             let base = order
@@ -648,24 +674,17 @@ async fn resolve_order_prices(
         .iter_mut()
         .flat_map(|customer| &mut customer.orders)
     {
-        if let Some(old) = order.original_order_id.and_then(|id| saved.get(&id)) {
-            if same_order_pricing(order, old) {
-                order.base_price = old.base_price;
-                order.price = old.price;
-                order.urgent_charge = old.urgent_charge;
-            }
+        if let Some(old) = retained_pricing(order, saved) {
+            order.base_price = old.base_price;
+            order.price = old.price;
+            order.urgent_charge = old.urgent_charge;
         }
     }
     let orders: Vec<&CreateOrderInput> = input
         .customers
         .iter()
         .flat_map(|customer| &customer.orders)
-        .filter(|order| {
-            !order
-                .original_order_id
-                .and_then(|id| saved.get(&id))
-                .is_some_and(|old| same_order_pricing(order, old))
-        })
+        .filter(|order| retained_pricing(order, saved).is_none())
         .collect();
     if orders.is_empty() {
         return Ok(());
@@ -674,26 +693,9 @@ async fn resolve_order_prices(
         .iter()
         .filter_map(|order| order.material_id)
         .collect();
-    let material_rows = sqlx::query!(
-        r#"SELECT id, junior_price::float8 AS junior_price,
-            normal_price::float8 AS normal_price, large_price::float8 AS large_price
-        FROM materials WHERE id = ANY($1)"#,
-        &ids,
-    )
-    .fetch_all(&mut **tx)
-    .await?;
-    let materials: HashMap<_, _> = material_rows
-        .into_iter()
-        .map(|row| {
-            (
-                row.id,
-                row.junior_price
-                    .zip(row.normal_price)
-                    .zip(row.large_price)
-                    .map(|((j, n), l)| (j, n, l)),
-            )
-        })
-        .collect();
+    // The colour's own price, else its fabric family's — the same rule the
+    // inventory list shows.
+    let materials = crate::features::materials::repository::effective_prices(tx, &ids).await?;
     let pairs: HashSet<_> = orders
         .iter()
         .flat_map(|order| selected_designs(order))
@@ -721,19 +723,28 @@ async fn resolve_order_prices(
         .iter_mut()
         .flat_map(|customer| &mut customer.orders)
     {
-        if order
-            .original_order_id
-            .and_then(|id| saved.get(&id))
-            .is_some_and(|old| same_order_pricing(order, old))
-        {
+        if retained_pricing(order, saved).is_some() {
             continue;
         }
         price_order(order, &materials, &designs, customer_material_base_price)?;
-        order.urgent_charge = crate::features::pricing::service::urgent_charge(
-            order.price,
-            order.is_urgent,
-            urgent_rule,
-        )?;
+        // A packaged garment is repriced to weigh its share again, but an
+        // unchanged one keeps the urgent charge it was sold with.
+        let kept_urgent = order
+            .original_order_id
+            .and_then(|id| saved.get(&id))
+            .filter(|old| {
+                order.package_key.is_some()
+                    && old.invoice_package_id.is_some()
+                    && same_order_pricing(order, old)
+            });
+        order.urgent_charge = match kept_urgent {
+            Some(old) => old.urgent_charge,
+            None => crate::features::pricing::service::urgent_charge(
+                order.price,
+                order.is_urgent,
+                urgent_rule,
+            )?,
+        };
     }
     Ok(())
 }
@@ -1107,6 +1118,16 @@ mod tests {
     }
 
     #[test]
+    fn a_package_thobe_can_use_an_unpriced_fabric() {
+        let mut garment: CreateOrderInput = serde_json::from_value(order(0.0)).unwrap();
+        let materials = HashMap::from([(garment.material_id.unwrap(), None)]);
+        assert!(price_order(&mut garment, &materials, &HashMap::new(), None).is_err());
+        garment.package_key = Some("a".into());
+        price_order(&mut garment, &materials, &HashMap::new(), None).unwrap();
+        assert_eq!((garment.base_price, garment.price), (0.0, 0.0));
+    }
+
+    #[test]
     fn customer_fabric_uses_the_fixed_base_and_ignores_client_prices() {
         let mut raw = order(9999.0);
         raw["materialSource"] = serde_json::json!("customer");
@@ -1189,6 +1210,7 @@ mod tests {
             base_price: 15.0,
             price: 15.0,
             urgent_charge: 0.0,
+            invoice_package_id: None,
         };
         assert!(same_order_pricing(&garment, &saved));
         garment.customer_material_base_price = Some(15.0);
@@ -2224,6 +2246,7 @@ async fn write_customer_orders(
     invoice_id: Uuid,
     measurement_id: Uuid,
     orders: &[CreateOrderInput],
+    package_ids: &[Uuid],
 ) -> Result<(), AppError> {
     for order in orders {
         if !repository::is_production_location(tx, order.production_location_id).await? {
@@ -2266,6 +2289,7 @@ async fn write_customer_orders(
             measurement_id,
             order,
             round2(order.urgent_charge),
+            order.package_index.map(|index| package_ids[index]),
         )
         .await?;
     }
@@ -2307,6 +2331,7 @@ async fn write_product_lines(
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_id: Uuid,
     products: &[CreateProductLineInput],
+    package_ids: &[Uuid],
 ) -> Result<(), AppError> {
     for line in products {
         // The decrement is guarded in SQL, so `None` means the location either
@@ -2338,6 +2363,7 @@ async fn write_product_lines(
             line,
             &description,
             product_line_total(line),
+            line.package_index.map(|index| package_ids[index]),
         )
         .await?;
     }
@@ -2460,6 +2486,8 @@ pub async fn create_invoice(
         &HashMap::new(),
     )
     .await?;
+    let sold_packages =
+        packages::resolve_packages(&mut tx, &mut input, &[], &HashMap::new()).await?;
     resolve_delivery_charge(&mut input, state.delivery_charge()?, None)?;
     validate(&input)?;
 
@@ -2493,14 +2521,22 @@ pub async fn create_invoice(
         .await?;
     }
 
+    let package_ids = packages::insert_packages(&mut tx, invoice_id, &sold_packages).await?;
     for customer in &input.customers {
         let customer_id = resolve_customer_id(&mut tx, customer).await?;
         let measurement_id =
             resolve_measurement(&mut tx, customer_id, &customer.measurement, &[]).await?;
-        write_customer_orders(&mut tx, invoice_id, measurement_id, &customer.orders).await?;
+        write_customer_orders(
+            &mut tx,
+            invoice_id,
+            measurement_id,
+            &customer.orders,
+            &package_ids,
+        )
+        .await?;
     }
 
-    write_product_lines(&mut tx, invoice_id, &input.products).await?;
+    write_product_lines(&mut tx, invoice_id, &input.products, &package_ids).await?;
     write_material_lines(&mut tx, invoice_id, &input.materials).await?;
 
     let gift_cards = write_gift_card_sales(
@@ -2819,6 +2855,9 @@ pub async fn update_invoice(
         &saved,
     )
     .await?;
+    let saved_packages = repository::edit_packages(&mut *tx, invoice_id).await?;
+    let sold_packages =
+        packages::resolve_packages(&mut tx, &mut input, &saved_packages, &saved).await?;
     resolve_delivery_charge(&mut input, state.delivery_charge()?, Some(&locked))?;
     validate(&input)?;
 
@@ -2925,6 +2964,7 @@ pub async fn update_invoice(
     repository::delete_redemptions(&mut tx, invoice_id).await?;
     repository::delete_orders(&mut tx, invoice_id).await?;
     repository::delete_items(&mut tx, invoice_id).await?;
+    repository::delete_invoice_packages(&mut tx, invoice_id).await?;
     let sold_ids: Vec<Uuid> = gift_sales.iter().map(|sale| sale.gift_card_id).collect();
     if !sold_ids.is_empty() {
         repository::delete_gift_cards(&mut tx, &sold_ids).await?;
@@ -2933,6 +2973,7 @@ pub async fn update_invoice(
     // Measurements are customer history, including records created before
     // this invoice. Reuse unchanged snapshots, append changed values, and
     // retain records even when their customer block has been removed.
+    let package_ids = packages::insert_packages(&mut tx, invoice_id, &sold_packages).await?;
     for customer in &input.customers {
         let customer_id = resolve_customer_id(&mut tx, customer).await?;
         let old_ids: Vec<Uuid> = measurement_refs
@@ -2942,10 +2983,17 @@ pub async fn update_invoice(
             .collect();
         let measurement_id =
             resolve_measurement(&mut tx, customer_id, &customer.measurement, &old_ids).await?;
-        write_customer_orders(&mut tx, invoice_id, measurement_id, &customer.orders).await?;
+        write_customer_orders(
+            &mut tx,
+            invoice_id,
+            measurement_id,
+            &customer.orders,
+            &package_ids,
+        )
+        .await?;
     }
 
-    write_product_lines(&mut tx, invoice_id, &input.products).await?;
+    write_product_lines(&mut tx, invoice_id, &input.products, &package_ids).await?;
     write_material_lines(&mut tx, invoice_id, &input.materials).await?;
 
     // Only this invoice's previously issued codes can survive an edit.

@@ -1,6 +1,7 @@
 pub(crate) mod designs;
 pub(crate) mod document;
 mod handlers;
+mod packages;
 mod routes;
 pub(crate) mod service;
 // Shared with the orders feature: PaymentType for the payments recorded when
@@ -17,6 +18,8 @@ mod attribution_tests;
 mod location_tests;
 #[cfg(test)]
 mod material_sale_tests;
+#[cfg(test)]
+mod package_sale_tests;
 #[cfg(test)]
 mod payment_idempotency_tests;
 #[cfg(test)]

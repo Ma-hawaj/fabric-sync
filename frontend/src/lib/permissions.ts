@@ -112,7 +112,7 @@ export function canVisit(user: Principal, pathname: string): boolean {
     editing
   )
     return hasRole(user, 'admin')
-  if (['inventory', 'products'].includes(section) && editing)
+  if (['inventory', 'products', 'packages'].includes(section) && editing)
     return hasRole(user, 'inventory')
   if (section === 'customers' && editing)
     return hasRole(user, ['sales', 'production'])

@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO invoice_packages\n            (invoice_id, package_id, name, price, min_fabric_price, max_fabric_price)\n        VALUES ($1, $2, $3, $4::float8, $5::float8, $6::float8) RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Float8",
+        "Float8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c87d21b522a92850a9737a63b815e30d4ef6841a35e65c71bfae2946c0a65527"
+}

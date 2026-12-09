@@ -256,3 +256,22 @@ describe('saved order pricing', () => {
     ).toBe(false)
   })
 })
+
+describe('packaged garment pricing', () => {
+  const unpriced: Material = {
+    ...material,
+    juniorPrice: null,
+    normalPrice: null,
+    largePrice: null,
+  }
+
+  it('lets a package thobe use a fabric with no catalog price', () => {
+    expect(
+      calculateGarmentPrice({ ...draft(), packageKey: 'a' }, unpriced, []),
+    ).toMatchObject({ base: 0, total: 0 })
+  })
+
+  it('still needs a price outside a package', () => {
+    expect(calculateGarmentPrice(draft(), unpriced, [])).toBeNull()
+  })
+})

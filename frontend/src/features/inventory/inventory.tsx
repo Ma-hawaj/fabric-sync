@@ -1,6 +1,7 @@
 import { PermissionGuard } from '@/components/permission-guard'
 import { useMemo, useState } from 'react'
-import { PlusIcon } from 'lucide-react'
+import { getExpandedRowModel } from '@tanstack/react-table'
+import { LayersIcon, PlusIcon } from 'lucide-react'
 import { useDataTable } from '@/hooks/use-data-table'
 import { Button } from '@/components/ui/button'
 import { DataTable } from '@/components/data-table/data-table'
@@ -8,13 +9,18 @@ import { DataTableAdvancedToolbar } from '@/components/data-table/data-table-adv
 import { getInventoryColumns } from './components/inventory-columns'
 import { InventoryDetailsSheet } from './components/inventory-details-sheet'
 import { AddStockDialog } from './components/add-stock-dialog'
+import type { NewColourTarget } from './components/add-stock-dialog'
 import { EditMaterialDialog } from './components/edit-material-dialog'
 import { TransferStockDialog } from './components/transfer-stock-dialog'
 import { RemoveStockDialog } from './components/remove-stock-dialog'
+import { FamilyFormDialog } from './components/family-form-dialog'
+import { NewMaterialDialog } from './components/new-material-dialog'
 import { useAllLocations } from '@/features/locations/hooks/use-locations'
 import { useListParams } from '@/hooks/use-list-params'
-import { useInventory } from './hooks/use-inventory'
-import type { Material } from './types/inventory'
+import { useInventoryGroups } from './hooks/use-inventory'
+import { groupAsFamily, toInventoryRows } from './lib/inventory-rows'
+import type { InventoryRow, Material } from './types/inventory'
+import type { MaterialFamily } from './types/material-family'
 
 export function InventoryPage() {
   // Unfiltered on purpose: this facet lists where stock already sits, so a
@@ -24,47 +30,68 @@ export function InventoryPage() {
   const [addStockMaterial, setAddStockMaterial] = useState<Material | null>(
     null,
   )
+  const [addColourTo, setAddColourTo] = useState<NewColourTarget | null>(null)
   const [selectedMaterial, setSelectedMaterial] = useState<Material | null>(
     null,
   )
   const [removeMaterial, setRemoveMaterial] = useState<Material | null>(null)
-
   const [editMaterial, setEditMaterial] = useState<Material | null>(null)
   const [transferMaterial, setTransferMaterial] = useState<Material | null>(
     null,
   )
+  const [editFamily, setEditFamily] = useState<MaterialFamily | null>(null)
+  const [newMaterialOpen, setNewMaterialOpen] = useState(false)
 
   const columns = useMemo(
     () =>
-      getInventoryColumns(
-        setSelectedMaterial,
-        locations,
-        setRemoveMaterial,
-        setEditMaterial,
-        setTransferMaterial,
-        (material) => {
+      getInventoryColumns(locations, {
+        onViewStock: setSelectedMaterial,
+        onEdit: setEditMaterial,
+        onTransfer: setTransferMaterial,
+        onRemoveStock: setRemoveMaterial,
+        onAddStock: (material) => {
+          setAddColourTo(null)
           setAddStockMaterial(material)
           setAddStockOpen(true)
         },
-      ),
+        onEditFamily: (group) => setEditFamily(groupAsFamily(group)),
+        onAddColour: (group) => {
+          setAddStockMaterial(null)
+          setAddColourTo({
+            familyId: group.id,
+            familyName: group.name,
+            unit: group.unit,
+          })
+          setAddStockOpen(true)
+        },
+      }),
     [locations],
   )
 
   const { searchParams } = useListParams({ columns })
   const {
-    data: materials,
+    data: groups,
     pageCount,
     total,
     isLoading,
     isFetching,
-  } = useInventory(searchParams)
+  } = useInventoryGroups(searchParams)
+  const rows = useMemo(() => toInventoryRows(groups), [groups])
 
+  // Paged by family: a family row expands to its colours as sub-rows in the
+  // same columns. The colours arrive with the page, so expanding is instant.
   const { table } = useDataTable({
-    data: materials,
+    data: rows,
     columns,
     pageCount,
     rowCount: total,
     enableAdvancedFilter: true,
+    getRowId: (row: InventoryRow) => row.id,
+    getSubRows: (row: InventoryRow) =>
+      row.kind === 'family' ? row.colours : undefined,
+    getRowCanExpand: (row) =>
+      row.original.kind === 'family' && row.original.colours.length > 0,
+    getExpandedRowModel: getExpandedRowModel(),
     initialState: { columnPinning: { right: ['actions'] } },
   })
 
@@ -82,20 +109,29 @@ export function InventoryPage() {
             </span>
           </h1>
           <p className="mt-1.5 hidden text-sm leading-relaxed text-muted-foreground sm:block">
-            Material availability across all locations.
+            Fabric families and their colours, across all locations.
           </p>
         </div>
-        <PermissionGuard method="POST" path="/materials">
-          <Button
-            onClick={() => {
-              setAddStockMaterial(null)
-              setAddStockOpen(true)
-            }}
-          >
-            <PlusIcon className="h-4 w-4" />
-            Add Stock
-          </Button>
-        </PermissionGuard>
+        <div className="flex gap-2">
+          <PermissionGuard method="POST" path="/materials">
+            <Button variant="outline" onClick={() => setNewMaterialOpen(true)}>
+              <LayersIcon className="h-4 w-4" />
+              New Material
+            </Button>
+          </PermissionGuard>
+          <PermissionGuard method="POST" path="/materials/:id/stock">
+            <Button
+              onClick={() => {
+                setAddStockMaterial(null)
+                setAddColourTo(null)
+                setAddStockOpen(true)
+              }}
+            >
+              <PlusIcon className="h-4 w-4" />
+              Receive Stock
+            </Button>
+          </PermissionGuard>
+        </div>
       </div>
 
       <DataTable isLoading={isLoading} isFetching={isFetching} table={table}>
@@ -106,6 +142,18 @@ export function InventoryPage() {
         open={addStockOpen}
         onOpenChange={setAddStockOpen}
         material={addStockMaterial}
+        colourOf={addColourTo}
+        mode={addStockMaterial || addColourTo ? undefined : 'existing'}
+      />
+
+      <NewMaterialDialog
+        open={newMaterialOpen}
+        onOpenChange={setNewMaterialOpen}
+      />
+
+      <FamilyFormDialog
+        family={editFamily}
+        onOpenChange={(open) => !open && setEditFamily(null)}
       />
 
       <InventoryDetailsSheet

@@ -367,7 +367,10 @@ export function CustomerBlock({
                 initialMaterialForId={initialMaterialForId}
                 materialLabelForId={materialLabelForId}
                 locationLabelForId={locationLabelForId}
-                removable={ordersField.state.value.length > 1}
+                // A package's thobes leave with the package.
+                removable={
+                  !order.packageKey && ordersField.state.value.length > 1
+                }
                 onRemove={() => ordersField.removeValue(orderIndex)}
                 onDuplicate={() => {
                   const duplicate = {
@@ -375,6 +378,8 @@ export function CustomerBlock({
                     key: crypto.randomUUID(),
                     originalOrderId: undefined,
                     originalPricing: undefined,
+                    // The copy is an ordinary order: the package is full.
+                    packageKey: undefined,
                   }
                   ordersField.pushValue(duplicate)
                   workspace?.setActiveOrderKey(duplicate.key)

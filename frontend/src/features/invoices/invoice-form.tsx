@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { useNavigate } from '@tanstack/react-router'
 import {
+  BoxesIcon,
   FileDownIcon,
   GiftIcon,
   PlusIcon,
@@ -38,6 +39,13 @@ import {
 } from './components/invoice-form/invoice-workspace'
 import type { InvoiceValidationTarget } from './components/invoice-form/invoice-workspace'
 import { MaterialBlock } from './components/invoice-form/material-block'
+import { PackageBlock } from './components/invoice-form/package-block'
+import { PackagePicker } from './components/invoice-form/package-picker'
+import {
+  addPackageThobe,
+  createPackageDraft,
+  removePackageThobes,
+} from './lib/invoice-packages'
 import type { Material } from './types/materials'
 import { ProductBlock } from './components/invoice-form/product-block'
 import { useCreateInvoice } from './hooks/use-create-invoice'
@@ -409,6 +417,56 @@ export function InvoiceForm({
                 )}
               </form.Field>
 
+              <form.Field name="packages" mode="array">
+                {(packagesField) =>
+                  packagesField.state.value.length > 0 && (
+                    <section
+                      className="space-y-4 rounded-xl border border-border/60 bg-card p-4"
+                      aria-label="Packages"
+                    >
+                      <h2 className="flex items-center gap-2 text-sm font-semibold">
+                        <BoxesIcon className="size-4" />
+                        Packages
+                      </h2>
+                      {packagesField.state.value.map((item, index) => (
+                        <PackageBlock
+                          key={item.key}
+                          form={form as never}
+                          packageIndex={index}
+                          designDefaults={designDefaults}
+                          customerName={(customerIndex) => {
+                            const customer =
+                              form.state.values.customers.at(customerIndex)
+                            return (
+                              (customer?.mode === 'new'
+                                ? customer.name
+                                : pickedCustomersRef.current.get(
+                                    customer?.existingCustomerId ?? '',
+                                  )?.name) || `Customer ${customerIndex + 1}`
+                            )
+                          }}
+                          locationLabelForId={(id) =>
+                            seeds?.locationLabels.get(id) ??
+                            (id === stockDefault?.id ? stockDefault.name : null)
+                          }
+                          onRemove={() => {
+                            form.setFieldValue(
+                              'customers',
+                              removePackageThobes(
+                                form.state.values.customers,
+                                item.key,
+                                designDefaults,
+                              ),
+                            )
+                            packagesField.removeValue(index)
+                          }}
+                        />
+                      ))}
+                    </section>
+                  )
+                }
+              </form.Field>
+
               <form.Field name="materials" mode="array">
                 {(materialsField) =>
                   materialsField.state.value.length > 0 && (
@@ -556,6 +614,26 @@ export function InvoiceForm({
                   <UserPlusIcon className="size-4" />
                   Add Customer
                 </Button>
+                <PackagePicker
+                  onPick={(picked) => {
+                    const item = createPackageDraft(
+                      picked,
+                      stockDefault?.id ?? '',
+                    )
+                    form.pushFieldValue('packages', item)
+                    let customers = form.state.values.customers
+                    for (let i = 0; i < item.thobeCount; i += 1) {
+                      const added = addPackageThobe(
+                        customers,
+                        item.key,
+                        designDefaults,
+                      )
+                      customers = added.customers
+                      setActiveOrderKey(added.orderKey)
+                    }
+                    form.setFieldValue('customers', customers)
+                  }}
+                />
                 <Button
                   variant="outline"
                   type="button"

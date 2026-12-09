@@ -20,11 +20,27 @@ pub struct ColumnDef {
     /// string from this registry — never anything a client sent.
     pub sql: &'static str,
     pub kind: ColumnKind,
+    /// A different output column to filter on, when what a column is searched
+    /// by isn't what it sorts by (a fabric family sorts by its name but is
+    /// found by any of its colours' names too). `None` filters on `sql`.
+    pub filter_sql: Option<&'static str>,
 }
 
 impl ColumnDef {
     pub const fn new(sql: &'static str, kind: ColumnKind) -> Self {
-        Self { sql, kind }
+        Self {
+            sql,
+            kind,
+            filter_sql: None,
+        }
+    }
+
+    /// Filters on `filter_sql` (same kind) while still sorting on `sql`.
+    pub const fn filtered_on(self, filter_sql: &'static str) -> Self {
+        Self {
+            filter_sql: Some(filter_sql),
+            ..self
+        }
     }
 }
 

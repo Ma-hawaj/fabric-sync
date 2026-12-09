@@ -44,6 +44,33 @@ describe('inventoryFormSchema', () => {
     }
   })
 
+  it('lets a family colour leave its prices to the family unless it has its own', () => {
+    const input = values({
+      mode: 'new',
+      name: 'Zabrjad 4',
+      familyId: 'fam-1',
+      entries: [entry('loc-1', 5)],
+    })
+    expect(firstError(input)).toBeNull()
+    const error = firstError({ ...input, ownPrice: true })
+    expect(error?.message).toMatch(/nonnegative price/i)
+    expect(error?.path).toEqual(['juniorPrice'])
+  })
+
+  it('makes a colour price itself when its family has no price yet', () => {
+    const error = firstError(
+      values({
+        mode: 'new',
+        name: 'Imported 2',
+        familyId: 'fam-unpriced',
+        familyPriced: false,
+        entries: [entry('loc-1', 5)],
+      }),
+    )
+    expect(error?.message).toMatch(/nonnegative price/i)
+    expect(error?.path).toEqual(['juniorPrice'])
+  })
+
   it('passes for an existing material with one location entry', () => {
     const input = values({
       mode: 'existing',

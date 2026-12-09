@@ -13,6 +13,9 @@ pub fn router() -> Router<AppState> {
             "/materials",
             get(handlers::list_materials).post(handlers::create_material),
         )
+        // The inventory table: families with their colours nested, plus
+        // materials outside any family, paged by family.
+        .route("/material-groups", get(handlers::list_groups))
         .route(
             "/materials/:id",
             get(handlers::get_material).patch(handlers::update_material),

@@ -26,6 +26,7 @@ CREATE INDEX orders_material_id_idx ON orders (material_id);
 CREATE INDEX orders_production_branch_id_idx ON orders (production_branch_id);
 CREATE INDEX measurements_customer_id_idx ON measurements (customer_id);
 CREATE INDEX invoice_items_invoice_id_idx ON invoice_items (invoice_id);
+CREATE INDEX invoice_packages_invoice_id_idx ON invoice_packages (invoice_id);
 -- Resolve a card's original sale without scanning every invoice line and
 -- repeatedly traversing replacement history for each candidate line.
 CREATE INDEX invoice_items_gift_card_idx
@@ -45,6 +46,7 @@ CREATE INDEX order_repairs_invoice_id_idx ON order_repairs (invoice_id);
 -- Default sort orders and the columns the toolbars filter on.
 CREATE INDEX customers_name_idx ON customers (name);
 CREATE INDEX materials_name_idx ON materials (name);
+CREATE INDEX materials_family_id_idx ON materials (family_id);
 CREATE INDEX products_name_idx ON products (name);
 CREATE INDEX invoices_invoice_date_idx ON invoices (invoice_date);
 CREATE INDEX orders_status_idx ON orders (status);

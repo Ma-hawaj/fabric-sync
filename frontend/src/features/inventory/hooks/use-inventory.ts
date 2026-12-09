@@ -1,28 +1,28 @@
 import { useListQuery } from '@/hooks/use-list-query'
-import type { Material } from '../types/inventory'
+import type { Material, MaterialGroup } from '../types/inventory'
 
-const ENDPOINT = '/materials'
-const QUERY_KEY = 'materials'
 const ALL = new URLSearchParams()
 
-export function useInventory(searchParams: URLSearchParams) {
-  return useListQuery<Material>({
-    endpoint: ENDPOINT,
-    queryKey: QUERY_KEY,
+/**
+ * The inventory table: one row per fabric family (colours nested) or per
+ * material outside any family, paged by family on the server.
+ */
+export function useInventoryGroups(searchParams: URLSearchParams) {
+  return useListQuery<MaterialGroup>({
+    endpoint: '/material-groups',
+    queryKey: 'material-groups',
     searchParams,
   })
 }
 
 /**
- * The whole list, unpaginated — the form pickers need every row to populate a
- * combobox. An empty request omits `perPage`, which is what tells the API not to
- * page. The key shares the `materials` prefix with the paginated hook, so one
- * invalidation refreshes both.
+ * The whole material list, unpaginated — for pickers that genuinely need every
+ * row. An empty request omits `perPage`, which tells the API not to page.
  */
 export function useAllInventory() {
   return useListQuery<Material>({
-    endpoint: ENDPOINT,
-    queryKey: QUERY_KEY,
+    endpoint: '/materials',
+    queryKey: 'materials',
     searchParams: ALL,
   })
 }
