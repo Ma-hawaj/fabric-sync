@@ -2,7 +2,6 @@ import { useForm } from '@tanstack/react-form'
 import * as React from 'react'
 import { PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
-import { ApiError } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -92,11 +91,7 @@ function AddStockForm({
         loading:
           value.mode === 'existing' ? 'Adding stock...' : 'Adding material...',
         success: value.mode === 'existing' ? 'Stock added.' : 'Material added.',
-        // SKUs are unique (a barcode scan resolves one material from its SKU).
-        error: (error) =>
-          error instanceof ApiError && error.status === 409
-            ? 'Another material already has this SKU. Use a different one.'
-            : 'Could not save this stock. Please try again.',
+        error: 'Could not save this stock. Please try again.',
       })
 
       try {

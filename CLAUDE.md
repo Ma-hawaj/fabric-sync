@@ -218,7 +218,7 @@ On the frontend, `features/invoices/lib/print-invoice.ts` fetches that HTML and 
 
 ## Barcode and QR scanning
 
-The invoice form's "Scan item" box (`invoice-form/scan-bar.tsx`) adds products and fabrics by SKU. A USB/Bluetooth scanner works as a keyboard (types the code, presses Enter); the camera button opens `components/barcode/camera-scanner-dialog.tsx`, which lazy-loads `@zxing/browser` and needs HTTPS. There is no scan endpoint: `lib/scan-lookup.ts` queries `GET /products` (active only) and `GET /materials` through the list DSL with an exact `sku` `eq` filter, falling back to a case-insensitive exact match. `lib/scan-lines.ts` places the result — a repeat product scan adds a unit, a repeat fabric scan doesn't (fabric sells by length). `materials.sku` is unique like `products.sku` (`0006_unique_material_sku.sql`; skipped with a warning if a database already has duplicates, which then scan as "ambiguous").
+The invoice form's "Scan item" box (`invoice-form/scan-bar.tsx`) adds products and fabrics by SKU. A USB/Bluetooth scanner works as a keyboard (types the code, presses Enter); the camera button opens `components/barcode/camera-scanner-dialog.tsx`, which lazy-loads `@zxing/browser` and needs HTTPS. There is no scan endpoint: `lib/scan-lookup.ts` queries `GET /products` (active only) and `GET /materials` through the list DSL with an exact `sku` `eq` filter, falling back to a case-insensitive exact match. `lib/scan-lines.ts` places the result — a repeat product scan adds a unit, a repeat fabric scan doesn't (fabric sells by length). A code that matches more than one row (a product and a fabric sharing a SKU, or duplicate material SKUs where the database allows them) is reported as ambiguous rather than guessed.
 
 ## Packages
 

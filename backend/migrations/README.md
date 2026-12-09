@@ -54,10 +54,6 @@ SQLx applies the files in version order:
    settings (including an optional link button), durable per-customer cooldowns,
    and a message-ID-deduplicated reply queue independent of approved business
    notifications.
-6. `0006_unique_material_sku.sql` makes `materials.sku` unique (blank SKUs become
-   NULL) so a scanned barcode names one material, as `products.sku` already does.
-   If a database already holds duplicate SKUs the index is skipped with a warning
-   rather than failing startup; scans of those codes report them as ambiguous.
 
 The core schema also holds each production stage's staff list
 (`order_stage_workers`: stage id + Zitadel user id). Only those people can be
