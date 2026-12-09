@@ -37,6 +37,7 @@ export function useUpdateInvoice(invoiceId: string) {
       void queryClient.invalidateQueries({ queryKey: ['materials'] })
       void queryClient.invalidateQueries({ queryKey: ['material-groups'] })
       void queryClient.invalidateQueries({ queryKey: ['invoice-material'] })
+      void queryClient.invalidateQueries({ queryKey: ['invoice-product'] })
       void queryClient.invalidateQueries({
         queryKey: ['invoice-order-material'],
       })

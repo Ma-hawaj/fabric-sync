@@ -38,6 +38,15 @@ const SPEC: ListSpec = ListSpec {
                 array_agg(b.name ORDER BY b.name) FILTER (WHERE ms.id IS NOT NULL),
                 ARRAY[]::text[]
             ) AS location_names,
+            -- Where it can actually be sold from: active stock-holding
+            -- locations with some left. The invoice picker filters on this so
+            -- an out-of-stock material can't be chosen.
+            COALESCE(
+                array_agg(b.id::text ORDER BY b.name) FILTER (
+                    WHERE ms.quantity > 0 AND b.is_active AND b.holds_stock
+                ),
+                ARRAY[]::text[]
+            ) AS in_stock_at,
             COALESCE(
                 json_agg(
                     json_build_object(
@@ -79,6 +88,10 @@ const SPEC: ListSpec = ListSpec {
         (
             "locations",
             ColumnDef::new("location_names", ColumnKind::TextArray),
+        ),
+        (
+            "inStockAt",
+            ColumnDef::new("in_stock_at", ColumnKind::TextArray),
         ),
     ],
     default_order: "id ASC",

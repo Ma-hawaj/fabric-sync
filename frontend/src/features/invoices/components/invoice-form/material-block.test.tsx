@@ -10,6 +10,7 @@ import {
 } from '../../types/invoice-form'
 import type { InvoiceMaterialDraft } from '../../types/invoice-form'
 import type { Material } from '../../types/materials'
+import { materialStockAvailable } from '../../types/materials'
 
 const MATERIALS: Material[] = [
   {
@@ -51,6 +52,13 @@ const MATERIALS: Material[] = [
     locations: [],
   },
 ]
+// What GET /materials carries for the picker's in-stock filter.
+const MATERIAL_ROWS = MATERIALS.map((material) => ({
+  ...material,
+  inStockAt: material.locations
+    .filter(materialStockAvailable)
+    .map((stock) => stock.locationId),
+}))
 const { apiGet } = vi.hoisted(() => ({ apiGet: vi.fn() }))
 vi.mock('@/lib/api', () => ({
   apiClient: { get: apiGet },
@@ -90,7 +98,7 @@ function Harness({
         }
       : null,
   })
-  apiGet.mockImplementation(apiGetMock({ '/materials': MATERIALS }))
+  apiGet.mockImplementation(apiGetMock({ '/materials': MATERIAL_ROWS }))
   return (
     <QueryClientProvider client={client}>
       <MaterialBlock
@@ -166,14 +174,17 @@ describe('MaterialBlock stock locations', () => {
     await pickMaterial('Cotton')
     await waitFor(() => expect(draft().branchId).toBe('stock-2'))
   })
-  it('shows an empty message for a material with no stock', async () => {
+  it('does not offer a material with no stock', async () => {
     render(<Harness />)
-    await pickMaterial('Empty Fabric')
-    openInput('Sold From')
+    openInput('Material')
+    expect(await screen.findByRole('option', { name: 'Linen' })).toBeTruthy()
+    expect(screen.queryByRole('option', { name: 'Empty Fabric' })).toBeNull()
     expect(
-      await screen.findByText('This material has no stock available.'),
-    ).toBeTruthy()
-    expect(screen.queryByRole('option')).toBeNull()
+      apiGet.mock.calls.some(([url]) => {
+        const { searchParams } = new URL(String(url), 'http://localhost')
+        return (searchParams.get('filters') ?? '').includes('inStockAt')
+      }),
+    ).toBe(true)
   })
   it('keeps the saved location visible when an edited sale exhausted its stock', () => {
     render(<Harness line={{ materialId: 'linen', branchId: 'empty-stock' }} />)

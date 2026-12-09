@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { AsyncCombobox } from '@/components/form/async-combobox'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { NumberField } from '@/components/form/fields'
@@ -13,13 +13,26 @@ import { GrossVatHint } from './gross-vat-hint'
 import { InvoiceLineItem } from './invoice-line-item'
 import type { InvoiceFormApi } from '../../types/invoice-form'
 
-// Products come off the shelf only while they are on sale. A single search
+// Products come off the shelf only while they are on sale and in stock at the
+// location the sale draws from (anywhere, until one is chosen). A single search
 // field (name) rather than name+SKU because the backend joins every filter —
-// the search text and this — with one connector, so an OR of two search fields
-// cannot be ANDed with an active-only filter.
-const ACTIVE_PRODUCT_FILTER: readonly PickerFilter[] = [
-  { id: 'isActive', value: true, variant: 'boolean', operator: 'eq' },
-]
+// the search text and these — with one connector, so an OR of two search
+// fields cannot be ANDed with them.
+export function sellableProductFilters(
+  branchId: string,
+): readonly PickerFilter[] {
+  return [
+    { id: 'isActive', value: true, variant: 'boolean', operator: 'eq' },
+    branchId
+      ? {
+          id: 'inStockAt',
+          value: branchId,
+          variant: 'multiSelect',
+          operator: 'inArray',
+        }
+      : { id: 'inStockAt', value: '', variant: 'text', operator: 'isNotEmpty' },
+  ]
+}
 
 interface ProductBlockProps {
   form: InvoiceFormApi
@@ -59,6 +72,7 @@ export function ProductBlock({
   const [picked, setPicked] = useState<Product | null>(() =>
     storedProductId ? (initialProductForId?.(storedProductId) ?? null) : null,
   )
+  const filters = useMemo(() => sellableProductFilters(branchId), [branchId])
 
   return (
     <InvoiceLineItem kind="product" lineIndex={lineIndex} onRemove={onRemove}>
@@ -78,7 +92,7 @@ export function ProductBlock({
                   endpoint="/products"
                   queryKey="invoice-product"
                   searchField="name"
-                  filters={ACTIVE_PRODUCT_FILTER}
+                  filters={filters}
                   toOption={(product) => ({
                     value: product.id,
                     label: productOptionLabel(product),
@@ -97,7 +111,11 @@ export function ProductBlock({
                     )
                   }}
                   placeholder="Search product by name..."
-                  emptyMessage="No products found."
+                  emptyMessage={
+                    branchId
+                      ? `No products in stock at ${branchName}.`
+                      : 'No products in stock.'
+                  }
                 />
                 {picked && branchId && (
                   <p className="text-xs text-muted-foreground">
