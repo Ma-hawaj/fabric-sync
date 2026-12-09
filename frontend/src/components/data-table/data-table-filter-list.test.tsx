@@ -217,8 +217,8 @@ describe('advanced filter requests', () => {
   it.each([
     ['amountPaid', 'range', '25.125'],
     ['quantity', 'number', '5'],
-    ['date', 'date', '1792454400000'],
-    ['targetDate', 'dateRange', '1792540800000'],
+    ['date', 'date', '2026-10-17'],
+    ['targetDate', 'dateRange', '2026-10-18'],
   ] as const)(
     'converts %s between scalar and range operators before requesting data',
     async (id, variant, value) => {

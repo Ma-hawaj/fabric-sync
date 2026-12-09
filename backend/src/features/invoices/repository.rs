@@ -548,7 +548,10 @@ const SPEC: ListSpec = ListSpec {
             "invoiceNumber",
             ColumnDef::new("invoice_number", ColumnKind::Number),
         ),
-        ("date", ColumnDef::new("invoice_date", ColumnKind::Date)),
+        (
+            "date",
+            ColumnDef::new("invoice_date", ColumnKind::Timestamp),
+        ),
         (
             "salesAmount",
             ColumnDef::new("sales_amount", ColumnKind::Number),
@@ -604,7 +607,7 @@ const SPEC: ListSpec = ListSpec {
         ),
         (
             "lastCollectedAt",
-            ColumnDef::new("last_collected_at", ColumnKind::Date),
+            ColumnDef::new("last_collected_at", ColumnKind::Timestamp),
         ),
         (
             "receivingLocation",
