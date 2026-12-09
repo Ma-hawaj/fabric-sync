@@ -66,6 +66,26 @@
   },
   {
     "method": "GET",
+    "path": "/material-groups",
+    "roles": ["sales", "production", "inventory"]
+  },
+  {
+    "method": "GET",
+    "path": "/material-families",
+    "roles": ["sales", "production", "inventory"]
+  },
+  {
+    "method": "POST",
+    "path": "/material-families",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "PATCH",
+    "path": "/material-families/:id",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "GET",
     "path": "/products",
     "roles": ["sales", "inventory"]
   },
@@ -142,12 +162,12 @@
   {
     "method": "POST",
     "path": "/design-options",
-    "roles": ["admin"]
+    "roles": ["manager"]
   },
   {
     "method": "PATCH",
     "path": "/design-options/:id",
-    "roles": ["admin"]
+    "roles": ["manager"]
   },
   {
     "method": "GET",

@@ -46,6 +46,7 @@ CREATE INDEX order_repairs_invoice_id_idx ON order_repairs (invoice_id);
 -- Default sort orders and the columns the toolbars filter on.
 CREATE INDEX customers_name_idx ON customers (name);
 CREATE INDEX materials_name_idx ON materials (name);
+CREATE INDEX materials_family_id_idx ON materials (family_id);
 CREATE INDEX products_name_idx ON products (name);
 CREATE INDEX invoices_invoice_date_idx ON invoices (invoice_date);
 CREATE INDEX orders_status_idx ON orders (status);

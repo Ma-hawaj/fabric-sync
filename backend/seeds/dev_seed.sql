@@ -12,6 +12,7 @@
 --   0003 materials       0008 invoices         000d order_repairs
 --   0004 material_stock  0009 orders           000e order_stage_progress
 --   0005 products        000a gift_cards       000f packages
+--   0010 material_families
 --
 -- order_stages is not seeded here: the six stages ship in reference_data.sql
 -- so every environment has them, dev or not. Everything below that needs a
@@ -48,6 +49,21 @@ WHERE id IN (
     '019a0000-0003-7000-8000-000000000003', '019a0000-0003-7000-8000-000000000004',
     '019a0000-0003-7000-8000-000000000005', '019a0000-0003-7000-8000-000000000006'
 );
+
+-- A fabric family: three colours of one fabric sharing the family price, one
+-- of them (the heavier weave) carrying its own price as an override.
+INSERT INTO material_families (id, name, junior_price, normal_price, large_price) VALUES
+    ('019a0000-0010-7000-8000-000000000001', 'Zabrjad', 14, 20, 22);
+
+INSERT INTO materials (id, name, sku, unit, family_id, junior_price, normal_price, large_price) VALUES
+    ('019a0000-0003-7000-8000-000000000101', 'Zabrjad 1', 'GS160-1', 'meters', '019a0000-0010-7000-8000-000000000001', NULL, NULL, NULL),
+    ('019a0000-0003-7000-8000-000000000102', 'Zabrjad 2', 'GS160-2', 'meters', '019a0000-0010-7000-8000-000000000001', NULL, NULL, NULL),
+    ('019a0000-0003-7000-8000-000000000103', 'Zabrjad 3', 'GS160-3', 'meters', '019a0000-0010-7000-8000-000000000001', 18, 25, 27);
+
+INSERT INTO material_stock (id, material_id, branch_id, quantity) VALUES
+    ('019a0000-0004-7000-8000-000000000101', '019a0000-0003-7000-8000-000000000101', '019a0000-0001-7000-8000-000000000001', 40.00),
+    ('019a0000-0004-7000-8000-000000000102', '019a0000-0003-7000-8000-000000000102', '019a0000-0001-7000-8000-000000000001', 22.86),
+    ('019a0000-0004-7000-8000-000000000103', '019a0000-0003-7000-8000-000000000103', '019a0000-0001-7000-8000-000000000001', 15.50);
 
 -- Some materials sit at more than one location, which is the case the
 -- per-material/location stock table exists for.

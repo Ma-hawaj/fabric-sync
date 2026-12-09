@@ -46,6 +46,7 @@ function useAdjustment<T>(path: string) {
           'orders',
           'products',
           'materials',
+          'material-groups',
           'invoice-material',
           'invoice-order-material',
           'gift-cards',

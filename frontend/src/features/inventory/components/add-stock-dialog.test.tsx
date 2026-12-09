@@ -4,7 +4,38 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { apiGetMock } from '@/lib/list-fixtures'
 import { typeSearchText } from '@/lib/test-events'
 import { AddStockDialog } from './add-stock-dialog'
+import type { NewColourTarget } from './add-stock-dialog'
 import type { Material } from '../types/inventory'
+
+const FAMILIES = [
+  {
+    id: 'fam-1',
+    name: 'Cotton Poplin',
+    juniorPrice: 14,
+    normalPrice: 20,
+    largePrice: 22,
+    colourCount: 1,
+    overrideCount: 0,
+    totalQuantity: 120,
+  },
+]
+
+const UNPRICED_FAMILY = {
+  id: 'fam-2',
+  name: 'Imported Linen',
+  juniorPrice: null,
+  normalPrice: null,
+  largePrice: null,
+  colourCount: 1,
+  overrideCount: 0,
+  totalQuantity: 0,
+}
+
+const COTTON_FAMILY: NewColourTarget = {
+  familyId: 'fam-1',
+  familyName: 'Cotton Poplin',
+  unit: 'meters',
+}
 
 const MATERIALS: Material[] = [
   {
@@ -15,7 +46,9 @@ const MATERIALS: Material[] = [
     juniorPrice: 10,
     normalPrice: 20,
     largePrice: 30,
+    familyId: 'fam-1',
     family: 'Cotton Poplin',
+    priceOverridden: false,
     locations: [
       { locationId: 'loc-1', location: 'Main Warehouse', quantity: 100 },
       { locationId: 'loc-2', location: 'Downtown Branch', quantity: 20 },
@@ -29,7 +62,9 @@ const MATERIALS: Material[] = [
     juniorPrice: 10,
     normalPrice: 20,
     largePrice: 30,
-    family: 'Wool Blend',
+    familyId: null,
+    family: null,
+    priceOverridden: false,
     locations: [],
   },
 ]
@@ -46,12 +81,17 @@ vi.mock('@/lib/api', () => ({
   ApiError: class ApiError extends Error {},
 }))
 
-function renderDialog(material?: Material) {
+function renderDialog(
+  material?: Material,
+  colourOf?: NewColourTarget,
+  mode?: 'existing',
+) {
   const onOpenChange = vi.fn()
   apiPost.mockReset().mockResolvedValue({ data: MATERIALS[0] })
   apiGet.mockClear().mockImplementation(
     apiGetMock({
       '/materials': MATERIALS,
+      '/material-families': [...FAMILIES, UNPRICED_FAMILY],
       '/locations': [
         {
           id: 'loc-1',
@@ -80,7 +120,13 @@ function renderDialog(material?: Material) {
   }
   render(
     <QueryClientProvider client={client}>
-      <AddStockDialog open material={material} onOpenChange={onOpenChange} />
+      <AddStockDialog
+        open
+        material={material}
+        colourOf={colourOf}
+        mode={mode}
+        onOpenChange={onOpenChange}
+      />
     </QueryClientProvider>,
   )
   return { onOpenChange }
@@ -163,6 +209,12 @@ describe('AddStockDialog', () => {
     },
   )
 
+  it('is titled Receive Stock when opened from the page header', () => {
+    renderDialog(undefined, undefined, 'existing')
+    expect(screen.getByRole('heading', { name: 'Receive Stock' })).toBeTruthy()
+    expect(screen.queryByRole('radio', { name: 'New Material' })).toBeNull()
+  })
+
   it('saves existing stock and closes the dialog without navigating away', async () => {
     const { onOpenChange } = renderDialog()
     await fillStock()
@@ -204,13 +256,77 @@ describe('AddStockDialog', () => {
       'SKU',
       'Family',
       'Unit',
-      'Junior price incl. VAT',
-      'Normal price incl. VAT',
-      'Large price incl. VAT',
+      'Junior price',
+      'Normal price',
+      'Large price',
     ])
       expect(screen.getByLabelText(label)).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('adds a colour that follows its family price unless given its own', async () => {
+    const { onOpenChange } = renderDialog(undefined, COTTON_FAMILY)
+    expect(screen.getByRole('heading', { name: 'Add Colour' })).toBeTruthy()
+    expect(screen.queryByRole('radio', { name: 'New Material' })).toBeNull()
+    // The family price shows instead of the price fields.
+    expect(await screen.findByText('14.00 · 20.00 · 22.00')).toBeTruthy()
+    expect(screen.queryByLabelText('Normal price')).toBeNull()
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'Cotton Poplin — Blue' },
+    })
+    await fillLocationAndQuantity()
+    fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
+    await waitFor(() =>
+      expect(apiPost).toHaveBeenCalledWith('/materials', {
+        name: 'Cotton Poplin — Blue',
+        sku: null,
+        unit: 'meters',
+        familyId: 'fam-1',
+        juniorPrice: null,
+        normalPrice: null,
+        largePrice: null,
+        entries: [{ locationId: 'loc-1', quantity: 5.25 }],
+      }),
+    )
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  })
+
+  it('asks for the colour’s own prices when its family has none', async () => {
+    renderDialog(undefined, {
+      familyId: 'fam-2',
+      familyName: 'Imported Linen',
+      unit: 'meters',
+    })
+    expect(
+      await screen.findByText(
+        'This family has no price yet, so this colour needs its own.',
+      ),
+    ).toBeTruthy()
+    expect(screen.getByLabelText('Normal price')).toBeTruthy()
+    expect(
+      screen.queryByRole('checkbox', {
+        name: 'Give this colour its own price',
+      }),
+    ).toBeNull()
+  })
+
+  it('requires the colour’s own prices once own price is ticked', async () => {
+    renderDialog(undefined, COTTON_FAMILY)
+    fireEvent.change(screen.getByLabelText('Name'), {
+      target: { value: 'Cotton Poplin — Silk' },
+    })
+    fireEvent.click(
+      screen.getByRole('checkbox', { name: 'Give this colour its own price' }),
+    )
+    await fillLocationAndQuantity()
+    fireEvent.click(screen.getByRole('button', { name: 'Save', exact: true }))
+    expect(
+      await screen.findAllByText(
+        'Enter a nonnegative price with at most two decimal places.',
+      ),
+    ).toHaveLength(3)
+    expect(apiPost).not.toHaveBeenCalled()
   })
 
   it('lists materials with their SKU when present', async () => {

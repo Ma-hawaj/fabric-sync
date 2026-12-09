@@ -14,7 +14,8 @@ use crate::{
 use super::{
     service,
     types::{
-        AddStockInput, CreateMaterialInput, Material, TransferStockInput, UpdateMaterialInput,
+        AddStockInput, CreateMaterialInput, Material, MaterialGroup, TransferStockInput,
+        UpdateMaterialInput,
     },
 };
 
@@ -24,6 +25,14 @@ pub async fn list_materials(
     params: ListParams,
 ) -> Result<Json<Page<Material>>, AppError> {
     Ok(Json(service::list_materials(&state, &params).await?))
+}
+
+pub async fn list_groups(
+    State(state): State<AppState>,
+    Extension(_user): Extension<AuthenticatedUser>,
+    params: ListParams,
+) -> Result<Json<Page<MaterialGroup>>, AppError> {
+    Ok(Json(service::list_groups(&state, &params).await?))
 }
 
 pub async fn get_material(

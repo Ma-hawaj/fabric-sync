@@ -2,6 +2,7 @@ import { useForm } from '@tanstack/react-form'
 import * as React from 'react'
 import { PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
+import { ApiError } from '@/lib/api'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -19,10 +20,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { NumberField, TextField } from '@/components/form/fields'
+import { TextField } from '@/components/form/fields'
 import { AsyncCombobox } from '@/components/form/async-combobox'
 import { SegmentedOptions } from '@/components/form/segmented-options'
 import { StockEntryRow } from './stock-entry-row'
+import { ColourPriceFields } from './colour-price-fields'
 import { useApplicableDefaultLocation } from '@/features/locations/hooks/use-default-location'
 import { UNITS } from '../data/inventory-options'
 import { useAddStock } from '../hooks/use-add-stock'
@@ -34,6 +36,13 @@ import {
 import type { StockEntryMode } from '../types/inventory-form'
 import type { Material } from '../types/inventory'
 
+/** The family a new colour joins, and the unit its colours are sold in. */
+export interface NewColourTarget {
+  familyId: string
+  familyName: string
+  unit: string | null
+}
+
 function materialOptionLabel(material: Material) {
   return material.sku ? `${material.name} (${material.sku})` : material.name
 }
@@ -42,26 +51,48 @@ export function AddStockDialog({
   open,
   onOpenChange,
   material,
+  colourOf,
+  mode,
 }: {
   open: boolean
   material?: Material | null
+  // Fixes the form to stocking an existing material or registering a new
+  // one, hiding the choice; left out, staff pick.
+  mode?: StockEntryMode
+  // Registers a new colour in this family: the family and its unit are
+  // carried over and the colour follows the family's price by default.
+  colourOf?: NewColourTarget | null
   onOpenChange: (open: boolean) => void
 }) {
+  const title = colourOf
+    ? 'Add Colour'
+    : !material && mode === 'existing'
+      ? 'Receive Stock'
+      : 'Add Stock'
+  const description = colourOf
+    ? `Add a new colour to the ${colourOf.familyName} family. It sells at the family price unless you give it its own.`
+    : material
+      ? `Add stock for ${materialOptionLabel(material)} across one or more locations.`
+      : mode === 'existing'
+        ? 'Receive stock for an existing material, across one or more locations at once.'
+        : 'Add stock to an existing material or register a new material, across one or more locations at once.'
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
-          <DialogTitle>Add Stock</DialogTitle>
-          <DialogDescription>
-            {material
-              ? `Add stock for ${materialOptionLabel(material)} across one or more locations.`
-              : 'Add stock to an existing material or register a new material, across one or more locations at once.'}
-          </DialogDescription>
+          <DialogTitle>{title}</DialogTitle>
+          <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         {open && (
           <AddStockForm
-            key={material?.id ?? 'new-stock'}
-            material={material}
+            key={
+              colourOf
+                ? `colour-${colourOf.familyId}`
+                : (material?.id ?? 'new-stock')
+            }
+            material={colourOf ? null : material}
+            colourOf={colourOf}
+            fixedMode={mode}
             onClose={() => onOpenChange(false)}
           />
         )}
@@ -70,12 +101,16 @@ export function AddStockDialog({
   )
 }
 
-function AddStockForm({
+export function AddStockForm({
   onClose,
   material,
+  colourOf,
+  fixedMode,
 }: {
   onClose: () => void
   material?: Material | null
+  colourOf?: NewColourTarget | null
+  fixedMode?: StockEntryMode
 }) {
   const addStock = useAddStock()
 
@@ -83,6 +118,12 @@ function AddStockForm({
     defaultValues: {
       ...createEmptyInventoryForm(),
       materialId: material?.id ?? '',
+      ...(fixedMode && { mode: fixedMode }),
+      ...(colourOf && {
+        mode: 'new' as const,
+        familyId: colourOf.familyId,
+        unit: colourOf.unit ?? 'meters',
+      }),
     },
     validators: { onSubmit: inventoryFormSchema },
     onSubmit: async ({ value }) => {
@@ -91,7 +132,12 @@ function AddStockForm({
         loading:
           value.mode === 'existing' ? 'Adding stock...' : 'Adding material...',
         success: value.mode === 'existing' ? 'Stock added.' : 'Material added.',
-        error: 'Could not save this stock. Please try again.',
+        // A refusal explains itself (say, a colour following a family that
+        // has no price yet); anything else gets the generic retry message.
+        error: (error) =>
+          error instanceof ApiError && error.status === 400
+            ? error.message
+            : 'Could not save this stock. Please try again.',
       })
 
       try {
@@ -127,7 +173,7 @@ function AddStockForm({
       className="space-y-4"
     >
       <div className="space-y-4">
-        {!material && (
+        {!material && !colourOf && !fixedMode && (
           <form.Field name="mode">
             {(modeField) => (
               <SegmentedOptions
@@ -185,8 +231,6 @@ function AddStockForm({
                     <TextField form={form} name="sku" label="SKU" />
                   </div>
 
-                  <TextField form={form} name="family" label="Family" />
-
                   <form.Field name="unit">
                     {(field) => (
                       <Field data-invalid={field.state.meta.errors.length > 0}>
@@ -221,23 +265,7 @@ function AddStockForm({
         <form.Subscribe selector={(state) => state.values.mode}>
           {(mode) =>
             mode === 'new' && (
-              <div className="grid gap-4 sm:grid-cols-3">
-                <NumberField
-                  form={form}
-                  name="juniorPrice"
-                  label="Junior price incl. VAT"
-                />
-                <NumberField
-                  form={form}
-                  name="normalPrice"
-                  label="Normal price incl. VAT"
-                />
-                <NumberField
-                  form={form}
-                  name="largePrice"
-                  label="Large price incl. VAT"
-                />
-              </div>
+              <ColourPriceFields form={form} lockFamily={Boolean(colourOf)} />
             )
           }
         </form.Subscribe>

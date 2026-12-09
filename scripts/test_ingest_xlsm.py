@@ -643,6 +643,71 @@ class DatabaseIntegrationTests(unittest.TestCase):
             cur.execute("SELECT holds_stock,produces_orders FROM branch WHERE id=%s", (workshop,))
             self.assertEqual(cur.fetchone(), (False, True))
 
+    def test_stock_import_prices_the_family_and_overrides_only_odd_colours(self):
+        warehouse = self.new_branch("Warehouse", stock=True)
+
+        def colour(name, normal):
+            return {"family": "Zabrjad", "meters": Decimal("5.00"),
+                    "junior_price": Decimal("14.00"), "normal_price": Decimal(normal),
+                    "large_price": Decimal(normal)}
+
+        groups = {("Zabrjad 1", "GS-1"): colour("Zabrjad 1", "20.00"),
+                  ("Zabrjad 2", "GS-2"): colour("Zabrjad 2", "20.00"),
+                  ("Zabrjad 3", "GS-3"): colour("Zabrjad 3", "25.00")}
+        storage.perform_insert(self.conn, groups, warehouse, "Warehouse", storage.Report(), "set")
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT name, normal_price FROM material_families")
+            self.assertEqual(cur.fetchall(), [("Zabrjad", Decimal("20.00"))])
+            cur.execute("SELECT m.name, m.normal_price, f.name FROM materials m "
+                        "JOIN material_families f ON f.id = m.family_id ORDER BY m.name")
+            self.assertEqual(cur.fetchall(), [("Zabrjad 1", None, "Zabrjad"),
+                                              ("Zabrjad 2", None, "Zabrjad"),
+                                              ("Zabrjad 3", Decimal("25.00"), "Zabrjad")])
+
+    def test_stock_import_prices_a_reused_colour_whose_own_family_is_unpriced(self):
+        warehouse = self.new_branch("Warehouse", stock=True)
+        with self.conn.cursor() as cur:
+            cur.execute("INSERT INTO material_families (name) VALUES ('Old') RETURNING id")
+            old = cur.fetchone()[0]
+            cur.execute("INSERT INTO materials (name, sku, unit, family_id) "
+                        "VALUES ('Cotton 1', 'CT-1', 'meters', %s)", (old,))
+        groups = {("Cotton 1", "CT-1"): {
+            "family": "Cotton", "meters": Decimal("5.00"), "junior_price": Decimal("14.00"),
+            "normal_price": Decimal("20.00"), "large_price": Decimal("22.00")}}
+        storage.perform_insert(self.conn, groups, warehouse, "Warehouse", storage.Report(), "set")
+        with self.conn.cursor() as cur:
+            # The colour keeps the family it had, which still has no price,
+            # so it takes the sheet's as its own rather than staying unpriced.
+            cur.execute("SELECT f.name, m.normal_price FROM materials m "
+                        "JOIN material_families f ON f.id = m.family_id")
+            self.assertEqual(cur.fetchall(), [("Old", Decimal("20.00"))])
+            # ...and no "Cotton" family is left behind with no colours in it.
+            cur.execute("SELECT name FROM material_families ORDER BY name")
+            self.assertEqual(cur.fetchall(), [("Old",)])
+
+    def test_stock_import_lets_a_grouped_colour_at_the_family_price_follow_it(self):
+        warehouse = self.new_branch("Warehouse", stock=True)
+        with self.conn.cursor() as cur:
+            cur.execute("INSERT INTO materials (name, sku, unit, junior_price, normal_price, large_price) "
+                        "VALUES ('Zabrjad 1', 'ZA-1', 'meters', 14, 20, 22), "
+                        "('Zabrjad 2', 'ZA-2', 'meters', 15, 25, 27)")
+        sheet = {"family": "zabrjad", "meters": Decimal("5.00"), "junior_price": Decimal("14.00"),
+                 "normal_price": Decimal("20.00"), "large_price": Decimal("22.00")}
+        with self.conn.cursor() as cur:
+            cur.execute("INSERT INTO material_families (name, junior_price, normal_price, large_price) "
+                        "VALUES ('Zabrjad', 14, 20, 22)")
+        groups = {("Zabrjad 1", "ZA-1"): dict(sheet), ("Zabrjad 2", "ZA-2"): dict(sheet)}
+        storage.perform_insert(self.conn, groups, warehouse, "Warehouse", storage.Report(), "set")
+        with self.conn.cursor() as cur:
+            # "zabrjad" is the existing family (names ignore case); the colour
+            # at its price follows it, the differently priced one keeps its own.
+            cur.execute("SELECT count(*) FROM material_families")
+            self.assertEqual(cur.fetchone()[0], 1)
+            cur.execute("SELECT m.name, m.normal_price, f.name FROM materials m "
+                        "JOIN material_families f ON f.id = m.family_id ORDER BY m.name")
+            self.assertEqual(cur.fetchall(), [("Zabrjad 1", None, "Zabrjad"),
+                                              ("Zabrjad 2", Decimal("25.00"), "Zabrjad")])
+
     def test_workbook_insert_payments_repairs_and_idempotent_rerun(self):
         """Workbook insert payments repairs and idempotent rerun."""
         fixture = ReadWorkbookTests()

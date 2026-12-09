@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
+import { colourPricePayload } from '../lib/colour-pricing'
 import type { Material } from '../types/inventory'
 import type { InventoryFormValues } from '../types/inventory-form'
 
@@ -28,11 +29,8 @@ async function addStock(values: InventoryFormValues): Promise<Material> {
     name: values.name,
     sku: values.sku.trim() || null,
     unit: values.unit,
-    family: values.family.trim() || null,
+    ...colourPricePayload(values),
     entries,
-    juniorPrice: values.juniorPrice,
-    normalPrice: values.normalPrice,
-    largePrice: values.largePrice,
   })
 
   return response.data
@@ -48,6 +46,9 @@ export function useAddStock() {
       // each holds an envelope rather than a bare array, so there is no
       // single list to splice into. Prefix matching refreshes them all.
       void queryClient.invalidateQueries({ queryKey: ['materials'] })
+      void queryClient.invalidateQueries({ queryKey: ['material-groups'] })
+      // A new colour changes its family's colour count and stock.
+      void queryClient.invalidateQueries({ queryKey: ['material-families'] })
     },
   })
 }
