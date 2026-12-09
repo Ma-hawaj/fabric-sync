@@ -13,6 +13,7 @@ import {
   currentStageLabel,
   openRepairCount,
 } from '../lib/order-tracking'
+import { NextStageCell } from './next-stage-cell'
 import type { Order } from '../types/orders'
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
@@ -151,6 +152,15 @@ export function getOrderColumns(
         placeholder: 'Filter customer...',
         variant: 'text',
       },
+    },
+    {
+      id: 'next',
+      size: 350,
+      meta: { label: 'Next step' },
+      header: 'Next step',
+      cell: ({ row }) => <NextStageCell order={row.original} />,
+      enableSorting: false,
+      enableColumnFilter: false,
     },
     {
       accessorKey: 'customerMobile',

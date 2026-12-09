@@ -7,7 +7,10 @@ import {
   currentStageLabel,
   isRepairFinished,
   isStageLocked,
+  lastRecordedStage,
+  nextStage,
   openRepairCount,
+  quickDoneBlockedReason,
   repairStatusLabel,
   stageFilterOptions,
   stageLockedReason,
@@ -362,5 +365,50 @@ describe('assignableUsers', () => {
 
   it('ignores staff ids missing from the user directory', () => {
     expect(assignableUsers(users, ['gone'], null)).toEqual([])
+  })
+})
+
+describe('table stage actions', () => {
+  const stages = [
+    stage('Cutting', 1, 'done'),
+    stage('Delivery', 2, 'pending', {
+      applicable: false,
+      requiresDelivery: true,
+    }),
+    stage('Stitching', 3, 'pending'),
+    stage('Ironing', 4, 'pending'),
+  ]
+
+  it('acts on the first applicable pending stage', () => {
+    expect(nextStage(order({ stages }))?.name).toBe('Stitching')
+  })
+
+  it('reopens the newest recorded applicable stage', () => {
+    const progressed = [stages[0], stages[1], stage('Stitching', 3, 'skipped')]
+    expect(lastRecordedStage(order({ stages: progressed }))?.name).toBe(
+      'Stitching',
+    )
+    expect(
+      lastRecordedStage(order({ stages: [stage('Cutting', 1, 'pending')] })),
+    ).toBeNull()
+  })
+
+  it('offers nothing on a finished or closed order', () => {
+    expect(nextStage(order({ stages: [stage('Cutting', 1, 'done')] }))).toBe(
+      null,
+    )
+    expect(nextStage(order({ stages, outcome: 'cancelled' }))).toBeNull()
+    expect(lastRecordedStage(order({ stages, outcome: 'returned' }))).toBeNull()
+  })
+
+  it('blocks a delivery with nowhere to deliver to', () => {
+    const delivery = stage('Delivery', 2, 'pending', { requiresDelivery: true })
+    expect(
+      quickDoneBlockedReason(order({ receivingLocationId: null }), delivery),
+    ).toMatch(/receiving branch/i)
+    expect(
+      quickDoneBlockedReason(order({ receivingLocationId: 'b-1' }), delivery),
+    ).toBeNull()
+    expect(quickDoneBlockedReason(order({}), stages[2])).toBeNull()
   })
 })
