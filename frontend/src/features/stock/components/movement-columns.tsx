@@ -10,7 +10,6 @@ import type { StockMovement } from '../types/stock'
 /** What a movement points back to, in the words staff use. */
 function sourceLabel(movement: StockMovement): string | null {
   if (movement.invoiceReference) return movement.invoiceReference
-  if (movement.stocktakeId) return 'Stocktake'
   if (movement.transferId) return 'Transfer'
   return null
 }

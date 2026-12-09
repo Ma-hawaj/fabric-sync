@@ -120,16 +120,6 @@
     "roles": ["inventory"]
   },
   {
-    "method": "GET",
-    "path": "/stocktakes/sheet",
-    "roles": ["inventory"]
-  },
-  {
-    "method": "POST",
-    "path": "/stocktakes",
-    "roles": ["inventory"]
-  },
-  {
     "method": "PUT",
     "path": "/materials/:id/reorder-levels",
     "roles": ["inventory"]

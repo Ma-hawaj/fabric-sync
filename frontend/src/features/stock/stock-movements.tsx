@@ -1,8 +1,6 @@
 import * as React from 'react'
-import { Link } from '@tanstack/react-router'
-import { ClipboardCheckIcon, XIcon } from 'lucide-react'
+import { XIcon } from 'lucide-react'
 import { parseAsString, useQueryStates } from 'nuqs'
-import { PermissionGuard } from '@/components/permission-guard'
 import { Button } from '@/components/ui/button'
 import { DataTable } from '@/components/data-table/data-table'
 import { DataTableAdvancedToolbar } from '@/components/data-table/data-table-advanced-toolbar'
@@ -70,19 +68,9 @@ export function StockMovementsPage() {
             </span>
           </h1>
           <p className="mt-1.5 hidden text-sm leading-relaxed text-muted-foreground sm:block">
-            Every receipt, sale, return, transfer and count, with who made it.
+            Every receipt, sale, return and transfer, with who made it.
           </p>
         </div>
-        <PermissionGuard method="POST" path="/stocktakes">
-          <Button
-            variant="outline"
-            nativeButton={false}
-            render={<Link to="/stocktake" />}
-          >
-            <ClipboardCheckIcon className="h-4 w-4" />
-            Stocktake
-          </Button>
-        </PermissionGuard>
       </div>
 
       {itemId && (

@@ -1,5 +1,5 @@
 use axum::{
-    routing::{get, post, put},
+    routing::{get, put},
     Router,
 };
 
@@ -10,8 +10,6 @@ use super::handlers;
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/stock-movements", get(handlers::list_movements))
-        .route("/stocktakes/sheet", get(handlers::stocktake_sheet))
-        .route("/stocktakes", post(handlers::confirm_stocktake))
         .route(
             "/materials/:id/reorder-levels",
             put(handlers::set_material_reorder_levels),

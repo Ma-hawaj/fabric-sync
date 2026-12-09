@@ -1,4 +1,4 @@
--- Stock movement ledger, reorder levels and stocktakes.
+-- Stock movement ledger and reorder levels.
 --
 -- material_stock and product_stock keep holding the current quantity; this
 -- migration adds an append-only history of every change to it.
@@ -11,21 +11,6 @@
 -- `backend/src/stock_ledger.rs`. A change made without that context is still
 -- recorded, as reason `other`, so an unattributed write shows up rather than
 -- vanishing.
-
--- A stocktake is the header a batch of counted lines hangs off: where it was
--- counted, by whom, and why.
-CREATE TABLE stocktakes (
-    id UUID PRIMARY KEY DEFAULT uuidv7(),
-    branch_id UUID NOT NULL REFERENCES branch(id),
-    note TEXT,
-    -- Lines counted, and how many of them differed from the system quantity
-    -- (each of those wrote one `stocktake` movement).
-    counted_lines INTEGER NOT NULL CHECK (counted_lines > 0),
-    adjusted_lines INTEGER NOT NULL CHECK (adjusted_lines BETWEEN 0 AND counted_lines),
-    actor_id TEXT,
-    actor_name TEXT,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
 
 -- One table for both stock kinds: the history page lists materials and
 -- products together, sorted by time, and every reference/actor column is the
@@ -43,7 +28,7 @@ CREATE TABLE stock_movements (
     balance NUMERIC(10, 2) NOT NULL,
     reason TEXT NOT NULL CHECK (reason IN (
         'opening', 'receipt', 'sale', 'sale_edit', 'return', 'cancellation',
-        'transfer_out', 'transfer_in', 'adjustment', 'stocktake', 'other'
+        'transfer_out', 'transfer_in', 'adjustment', 'other'
     )),
     invoice_id UUID REFERENCES invoices(id),
     invoice_item_id UUID,
@@ -51,7 +36,6 @@ CREATE TABLE stock_movements (
     return_line_id UUID REFERENCES invoice_return_lines(id),
     -- Both legs of a transfer share one id; there is no transfers table.
     transfer_id UUID,
-    stocktake_id UUID REFERENCES stocktakes(id),
     actor_id TEXT,
     actor_name TEXT,
     note TEXT,
@@ -109,7 +93,7 @@ BEGIN
 
     INSERT INTO stock_movements (
         material_id, product_id, branch_id, quantity_change, balance, reason,
-        invoice_id, invoice_item_id, order_id, return_line_id, transfer_id, stocktake_id,
+        invoice_id, invoice_item_id, order_id, return_line_id, transfer_id,
         actor_id, actor_name, note
     ) VALUES (
         (stock_row->>'material_id')::uuid,
@@ -123,7 +107,6 @@ BEGIN
         (ctx->>'order_id')::uuid,
         (ctx->>'return_line_id')::uuid,
         (ctx->>'transfer_id')::uuid,
-        (ctx->>'stocktake_id')::uuid,
         ctx->>'actor_id',
         ctx->>'actor_name',
         ctx->>'note'

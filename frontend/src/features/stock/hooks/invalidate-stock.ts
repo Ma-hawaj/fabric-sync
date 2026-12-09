@@ -6,7 +6,6 @@ const STOCK_KEYS = [
   'material-groups',
   'products',
   'stock-movements',
-  'stocktake-sheet',
   'invoice-order-material',
   'orders',
 ]

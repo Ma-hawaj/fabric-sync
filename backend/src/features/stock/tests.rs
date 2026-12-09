@@ -5,9 +5,8 @@ use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
-use super::{service, types::ConfirmStocktakeInput};
+use super::service;
 use crate::{
-    error::AppError,
     features::{
         invoices::service as invoices, materials::service as materials,
         products::service as products, returns::service as returns,
@@ -48,7 +47,6 @@ struct Row {
     order_id: Option<Uuid>,
     return_line_id: Option<Uuid>,
     transfer_id: Option<Uuid>,
-    stocktake_id: Option<Uuid>,
     actor_id: Option<String>,
     actor_name: Option<String>,
     note: Option<String>,
@@ -59,7 +57,7 @@ async fn movements(pool: &PgPool, item: Uuid) -> Vec<Row> {
     sqlx::query_as(
         "SELECT reason, quantity_change::float8 AS quantity_change, balance::float8 AS balance,
             branch_id, invoice_id, invoice_item_id, order_id, return_line_id, transfer_id,
-            stocktake_id, actor_id, actor_name, note
+            actor_id, actor_name, note
         FROM stock_movements WHERE material_id = $1 OR product_id = $1
         ORDER BY created_at, id",
     )
@@ -469,79 +467,6 @@ async fn a_write_without_context_is_still_recorded(pool: PgPool) {
         .execute(&pool)
         .await
         .is_err());
-    assert!(ledger_mismatches(&pool).await.is_empty());
-}
-
-fn count(f: &Fixture, material: (f64, f64), product: (f64, f64)) -> ConfirmStocktakeInput {
-    serde_json::from_value(json!({
-        "locationId": f.shop,
-        "note": "Year end",
-        "lines": [
-            { "itemKind": "material", "itemId": f.material,
-              "expectedQuantity": material.0, "countedQuantity": material.1 },
-            { "itemKind": "product", "itemId": f.product,
-              "expectedQuantity": product.0, "countedQuantity": product.1 },
-        ],
-    }))
-    .unwrap()
-}
-
-#[sqlx::test]
-async fn a_stocktake_sets_counted_quantities_atomically(pool: PgPool) {
-    let f = fixture(&pool).await;
-
-    let sheet = service::stocktake_sheet(&f.state, f.shop).await.unwrap();
-    let linen = sheet.iter().find(|row| row.item_id == f.material).unwrap();
-    assert_eq!((linen.system_quantity, linen.stocked), (20.0, true));
-    let empty = service::stocktake_sheet(&f.state, f.store).await.unwrap();
-    assert!(empty
-        .iter()
-        .all(|row| row.system_quantity == 0.0 && !row.stocked));
-
-    // Stock moved after the sheet was read: nothing is written.
-    let stale =
-        service::confirm_stocktake(&f.state, count(&f, (19.0, 18.0), (10.0, 9.0)), &actor()).await;
-    assert!(matches!(stale, Err(AppError::Conflict(_))));
-    assert_eq!(
-        quantity(&pool, "product_stock", f.product, f.shop).await,
-        10.0
-    );
-    let headers: i64 = sqlx::query_scalar("SELECT count(*) FROM stocktakes")
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(headers, 0);
-
-    let confirmed =
-        service::confirm_stocktake(&f.state, count(&f, (20.0, 18.75), (10.0, 10.0)), &actor())
-            .await
-            .unwrap();
-    assert_eq!((confirmed.counted_lines, confirmed.adjusted_lines), (2, 1));
-    assert_eq!(
-        quantity(&pool, "material_stock", f.material, f.shop).await,
-        18.75
-    );
-    let last = movements(&pool, f.material).await.pop().unwrap();
-    assert_eq!(last.reason, "stocktake");
-    assert_eq!((last.quantity_change, last.balance), (-1.25, 18.75));
-    assert_eq!(last.stocktake_id, Some(confirmed.id));
-    assert_eq!(last.note.as_deref(), Some("Year end"));
-    // A matching count writes no movement.
-    assert_eq!(movements(&pool, f.product).await.len(), 1);
-
-    // Counting stock the system never recorded at a location creates its row.
-    let found: ConfirmStocktakeInput = serde_json::from_value(json!({
-        "locationId": f.store,
-        "lines": [{ "itemKind": "product", "itemId": f.product, "expectedQuantity": 0, "countedQuantity": 2 }],
-    }))
-    .unwrap();
-    service::confirm_stocktake(&f.state, found, &actor())
-        .await
-        .unwrap();
-    assert_eq!(
-        quantity(&pool, "product_stock", f.product, f.store).await,
-        2.0
-    );
     assert!(ledger_mismatches(&pool).await.is_empty());
 }
 

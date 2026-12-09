@@ -11,7 +11,6 @@ export const STOCK_REASON_LABELS: Record<StockReason, string> = {
   transfer_out: 'Moved out',
   transfer_in: 'Moved in',
   adjustment: 'Removed',
-  stocktake: 'Stocktake',
   other: 'Other',
 }
 

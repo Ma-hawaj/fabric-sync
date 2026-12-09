@@ -60,8 +60,8 @@ SQLx applies the files in version order:
    notifications.
 6. `0006_stock_ledger.sql` adds the append-only `stock_movements` ledger (one
    table for materials and products), the trigger on `material_stock` and
-   `product_stock` that writes it, the `stocktakes` header table, and a nullable
-   per-location `reorder_level` on both stock tables. It backfills one `opening`
+   `product_stock` that writes it, and a nullable per-location `reorder_level`
+   on both stock tables. It backfills one `opening`
    movement per non-zero stock row, so the ledger sums to current quantities.
 
 The core schema also holds each production stage's staff list

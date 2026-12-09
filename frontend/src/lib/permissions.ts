@@ -112,7 +112,6 @@ export function canVisit(user: Principal, pathname: string): boolean {
   if (section === 'design-options' && editing) return hasRole(user, 'manager')
   if (['inventory', 'products', 'packages'].includes(section) && editing)
     return hasRole(user, 'inventory')
-  if (section === 'stocktake') return canAccess(user, 'POST', '/stocktakes')
   if (section === 'customers' && editing)
     return hasRole(user, ['sales', 'production'])
   const resource = section === 'inventory' ? 'materials' : section
