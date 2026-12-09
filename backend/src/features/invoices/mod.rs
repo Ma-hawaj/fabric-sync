@@ -16,6 +16,8 @@ pub use routes::router;
 #[cfg(test)]
 mod attribution_tests;
 #[cfg(test)]
+mod date_filter_tests;
+#[cfg(test)]
 mod history_tests;
 #[cfg(test)]
 mod location_tests;

@@ -12,13 +12,13 @@ use super::types::StockMovement;
 // references into one so the history of either kind filters the same way.
 // `invoice_reference` mirrors `invoices::types::reference`; `search_text`
 // lets the item column's search match a SKU or family as well as the name.
-// `created_on` is the calendar day, for the date-range filter.
+// `createdAt` filters by the calendar day in the business time zone, which
+// the list layer's `Timestamp` kind works out from `created_at` itself.
 const SPEC: ListSpec = ListSpec {
     base_sql: r#"
         SELECT
             sm.id,
             sm.created_at,
-            sm.created_at::date AS created_on,
             CASE WHEN sm.material_id IS NOT NULL THEN 'material' ELSE 'product' END AS item_kind,
             COALESCE(sm.material_id, sm.product_id) AS item_id,
             COALESCE(m.name, p.name) AS item_name,
@@ -51,7 +51,10 @@ const SPEC: ListSpec = ListSpec {
     "#,
     columns: &[
         ("id", ColumnDef::new("id", ColumnKind::Uuid)),
-        ("createdAt", ColumnDef::new("created_on", ColumnKind::Date)),
+        (
+            "createdAt",
+            ColumnDef::new("created_at", ColumnKind::Timestamp),
+        ),
         ("itemKind", ColumnDef::new("item_kind", ColumnKind::Text)),
         ("itemId", ColumnDef::new("item_id", ColumnKind::Uuid)),
         (

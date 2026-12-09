@@ -172,7 +172,7 @@ const SPEC: ListSpec = ListSpec {
         ),
         (
             "invoiceDate",
-            ColumnDef::new("invoice_date", ColumnKind::Date),
+            ColumnDef::new("invoice_date", ColumnKind::Timestamp),
         ),
         (
             "customerName",
@@ -195,7 +195,7 @@ const SPEC: ListSpec = ListSpec {
         ("outcome", ColumnDef::new("outcome", ColumnKind::Text)),
         (
             "collectedAt",
-            ColumnDef::new("collected_at", ColumnKind::Date),
+            ColumnDef::new("collected_at", ColumnKind::Timestamp),
         ),
         (
             "invoicePaymentStatus",

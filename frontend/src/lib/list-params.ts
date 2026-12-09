@@ -7,6 +7,7 @@ import type {
   SortingState,
 } from '@tanstack/react-table'
 
+import { toCalendarDate } from '@/lib/filter-date'
 import {
   getColumnDefId,
   getDefaultFilterOperator,
@@ -140,10 +141,20 @@ export function toFilterDsl<TData>(
     const variant = byId.get(filter.id)?.meta?.variant
     if (!variant) return []
 
+    const serialized = serializeValue(filter.value)
+    // Dates go out as calendar days, never as instants: the server reads a
+    // day in the business time zone, and an instant would leave it guessing.
+    const value =
+      variant === 'date' || variant === 'dateRange'
+        ? Array.isArray(serialized)
+          ? serialized.map(toCalendarDate)
+          : toCalendarDate(serialized)
+        : serialized
+
     return [
       {
         id: filter.id as Extract<keyof TData, string>,
-        value: serializeValue(filter.value),
+        value,
         variant,
         operator: operatorFor(variant, filter.value),
         // The server ignores this; it exists to satisfy the shared filter type,
