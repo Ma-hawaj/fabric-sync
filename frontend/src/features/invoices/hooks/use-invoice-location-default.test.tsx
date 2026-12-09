@@ -107,7 +107,7 @@ describe('invoice location defaults', () => {
   it('uses the server total rather than treating a partial page as the only option', () => {
     expect(setup('issuing', [branch], null, 12).result.current).toBeNull()
   })
-  it('waits for preferences before choosing a lone option', async () => {
+  it('waits for preferences, then skips a default that cannot receive orders', async () => {
     const { result, client } = setup('issuing', [branch], undefined)
     expect(result.current).toBeNull()
     await act(async () => {
@@ -116,6 +116,6 @@ describe('invoice location defaults', () => {
         defaultLocationId: store.id,
       })
     })
-    await waitFor(() => expect(result.current?.id).toBe('store'))
+    await waitFor(() => expect(result.current?.id).toBe('branch'))
   })
 })

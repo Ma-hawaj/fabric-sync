@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  issuingLocations,
   orderReceivingLocations,
   productionLocations,
   stockLocations,
@@ -49,6 +50,12 @@ describe('orderReceivingLocations', () => {
   })
 })
 
+describe('issuingLocations', () => {
+  it('keeps only active locations that receive orders', () => {
+    expect(issuingLocations(ALL).map((l) => l.id)).toEqual(['branch', 'both'])
+  })
+})
+
 describe('stockLocations', () => {
   it('keeps only active locations that hold material stock', () => {
     expect(stockLocations(ALL).map((l) => l.id)).toEqual(['store', 'both'])
@@ -68,6 +75,7 @@ describe('every filter', () => {
   it('excludes deactivated locations even when the capability is set', () => {
     const deactivatedBranch = location({ id: 'x', isActive: false })
     expect(orderReceivingLocations([deactivatedBranch])).toEqual([])
+    expect(issuingLocations([deactivatedBranch])).toEqual([])
     expect(stockLocations([deactivatedBranch])).toEqual([])
     expect(productionLocations([deactivatedBranch])).toEqual([])
   })
