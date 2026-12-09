@@ -9,14 +9,23 @@ use super::service::hash;
 use crate::{error::AppError, image as rendering, state::AppState};
 
 pub const WIDTH: u32 = 1080;
-pub const HEIGHT: u32 = 2486;
+pub const HEIGHT: u32 = 1920;
 const TEMPLATE: &str = include_str!("../../../templates/ready-card.svg");
 const BUNDLED_ARTWORK: &[u8] = include_bytes!("../../../assets/ready/artwork.jpeg");
-const CARD_VERSION: &str = "ready-card-v1";
-const BASE_SIZE: f64 = 40.0;
-const NAME_SIZE: f64 = 48.0;
-const MAX_TEXT_WIDTH: f64 = 320.0;
-const BASELINES: [i32; 5] = [916, 1078, 1224, 1382, 1542];
+const CARD_VERSION: &str = "ready-card-v2";
+const BASE_SIZE: f64 = 36.0;
+const NAME_SIZE: f64 = 40.0;
+const MAX_TEXT_WIDTH: f64 = 290.0;
+/// Right edges (x) and baselines (y) of the five dotted fields, matching the
+/// right-aligned labels: customer, receipt and measurement down the right
+/// column, balance and date down the left.
+const POSITIONS: [(i32, i32); 5] = [
+    (920, 1190),
+    (920, 1412),
+    (920, 1610),
+    (462, 1190),
+    (462, 1412),
+];
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ReadyCard {
@@ -106,6 +115,7 @@ impl Artwork {
 struct TextField {
     name: &'static str,
     text: String,
+    x: i32,
     y: i32,
     size: f64,
 }
@@ -123,7 +133,7 @@ fn fit_size(env: &Environment<'_>, text: &str, base: f64) -> f64 {
     }
     let measured = env
         .render_str(
-            r#"<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="2486"><text id="value" font-family="Space Grotesk" font-weight="500" font-size="{{ size }}">{{ text }}</text></svg>"#,
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920"><text id="value" font-family="Space Grotesk" font-weight="500" font-size="{{ size }}">{{ text }}</text></svg>"#,
             context! { text => text, size => base },
         )
         .unwrap_or_default();
@@ -152,10 +162,11 @@ fn fields(env: &Environment<'_>, card: &ReadyCard) -> Vec<TextField> {
         ("date", &card.date, BASE_SIZE),
     ]
     .into_iter()
-    .zip(BASELINES)
-    .map(|((name, text, base), y)| TextField {
+    .zip(POSITIONS)
+    .map(|((name, text, base), (x, y))| TextField {
         name,
         text: text.clone(),
+        x,
         y,
         size: fit_size(env, text, base),
     })
@@ -258,7 +269,8 @@ mod tests {
         );
         for field in &values {
             assert!(!field.text.is_empty());
-            assert!(field.y > 900 && field.y < 1600);
+            assert!(field.y > 1100 && field.y < 1650);
+            assert!(field.x > 400 && field.x < 1000);
             assert!(field.size <= NAME_SIZE);
         }
         assert!(values[0].size > values[1].size);
@@ -276,7 +288,7 @@ mod tests {
         assert!(source.contains("12.500 BHD"));
         assert!(source.contains("25-11-2026"));
         assert!(source.contains("font-family=\"Space Grotesk\""));
-        assert!(source.contains("text-anchor=\"middle\""));
+        assert!(source.contains("text-anchor=\"end\""));
     }
 
     #[test]

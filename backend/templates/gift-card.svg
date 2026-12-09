@@ -3,6 +3,10 @@
   <rect width="1080" height="1920" fill="#fff"/>
   <image id="artwork" x="0" y="0" width="1080" height="1920" href="{{ background }}" preserveAspectRatio="xMidYMid meet"/>
 
+  {% if recipient %}
+  <text id="recipient" x="540" y="878" text-anchor="middle" font-family="thmanyah serif display" font-size="{{ recipient_size }}" font-weight="700" fill="#1a1a1a">{{ recipient }}</text>
+  {% endif %}
+
   <text id="balance" x="350" y="984" text-anchor="middle" font-family="thmanyah serif display" font-size="{{ balance_size }}" font-weight="700" fill="#907b29">{{ balance }}</text>
   <text x="350" y="1024" text-anchor="middle" font-family="Space Grotesk" font-size="28" font-weight="500" fill="#907b29">{{ currency }}</text>
 

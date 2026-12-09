@@ -12,7 +12,7 @@ working directory. There is one artwork rendering path: the bundled PNG plus var
 overlays in `backend/templates/gift-card.svg`, rendered to a 1080 × 1920 JPEG.
 
 Only balance/currency or a denomination name, the full card code, expiry,
-and unusable-card status are rendered on top. Cards originally issued for 20
+the recipient's name, and unusable-card status are rendered on top. Cards originally issued for 20
 show Bronze, 30 show Silver, and 40 or more show Premium in place of the
 numeric amount. The tier follows the original amount after redemption. Other
 amounts continue to show the remaining numeric balance. The complete source image is
@@ -28,8 +28,10 @@ downloads. Approved deliveries retain their immutable attachment bytes.
 
 The code and expiry use Space Grotesk Medium in larger text below their labels,
 without guide lines. The complete code stays on one line and scales down to fit
-when its measured text width exceeds the field. Customer and recipient names
-do not appear on the image.
+when its measured text width exceeds the field. The recipient's name ("bought
+for"), when recorded, is centred in Thmanyah Serif Display Bold in the open band
+under "a special gift just for you!" and scales down to fit; the buyer's name
+does not appear on the image.
 Thmanyah Serif Display Bold (supplied with the design),
 Space Grotesk Medium, and the existing DejaVu fonts are bundled for variable
 text. Space Grotesk's source details and SIL Open Font License are alongside

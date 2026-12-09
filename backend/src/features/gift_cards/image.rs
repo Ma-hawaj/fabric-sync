@@ -14,6 +14,8 @@ pub const WIDTH: u32 = 1080;
 pub const HEIGHT: u32 = 1920;
 const TEMPLATE: &str = include_str!("../../../templates/gift-card.svg");
 const BUNDLED_ARTWORK: &[u8] = include_bytes!("../../../assets/gift-card/artwork.png");
+const RECIPIENT_SIZE: f64 = 48.0;
+const RECIPIENT_MAX_WIDTH: f64 = 760.0;
 
 fn denomination_label(initial_amount: f64) -> Option<&'static str> {
     if !initial_amount.is_finite() {
@@ -111,6 +113,36 @@ fn svg(card: &GiftCard, on: NaiveDate, artwork: &Artwork) -> Result<String, AppE
         .map(|node| node.abs_bounding_box().width())
         .unwrap_or(1.0);
     let code_size = 38.0 * (400.0 / code_width.max(1.0)).min(1.0);
+    // The recipient's name sits in the open band under "a special gift just
+    // for you!", centred, and shrinks to stay inside it.
+    let recipient = card
+        .bought_for
+        .as_deref()
+        .map(str::trim)
+        .filter(|name| !name.is_empty())
+        .unwrap_or_default();
+    let recipient_size = if recipient.is_empty() {
+        RECIPIENT_SIZE
+    } else {
+        let measurement = env.render_str(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1920"><text id="recipient" font-family="thmanyah serif display" font-size="{{ size }}" font-weight="700">{{ recipient }}</text></svg>"#,
+            context! {recipient, size => RECIPIENT_SIZE},
+        )?;
+        let width = usvg::Tree::from_str(
+            &measurement,
+            &usvg::Options {
+                fontdb: rendering::fonts(),
+                ..Default::default()
+            },
+        )
+        .ok()
+        .and_then(|tree| {
+            tree.node_by_id("recipient")
+                .map(|node| node.abs_bounding_box().width())
+        })
+        .unwrap_or(1.0);
+        RECIPIENT_SIZE * (RECIPIENT_MAX_WIDTH / f64::from(width).max(1.0)).min(1.0)
+    };
     env.add_template("gift-card.svg", TEMPLATE)?;
     Ok(env.get_template("gift-card.svg")?.render(context! {
         background => artwork.data_url.as_str(),
@@ -119,6 +151,7 @@ fn svg(card: &GiftCard, on: NaiveDate, artwork: &Artwork) -> Result<String, AppE
         code => card.code,
         code_size,
         expiry, status,
+        recipient, recipient_size,
     })?)
 }
 
@@ -224,7 +257,7 @@ mod tests {
         let source = svg(&card, today(), &artwork()).unwrap();
         assert!(source.contains(">Premium</text>"));
         assert!(!source.contains("50.000"));
-        assert!(!source.contains("أحمد المنصوري"));
+        assert!(source.contains(">أحمد المنصوري</text>"));
         assert!(source.contains(&card.code));
         assert!(source.contains("31-12-2026"));
         if let Ok(output) = std::env::var("GIFT_CARD_IMAGE_TEST_OUTPUT") {
@@ -233,14 +266,13 @@ mod tests {
     }
 
     #[test]
-    fn customer_names_are_not_printed_and_unusable_cards_are_labelled() {
+    fn only_the_recipient_name_is_printed_and_unusable_cards_are_labelled() {
         let mut card = card();
-        let original = svg(&card, today(), &artwork()).unwrap();
         card.bought_for = Some("<script>alert(1)</script> & Co".into());
         card.customer_name = Some("Private buyer name".into());
         let source = svg(&card, today(), &artwork()).unwrap();
-        assert_eq!(source, original);
         assert!(!source.contains("<script>"));
+        assert!(source.contains("&lt;script&gt;alert(1)&lt;&#x2f;script&gt; &amp; Co"));
         assert!(!source.contains("Private buyer name"));
         card.is_active = false;
         assert!(svg(&card, today(), &artwork()).unwrap().contains("VOIDED"));
@@ -421,7 +453,7 @@ mod tests {
     }
 
     #[test]
-    fn fixed_artwork_omits_recipient_details_and_labels_unusable_cards() {
+    fn recipient_is_printed_when_known_and_unusable_cards_are_labelled() {
         let mut pixels = tiny_skia::Pixmap::new(9, 16).unwrap();
         pixels.fill(tiny_skia::Color::WHITE);
         let mut bytes = Cursor::new(Vec::new());
@@ -434,9 +466,13 @@ mod tests {
         let artwork = Artwork::from_image(&bytes.into_inner()).unwrap();
         let mut card = card();
         let with_recipient = svg(&card, today(), &artwork).unwrap();
-        assert!(!with_recipient.contains("أحمد المنصوري"));
+        assert!(with_recipient.contains("id=\"recipient\""));
+        assert!(with_recipient.contains("أحمد المنصوري"));
+        card.bought_for = Some("   ".into());
+        let blank = svg(&card, today(), &artwork).unwrap();
+        assert!(!blank.contains("id=\"recipient\""));
         card.bought_for = None;
-        assert_eq!(svg(&card, today(), &artwork).unwrap(), with_recipient);
+        assert_eq!(svg(&card, today(), &artwork).unwrap(), blank);
         card.is_active = false;
         let source = svg(&card, today(), &artwork).unwrap();
         assert!(!source.contains("id=\"recipient\""));
@@ -450,6 +486,37 @@ mod tests {
         card.balance = 50.0;
         card.expires_on = Some("2026-01-01".parse().unwrap());
         assert!(svg(&card, today(), &artwork).unwrap().contains("EXPIRED"));
+    }
+
+    #[test]
+    fn long_recipient_names_shrink_into_the_band_under_the_heading() {
+        let mut card = card();
+        for name in [
+            "أحمد",
+            "أحمد المنصوري",
+            "Mohammed Abdulrahman Al-Khalifa bin Abdullah Al-Mansoori",
+        ] {
+            card.bought_for = Some(name.into());
+            let source = svg(&card, today(), &artwork()).unwrap();
+            let tree = usvg::Tree::from_str(
+                &source,
+                &usvg::Options {
+                    fontdb: rendering::fonts(),
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let bounds = tree.node_by_id("recipient").unwrap().abs_bounding_box();
+            assert!(bounds.width() > 0.0, "Empty recipient for {name}");
+            assert!(
+                bounds.left() >= 150.0 && bounds.right() <= 930.0,
+                "{name}: {bounds:?}"
+            );
+            assert!(
+                bounds.top() >= 805.0 && bounds.bottom() <= 905.0,
+                "{name}: {bounds:?}"
+            );
+        }
     }
 
     #[test]

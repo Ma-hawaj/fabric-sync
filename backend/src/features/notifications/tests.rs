@@ -275,7 +275,7 @@ async fn repair_ready_notifies_only_its_customer_after_approval_even_after_colle
             .unwrap()
             .to_rgb8()
             .dimensions(),
-        (1080, 2486)
+        (1080, 1920)
     );
     assert_eq!(draft.recipients.len(), 1);
     assert_eq!(draft.recipients[0].normalized_mobile, "+97333112233");
@@ -715,7 +715,7 @@ async fn ready_notices_upload_a_filled_jpeg_card_as_the_message_header(pool: PgP
             .unwrap()
             .to_rgb8()
             .dimensions(),
-        (1080, 2486)
+        (1080, 1920)
     );
     service::approve(&state, draft.id, send(&draft), "staff", true)
         .await
