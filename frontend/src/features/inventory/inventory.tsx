@@ -17,6 +17,11 @@ import { FamilyFormDialog } from './components/family-form-dialog'
 import { NewMaterialDialog } from './components/new-material-dialog'
 import { useAllLocations } from '@/features/locations/hooks/use-locations'
 import { useListParams } from '@/hooks/use-list-params'
+import { PrintLabelsDialog } from '@/components/barcode/print-labels-dialog'
+import { useAuth } from '@/lib/auth'
+import { canAccess } from '@/lib/permissions'
+import { useUpdateMaterial } from './hooks/use-update-material'
+import { materialLabelItem, materialWithSku } from './lib/material-label'
 import { useInventoryGroups } from './hooks/use-inventory'
 import { groupAsFamily, toInventoryRows } from './lib/inventory-rows'
 import type { InventoryRow, Material } from './types/inventory'
@@ -41,6 +46,10 @@ export function InventoryPage() {
   )
   const [editFamily, setEditFamily] = useState<MaterialFamily | null>(null)
   const [newMaterialOpen, setNewMaterialOpen] = useState(false)
+  const [labelMaterials, setLabelMaterials] = useState<Material[] | null>(null)
+  const updateMaterial = useUpdateMaterial()
+  const { user } = useAuth()
+  const canEditMaterials = canAccess(user, 'PATCH', '/materials/:id')
 
   const columns = useMemo(
     () =>
@@ -55,6 +64,7 @@ export function InventoryPage() {
           setAddStockOpen(true)
         },
         onEditFamily: (group) => setEditFamily(groupAsFamily(group)),
+        onPrintLabels: setLabelMaterials,
         onAddColour: (group) => {
           setAddStockMaterial(null)
           setAddColourTo({
@@ -173,6 +183,30 @@ export function InventoryPage() {
       <RemoveStockDialog
         material={removeMaterial}
         onOpenChange={(open) => !open && setRemoveMaterial(null)}
+      />
+      <PrintLabelsDialog
+        title={
+          labelMaterials && labelMaterials.length > 1
+            ? 'Print fabric labels'
+            : 'Print fabric label'
+        }
+        items={labelMaterials?.map(materialLabelItem) ?? null}
+        onOpenChange={(open) => !open && setLabelMaterials(null)}
+        skuPrefix="F"
+        saveSku={
+          canEditMaterials
+            ? async (item, sku) => {
+                const material = labelMaterials?.find(
+                  (row) => row.id === item.id,
+                )
+                if (!material) throw new Error('Material not found.')
+                await updateMaterial.mutateAsync({
+                  materialId: material.id,
+                  values: materialWithSku(material, sku),
+                })
+              }
+            : undefined
+        }
       />
     </div>
   )

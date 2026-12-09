@@ -1,5 +1,6 @@
 import { PermissionGuard } from '@/components/permission-guard'
 import * as React from 'react'
+import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
@@ -9,7 +10,12 @@ import { DataTable } from '@/components/data-table/data-table'
 import { DataTableAdvancedToolbar } from '@/components/data-table/data-table-advanced-toolbar'
 import { useAllLocations } from '@/features/locations/hooks/use-locations'
 import { useListParams } from '@/hooks/use-list-params'
+import { PrintLabelsDialog } from '@/components/barcode/print-labels-dialog'
+import type { LabelItem } from '@/components/barcode/print-labels-dialog'
+import { useAuth } from '@/lib/auth'
+import { canAccess } from '@/lib/permissions'
 import { getProductColumns } from './components/product-columns'
+import { productLabelItem } from './lib/product-label'
 import { useProducts } from './hooks/use-products'
 import { useUpdateProduct } from './hooks/use-update-product'
 import type { Product } from './types/product'
@@ -21,6 +27,9 @@ export function ProductsPage() {
   // server-side paging are only the current page.
   const { data: locations } = useAllLocations()
   const updateProduct = useUpdateProduct()
+  const { user } = useAuth()
+  const canEdit = canAccess(user, 'PATCH', '/products/:id')
+  const [labelItems, setLabelItems] = useState<LabelItem[] | null>(null)
 
   const toggleActive = React.useCallback(
     (product: Product) => {
@@ -43,7 +52,13 @@ export function ProductsPage() {
   )
 
   const columns = React.useMemo(
-    () => getProductColumns(toggleActive, updateProduct.isPending, locations),
+    () =>
+      getProductColumns(
+        toggleActive,
+        updateProduct.isPending,
+        locations,
+        (product) => setLabelItems([productLabelItem(product)]),
+      ),
     [toggleActive, updateProduct.isPending, locations],
   )
 
@@ -97,6 +112,20 @@ export function ProductsPage() {
           quickFilter={{ columnId: 'status', allLabel: 'All statuses' }}
         />
       </DataTable>
+
+      <PrintLabelsDialog
+        title="Print product label"
+        items={labelItems}
+        onOpenChange={(open) => !open && setLabelItems(null)}
+        skuPrefix="P"
+        saveSku={
+          canEdit
+            ? async (item, sku) => {
+                await updateProduct.mutateAsync({ id: item.id, sku })
+              }
+            : undefined
+        }
+      />
     </div>
   )
 }

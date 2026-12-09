@@ -1,6 +1,6 @@
 import { PermissionGuard } from '@/components/permission-guard'
 import { Link } from '@tanstack/react-router'
-import { PencilIcon, PowerIcon } from 'lucide-react'
+import { BarcodeIcon, PencilIcon, PowerIcon } from 'lucide-react'
 import { defineColumns } from '@/lib/define-columns'
 import { Badge } from '@/components/ui/badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
@@ -19,6 +19,7 @@ export const getProductColumns = (
   onToggleActive: (product: Product) => void,
   isToggling: boolean,
   locations: Location[],
+  onPrintLabel: (product: Product) => void,
 ) =>
   defineColumns<Product>()([
     {
@@ -162,29 +163,37 @@ export const getProductColumns = (
       enablePinning: true,
       cell: ({ row }) => {
         const product = row.original
+        // Printing a label needs only read access; the rest need edit rights.
+        const edit = { method: 'PATCH', path: '/products/:id' }
         return (
-          <PermissionGuard method="PATCH" path="/products/:id">
-            <RowActions
-              items={[
-                {
-                  label: 'Edit',
-                  icon: PencilIcon,
-                  render: (
-                    <Link
-                      to="/products/$productId/edit"
-                      params={{ productId: product.id }}
-                    />
-                  ),
-                },
-                {
-                  label: product.isActive ? 'Deactivate' : 'Activate',
-                  icon: PowerIcon,
-                  disabled: isToggling,
-                  onClick: () => onToggleActive(product),
-                },
-              ]}
-            />
-          </PermissionGuard>
+          <RowActions
+            items={[
+              {
+                label: 'Edit',
+                permission: edit,
+                icon: PencilIcon,
+                render: (
+                  <Link
+                    to="/products/$productId/edit"
+                    params={{ productId: product.id }}
+                  />
+                ),
+              },
+              {
+                label: product.isActive ? 'Deactivate' : 'Activate',
+                permission: edit,
+                icon: PowerIcon,
+                disabled: isToggling,
+                onClick: () => onToggleActive(product),
+              },
+              {
+                label: 'Print label',
+                icon: BarcodeIcon,
+                onClick: () => onPrintLabel(product),
+                separatorBefore: true,
+              },
+            ]}
+          />
         )
       },
     },
