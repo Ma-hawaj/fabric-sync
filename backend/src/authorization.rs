@@ -114,6 +114,9 @@ mod tests {
         assert!(authorize(&[Role::Inventory], "GET", "/locations").is_ok());
         assert!(authorize(&[Role::Manager], "PATCH", "/locations/:id").is_err());
         assert!(authorize(&[Role::Admin], "PATCH", "/locations/:id").is_ok());
+        assert!(authorize(&[Role::Manager], "POST", "/design-options").is_ok());
+        assert!(authorize(&[Role::Manager], "PATCH", "/design-options/:id").is_ok());
+        assert!(authorize(&[Role::Sales], "POST", "/design-options").is_err());
         assert!(authorize(&[Role::Admin], "POST", "/future-route").is_err());
         assert!(authorize(&[], "GET", "/orders").is_err());
         assert!(authorize(&[], "GET", "/me/preferences").is_ok());

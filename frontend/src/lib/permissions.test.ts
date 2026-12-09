@@ -278,6 +278,7 @@ describe('role policy', () => {
         '/invoices/1/refunds',
         '/orders/1/cancel',
         '/orders/1/reopen',
+        '/design-options',
       ],
     ],
     ['admin', 'POST', ['/locations', '/design-options', '/order-stages']],
@@ -290,7 +291,10 @@ describe('role policy', () => {
     expect(canVisit(principal('sales'), '/products/1/edit')).toBe(false)
     expect(canVisit(principal('production'), '/invoices/new')).toBe(false)
     expect(canVisit(principal('inventory'), '/products/new')).toBe(true)
-    expect(canVisit(principal('manager'), '/design-options/new')).toBe(false)
+    expect(canVisit(principal('manager'), '/design-options/new')).toBe(true)
+    expect(canVisit(principal('manager'), '/design-options/1/edit')).toBe(true)
+    expect(canVisit(principal('sales'), '/design-options/new')).toBe(false)
+    expect(canVisit(principal('manager'), '/order-stages/new')).toBe(false)
     expect(canVisit(principal('sales'), '/users')).toBe(false)
     expect(homePath(principal('production'))).toBe('/orders')
     expect(homePath(principal('inventory'))).toBe('/inventory')
