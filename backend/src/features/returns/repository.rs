@@ -205,13 +205,14 @@ pub async fn insert_line(
     line: &ReturnableLine,
     input: &ReturnLineInput,
     amount: f64,
-) -> Result<(), sqlx::Error> {
+) -> Result<Uuid, sqlx::Error> {
     let order_id = (line.kind == "order").then_some(line.line_id);
     let item_id = matches!(line.kind.as_str(), "product" | "material").then_some(line.line_id);
-    sqlx::query!(
+    sqlx::query_scalar!(
         r#"
         INSERT INTO invoice_return_lines (return_id, order_id, item_id, description, quantity, amount, restocked, restock_location_id)
         VALUES ($1, $2, $3, $4, $5::float8, $6::float8, $7, $8)
+        RETURNING id
         "#,
         return_id,
         order_id,
@@ -222,9 +223,8 @@ pub async fn insert_line(
         input.restock,
         input.restock_location_id,
     )
-    .execute(&mut **tx)
-    .await?;
-    Ok(())
+    .fetch_one(&mut **tx)
+    .await
 }
 
 /// Keep location retirement/capability changes serialized with the stock write.

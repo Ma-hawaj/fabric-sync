@@ -1,7 +1,10 @@
 import { defineColumns } from '@/lib/define-columns'
+import { Link } from '@tanstack/react-router'
 import {
   ArrowRightLeftIcon,
+  BellRingIcon,
   ChevronDownIcon,
+  HistoryIcon,
   ChevronRightIcon,
   EyeIcon,
   MinusIcon,
@@ -17,9 +20,12 @@ import type { Location } from '@/features/locations/types/location'
 import { rowFields } from '../lib/inventory-rows'
 import type { InventoryRow, Material, MaterialGroup } from '../types/inventory'
 import { familyPriceLabel } from './colour-price-fields'
+import { LowStockBadge } from '@/features/stock/components/low-stock-badge'
+import { stockHistorySearch } from '@/features/stock/lib/stock-history'
 
 export interface InventoryRowHandlers {
   onViewStock: (material: Material) => void
+  onReorderLevels: (material: Material) => void
   onEdit: (material: Material) => void
   onAddStock: (material: Material) => void
   onTransfer: (material: Material) => void
@@ -192,6 +198,27 @@ export const getInventoryColumns = (
       enableSorting: true,
     },
     {
+      // Computed by the server from each colour's per-location reorder level,
+      // so it filters and sorts across every page.
+      id: 'lowStock',
+      accessorFn: (row) => rowFields(row).lowStock,
+      size: 110,
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} label="Stock Level" />
+      ),
+      cell: ({ row }) => {
+        const fields = rowFields(row.original)
+        return fields.lowStock ? (
+          <LowStockBadge
+            count={row.original.kind === 'family' ? fields.lowStockCount : 1}
+          />
+        ) : null
+      },
+      enableSorting: true,
+      enableColumnFilter: true,
+      meta: { label: 'Low stock', variant: 'boolean' },
+    },
+    {
       id: 'actions',
       size: 72,
       meta: { label: 'Actions' },
@@ -230,6 +257,26 @@ export const getInventoryColumns = (
                 label: 'View Stock',
                 icon: EyeIcon,
                 onClick: () => handlers.onViewStock(material),
+              },
+              {
+                label: 'Stock History',
+                permission: { method: 'GET', path: '/stock-movements' },
+                icon: HistoryIcon,
+                render: (
+                  <Link
+                    to="/stock-movements"
+                    search={stockHistorySearch(material)}
+                  />
+                ),
+              },
+              {
+                label: 'Reorder Levels',
+                permission: {
+                  method: 'PUT',
+                  path: '/materials/:id/reorder-levels',
+                },
+                icon: BellRingIcon,
+                onClick: () => handlers.onReorderLevels(material),
               },
               {
                 label: 'Edit Material',

@@ -3,6 +3,10 @@ export interface MaterialLocationStock {
   locationId: string
   location: string
   quantity: number
+  // At or below this the colour is low here; null means no level. Family rows'
+  // per-location totals carry none (levels are per colour).
+  reorderLevel?: number | null
+  lowStock?: boolean
 }
 
 export interface Material {
@@ -20,6 +24,8 @@ export interface Material {
   largePrice: number | null
   // A family colour priced on its own rather than following the family.
   priceOverridden: boolean
+  // At or below its reorder level at any location.
+  lowStock: boolean
   locations: MaterialLocationStock[]
 }
 
@@ -42,6 +48,9 @@ export interface MaterialGroup {
   colourCount: number
   overrideCount: number
   totalQuantity: number
+  // Colours at or below a reorder level somewhere (0 or 1 on a material row).
+  lowStockCount: number
+  lowStock: boolean
   // Per location, summed across a family's colours.
   locations: MaterialLocationStock[]
   colours: Material[]

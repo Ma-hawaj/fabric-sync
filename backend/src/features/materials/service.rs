@@ -4,6 +4,7 @@ use crate::{
     error::AppError,
     list::{self, ListParams},
     state::AppState,
+    stock_ledger::{Actor, Reason, StockContext},
 };
 
 use super::{
@@ -49,10 +50,28 @@ pub async fn get_material(state: &AppState, material_id: Uuid) -> Result<Materia
         .ok_or_else(|| AppError::NotFound(format!("material {material_id} not found")))
 }
 
+/// Stock arriving can't be negative — that would take stock off while the
+/// ledger records it as received. Removals go through `remove_stock`. Zero
+/// is allowed: it changes nothing and records no movement. Shared with
+/// `material_families`, whose new colours carry opening stock too.
+pub(crate) fn validate_receipt(entries: &[StockEntryInput]) -> Result<(), AppError> {
+    if entries
+        .iter()
+        .any(|entry| !entry.quantity.is_finite() || entry.quantity < 0.0)
+    {
+        return Err(AppError::BadRequest(
+            "a stock quantity cannot be negative".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 pub async fn create_material(
     state: &AppState,
     input: CreateMaterialInput,
+    actor: &Actor,
 ) -> Result<Material, AppError> {
+    validate_receipt(&input.entries)?;
     let prices = colour_prices(state, input.family_id, &input.prices).await?;
     // Blank means "no SKU": stored as NULL so it never collides with another
     // blank under the unique constraint.
@@ -69,6 +88,7 @@ pub async fn create_material(
         input.family_id,
         prices.as_ref(),
         &input.entries,
+        &StockContext::new(Reason::Receipt, actor).note(Some("Opening stock for a new material")),
     )
     .await?;
 
@@ -172,10 +192,11 @@ pub async fn transfer_stock(
     state: &AppState,
     id: Uuid,
     input: TransferStockInput,
+    actor: &Actor,
 ) -> Result<Material, AppError> {
     validate_transfer(&input)?;
     use repository::TransferResult;
-    match repository::transfer_stock(state.db(), id, &input).await? {
+    match repository::transfer_stock(state.db(), id, &input, actor).await? {
         TransferResult::MissingMaterial => {
             return Err(AppError::NotFound(format!("material {id} not found")))
         }
@@ -199,6 +220,7 @@ pub async fn add_stock(
     state: &AppState,
     material_id: Uuid,
     input: AddStockInput,
+    actor: &Actor,
 ) -> Result<Material, AppError> {
     if repository::get_material(state, material_id)
         .await?
@@ -209,7 +231,9 @@ pub async fn add_stock(
         )));
     }
 
-    repository::add_stock(state, material_id, &input.entries).await?;
+    validate_receipt(&input.entries)?;
+    let context = StockContext::new(Reason::Receipt, actor).note(input.note.as_deref());
+    repository::add_stock(state, material_id, &input.entries, &context).await?;
 
     let total_added: f64 = input.entries.iter().map(|entry| entry.quantity).sum();
     tracing::info!(
@@ -244,6 +268,7 @@ pub async fn remove_stock(
     state: &AppState,
     material_id: Uuid,
     input: AddStockInput,
+    actor: &Actor,
 ) -> Result<Material, AppError> {
     let material = repository::get_material(state, material_id)
         .await?
@@ -251,7 +276,8 @@ pub async fn remove_stock(
 
     validate_removal(&input.entries)?;
 
-    let refused = repository::remove_stock(state, material_id, &input.entries).await?;
+    let context = StockContext::new(Reason::Adjustment, actor).note(input.note.as_deref());
+    let refused = repository::remove_stock(state, material_id, &input.entries, &context).await?;
 
     if let Some(branch_id) = refused.first() {
         let location = material
@@ -282,6 +308,17 @@ pub async fn remove_stock(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_receipt_cannot_take_stock_off() {
+        let entry = |quantity| StockEntryInput {
+            location_id: Uuid::nil(),
+            quantity,
+        };
+        assert!(validate_receipt(&[entry(0.0), entry(12.5)]).is_ok());
+        assert!(validate_receipt(&[entry(3.0), entry(-2.0)]).is_err());
+        assert!(validate_receipt(&[entry(f64::NAN)]).is_err());
+    }
 
     fn price_input(prices: [Option<f64>; 3]) -> PriceInput {
         PriceInput {
@@ -373,7 +410,7 @@ mod tests {
                 "largePrice": 30,
             }))
             .unwrap();
-            create_material(&state, input)
+            create_material(&state, input, &Actor::NONE)
         };
 
         let first = create(Some(" JC-100 ")).await.unwrap();
@@ -543,20 +580,23 @@ mod transfer_tests {
             assert!(validate_transfer(&TransferStockInput {
                 from_location_id: from,
                 to_location_id: to,
-                quantity
+                quantity,
+                note: None,
             })
             .is_err());
         }
         assert!(validate_transfer(&TransferStockInput {
             from_location_id: from,
             to_location_id: from,
-            quantity: 1.0
+            quantity: 1.0,
+            note: None,
         })
         .is_err());
         assert!(validate_transfer(&TransferStockInput {
             from_location_id: from,
             to_location_id: to,
-            quantity: 0.01
+            quantity: 0.01,
+            note: None,
         })
         .is_ok());
     }

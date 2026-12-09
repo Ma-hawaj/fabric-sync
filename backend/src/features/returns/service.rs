@@ -15,6 +15,7 @@ use crate::{
 
 use super::{repository, types::*};
 use crate::idempotency::{request_hash, verify_request_hash};
+use crate::stock_ledger::{Actor, Reason, StockContext};
 
 fn bad_request(message: &str) -> AppError {
     AppError::BadRequest(message.to_string())
@@ -195,8 +196,10 @@ pub async fn create_return(
     state: &AppState,
     invoice_id: Uuid,
     input: CreateReturnInput,
-    actor: &str,
+    actor: impl Into<Actor>,
 ) -> Result<RecordedAdjustment, AppError> {
+    let stock_actor: Actor = actor.into();
+    let actor = stock_actor.id().unwrap_or_default();
     validate_reason(&input.reason)?;
     if input.lines.is_empty() || input.lines.len() > 200 {
         return Err(bad_request("select between 1 and 200 lines to return"));
@@ -240,8 +243,13 @@ pub async fn create_return(
         / 100.0;
     let id = repository::insert_return(&mut tx, invoice_id, &input, &hash, total, actor).await?;
     for (line, item, amount) in planned {
-        repository::insert_line(&mut tx, id, line, item, amount).await?;
+        let return_line_id = repository::insert_line(&mut tx, id, line, item, amount).await?;
         if item.restock {
+            let stock = StockContext::new(Reason::Return, &stock_actor)
+                .invoice(invoice_id)
+                .invoice_item(line.line_id)
+                .return_line(return_line_id)
+                .note(Some(&input.reason));
             // Only the selected receiving location gains returned retail stock.
             let location_id = item
                 .restock_location_id
@@ -254,6 +262,7 @@ pub async fn create_return(
                         location_id,
                         quantity: item.quantity,
                     }],
+                    &stock,
                 )
                 .await?;
             } else {
@@ -264,6 +273,7 @@ pub async fn create_return(
                         location_id,
                         quantity: item.quantity,
                     }],
+                    &stock,
                 )
                 .await?;
             }
@@ -457,8 +467,10 @@ pub async fn cancel_order(
     state: &AppState,
     order_id: Uuid,
     input: CreateCancellationInput,
-    actor: &str,
+    actor: impl Into<Actor>,
 ) -> Result<RecordedAdjustment, AppError> {
+    let stock_actor: Actor = actor.into();
+    let actor = stock_actor.id().unwrap_or_default();
     validate_reason(&input.reason)?;
     let original = orders::get_order(state, order_id)
         .await?
@@ -487,7 +499,7 @@ pub async fn cancel_order(
     let was_ready = repository::readiness_status(&mut tx, invoice_id).await?;
     let id =
         repository::insert_cancellation(&mut tx, &details, &input, &hash, credit, actor).await?;
-    repository::insert_line(
+    let return_line_id = repository::insert_line(
         &mut tx,
         id,
         line,
@@ -508,6 +520,11 @@ pub async fn cancel_order(
                 location_id: details.stock_branch_id.expect("validated stock origin"),
                 quantity: input.restored_material_quantity,
             }],
+            &StockContext::new(Reason::Cancellation, &stock_actor)
+                .invoice(invoice_id)
+                .order(order_id)
+                .return_line(return_line_id)
+                .note(Some(&input.reason)),
         )
         .await?;
     }

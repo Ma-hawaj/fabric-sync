@@ -38,6 +38,11 @@ Mapping decisions worth knowing:
    is backfilled when missing, and its price when it has none to follow). Use ``--mode set`` to overwrite the
    branch quantity instead, or ingest once into a fresh database. The whole
    write happens in one transaction and rolls back on error.
+ * Every stock change lands in the stock ledger (``stock_movements``, written
+   by a trigger): a colour new at the branch as ``opening``, more stock on an
+   existing row as ``receipt`` (``add``) or a corrected quantity as
+   ``adjustment`` (``set``). New stock rows start with the default reorder
+   level of 10.
 
 Depends on ``python3 -m pip install psycopg2-binary`` (stdlib only beyond
 that).
@@ -53,6 +58,7 @@ Run from the repository root, with DATABASE_URL exported (or --database-url):
 from __future__ import annotations
 
 import argparse
+import json
 import collections
 import os
 import re
@@ -293,6 +299,28 @@ def ensure_family(cur, name: str, prices: tuple | None,
     return family_id, (family_prices if family_prices[1] is not None else None)
 
 
+def stock_reason(mode: str, existed: bool) -> str:
+    """The stock ledger reason for one imported row.
+
+    A colour new at the branch is its first known balance (``opening``). An
+    existing row grows in ``add`` mode (``receipt``) and is overwritten in
+    ``set`` mode (``adjustment``) -- a re-run's correction, not an opening.
+    """
+    if not existed:
+        return "opening"
+    return "adjustment" if mode == "set" else "receipt"
+
+
+def attribute_stock(cur, reason: str, note: str) -> None:
+    """Tell the stock ledger trigger (0003_readiness_and_revisions.sql) why the next stock
+    write happens. The setting is transaction-local, so it is set again before
+    every write rather than once per import."""
+    cur.execute(
+        "SELECT set_config('fabric_sync.stock_context', %s, true)",
+        (json.dumps({"reason": reason, "note": note}),),
+    )
+
+
 def perform_insert(conn, groups: dict, branch_id: object, branch_label: str,
                    report: Report, mode: str) -> None:
     require_branch(conn, branch_id, "holds_stock")
@@ -365,22 +393,27 @@ def perform_insert(conn, groups: dict, branch_id: object, branch_label: str,
                     if cur.rowcount:
                         report.count("materials backfilled with prices")
                 report.count("materials reused")
-            if mode == "set":
+            note = f"Imported from the storage sheet ({mode})"
+            # Insert first, labelled as the colour's opening balance. Only if
+            # the row already exists (DO NOTHING returns no id) is it updated,
+            # labelled by mode -- so the label follows the write that actually
+            # happened, even if another session created the row meanwhile.
+            attribute_stock(cur, stock_reason(mode, existed=False), note)
+            cur.execute(
+                "INSERT INTO material_stock (material_id, branch_id, quantity) "
+                "VALUES (%s, %s, %s) "
+                "ON CONFLICT (material_id, branch_id) DO NOTHING RETURNING id",
+                (material_id, branch_id, group["meters"]),
+            )
+            if cur.fetchone() is None:
+                attribute_stock(cur, stock_reason(mode, existed=True), note)
                 cur.execute(
-                    "INSERT INTO material_stock (material_id, branch_id, quantity) "
-                    "VALUES (%s, %s, %s) "
-                    "ON CONFLICT (material_id, branch_id) "
-                    "DO UPDATE SET quantity = EXCLUDED.quantity",
-                    (material_id, branch_id, group["meters"]),
-                )
-            else:
-                cur.execute(
-                    "INSERT INTO material_stock (material_id, branch_id, quantity) "
-                    "VALUES (%s, %s, %s) "
-                    "ON CONFLICT (material_id, branch_id) "
-                    "DO UPDATE SET quantity = material_stock.quantity "
-                    " + EXCLUDED.quantity",
-                    (material_id, branch_id, group["meters"]),
+                    "UPDATE material_stock SET quantity = %s "
+                    "WHERE material_id = %s AND branch_id = %s"
+                    if mode == "set" else
+                    "UPDATE material_stock SET quantity = quantity + %s "
+                    "WHERE material_id = %s AND branch_id = %s",
+                    (group["meters"], material_id, branch_id),
                 )
             report.count("material_stock rows upserted")
     report.count(f"meters into {branch_label}",

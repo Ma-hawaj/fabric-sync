@@ -9,7 +9,7 @@ use crate::{
     features::{
         customers, design_options, gift_cards, health, invoices, locations, material_families,
         materials, notifications, order_stages, orders, packages, preferences, pricing, products,
-        returns, users,
+        returns, stock, users,
     },
     request_log,
     state::AppState,
@@ -39,6 +39,10 @@ pub fn router(state: AppState) -> Router {
                 auth::require_auth,
             )),
         )
+        .merge(stock::router().route_layer(middleware::from_fn_with_state(
+            state.clone(),
+            auth::require_auth,
+        )))
         .merge(
             returns::router().route_layer(middleware::from_fn_with_state(
                 state.clone(),

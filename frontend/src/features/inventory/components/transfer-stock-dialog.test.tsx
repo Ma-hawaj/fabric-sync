@@ -17,6 +17,7 @@ const material: Material = {
   familyId: null,
   family: null,
   priceOverridden: false,
+  lowStock: false,
   unit: 'meters',
   juniorPrice: 10,
   normalPrice: 20,

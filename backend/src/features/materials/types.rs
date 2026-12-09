@@ -10,6 +10,12 @@ pub struct MaterialLocationStock {
     pub location_id: Uuid,
     pub location: String,
     pub quantity: f64,
+    /// At or below this the colour is low here; `None` means no level. Not
+    /// set on a family row's per-location totals.
+    #[serde(default)]
+    pub reorder_level: Option<f64>,
+    #[serde(default)]
+    pub low_stock: bool,
     pub is_active: bool,
     pub holds_stock: bool,
 }
@@ -35,6 +41,8 @@ pub struct Material {
     /// the family's. Always false for an ungrouped material, whose prices are
     /// its own by definition.
     pub price_overridden: bool,
+    /// At or below its reorder level at any location.
+    pub low_stock: bool,
     #[sqlx(json)]
     pub locations: Vec<MaterialLocationStock>,
 }
@@ -62,6 +70,10 @@ pub struct MaterialGroup {
     pub override_count: i64,
     /// Stock across every colour (or the material), at every location.
     pub total_quantity: f64,
+    /// How many of the group's colours (1 or 0 for a material row) are at or
+    /// below a reorder level somewhere, and whether any is.
+    pub low_stock_count: i64,
+    pub low_stock: bool,
     /// Per location, summed across the family's colours.
     #[sqlx(json)]
     pub locations: Vec<MaterialLocationStock>,
@@ -115,6 +127,9 @@ pub struct MaterialPrices {
 #[serde(rename_all = "camelCase")]
 pub struct AddStockInput {
     pub entries: Vec<StockEntryInput>,
+    /// Recorded on each stock movement this request writes.
+    #[serde(default)]
+    pub note: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -136,4 +151,7 @@ pub struct TransferStockInput {
     pub from_location_id: Uuid,
     pub to_location_id: Uuid,
     pub quantity: f64,
+    /// Recorded on both legs of the transfer in the stock ledger.
+    #[serde(default)]
+    pub note: Option<String>,
 }

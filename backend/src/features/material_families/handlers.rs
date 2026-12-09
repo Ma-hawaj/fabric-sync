@@ -26,10 +26,11 @@ pub async fn list_families(
 
 pub async fn create_family(
     State(state): State<AppState>,
-    Extension(_user): Extension<AuthenticatedUser>,
+    Extension(user): Extension<AuthenticatedUser>,
     Json(input): Json<CreateMaterialFamilyInput>,
 ) -> Result<Json<MaterialFamily>, AppError> {
-    Ok(Json(service::create_family(&state, input).await?))
+    let actor = crate::stock_ledger::Actor::from_user(&user);
+    Ok(Json(service::create_family(&state, input, &actor).await?))
 }
 
 pub async fn update_family(

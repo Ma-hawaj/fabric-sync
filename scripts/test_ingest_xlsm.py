@@ -643,6 +643,34 @@ class DatabaseIntegrationTests(unittest.TestCase):
             cur.execute("SELECT holds_stock,produces_orders FROM branch WHERE id=%s", (workshop,))
             self.assertEqual(cur.fetchone(), (False, True))
 
+    def test_stock_import_records_each_change_in_the_stock_ledger(self):
+        warehouse = self.new_branch("Warehouse", stock=True)
+
+        def run(meters, mode):
+            groups = {("Cotton white", "CT-1"): {"family": "Cotton", "meters": Decimal(meters)}}
+            storage.perform_insert(self.conn, groups, warehouse, "Warehouse", storage.Report(), mode)
+
+        run("12.50", "set")   # new at the branch: its opening balance
+        run("12.50", "set")   # unchanged: no movement
+        run("10.00", "set")   # a corrected count
+        run("4.00", "add")    # more stock arrives
+        with self.conn.cursor() as cur:
+            cur.execute("SELECT reason, quantity_change, balance, note FROM stock_movements "
+                        "ORDER BY created_at, id")
+            self.assertEqual(cur.fetchall(), [
+                ("opening", Decimal("12.50"), Decimal("12.50"), "Imported from the storage sheet (set)"),
+                ("adjustment", Decimal("-2.50"), Decimal("10.00"), "Imported from the storage sheet (set)"),
+                ("receipt", Decimal("4.00"), Decimal("14.00"), "Imported from the storage sheet (add)"),
+            ])
+            cur.execute("SELECT quantity, reorder_level FROM material_stock")
+            self.assertEqual(cur.fetchall(), [(Decimal("14.00"), Decimal("10.00"))])
+
+    def test_stock_reason_names_what_the_import_did(self):
+        self.assertEqual(storage.stock_reason("set", False), "opening")
+        self.assertEqual(storage.stock_reason("add", False), "opening")
+        self.assertEqual(storage.stock_reason("set", True), "adjustment")
+        self.assertEqual(storage.stock_reason("add", True), "receipt")
+
     def test_stock_import_prices_the_family_and_overrides_only_odd_colours(self):
         warehouse = self.new_branch("Warehouse", stock=True)
 

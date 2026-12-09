@@ -60,6 +60,11 @@ INSERT INTO materials (id, name, sku, unit, family_id, junior_price, normal_pric
     ('019a0000-0003-7000-8000-000000000102', 'Zabrjad 2', 'GS160-2', 'meters', '019a0000-0010-7000-8000-000000000001', NULL, NULL, NULL),
     ('019a0000-0003-7000-8000-000000000103', 'Zabrjad 3', 'GS160-3', 'meters', '019a0000-0010-7000-8000-000000000001', 18, 25, 27);
 
+-- The stock ledger trigger records every row below; attribute them as opening
+-- balances. raw_sql runs the whole script as one implicit transaction, so
+-- this transaction-local setting covers every stock insert that follows.
+SELECT set_config('fabric_sync.stock_context', '{"reason":"opening","note":"Development seed"}', true);
+
 INSERT INTO material_stock (id, material_id, branch_id, quantity) VALUES
     ('019a0000-0004-7000-8000-000000000101', '019a0000-0003-7000-8000-000000000101', '019a0000-0001-7000-8000-000000000001', 40.00),
     ('019a0000-0004-7000-8000-000000000102', '019a0000-0003-7000-8000-000000000102', '019a0000-0001-7000-8000-000000000001', 22.86),

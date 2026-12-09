@@ -67,6 +67,9 @@ impl AdditionalProviderMetadata for OAuthDiscoveryMetadata {}
 #[derive(Clone, Debug)]
 pub struct AuthenticatedUser {
     subject: Option<String>,
+    /// A display name for audit rows, when the token carries one (`name`,
+    /// then `preferred_username`, then the introspection `username`).
+    name: Option<String>,
     client_id: Option<String>,
     scopes: Vec<String>,
     roles: Vec<crate::authorization::Role>,
@@ -189,8 +192,16 @@ impl TokenIntrospection {
             &self.project_id,
             &self.organization_ids,
         );
+        let claims = &response.extra_fields().claims;
+        let name = display_name(
+            ["name", "preferred_username"]
+                .iter()
+                .map(|key| claims.get(*key).and_then(|value| value.as_str()))
+                .chain(std::iter::once(response.username())),
+        );
         Ok(AuthenticatedUser {
             roles,
+            name,
             subject: response.sub().map(ToOwned::to_owned),
             client_id: response.client_id().map(|client_id| (**client_id).clone()),
             scopes: response
@@ -203,6 +214,17 @@ impl TokenIntrospection {
     }
 }
 
+/// The first candidate with any text in it: a blank `name` claim must not
+/// hide a `preferred_username` or introspection `username` behind it.
+fn display_name<'a>(candidates: impl IntoIterator<Item = Option<&'a str>>) -> Option<String> {
+    candidates
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|name| !name.is_empty())
+        .map(ToOwned::to_owned)
+}
+
 impl AuthenticatedUser {
     pub fn roles(&self) -> &[crate::authorization::Role] {
         &self.roles
@@ -213,6 +235,10 @@ impl AuthenticatedUser {
 
     pub fn subject(&self) -> Option<&str> {
         self.subject.as_deref()
+    }
+
+    pub fn name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 
     pub fn client_id(&self) -> Option<&str> {
@@ -267,6 +293,19 @@ pub async fn require_auth(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_blank_claim_falls_through_to_the_next_display_name() {
+        assert_eq!(
+            display_name([Some("  "), Some("huda"), Some("h.ali")]),
+            Some("huda".into())
+        );
+        assert_eq!(
+            display_name([None, Some(""), Some(" h.ali ")]),
+            Some("h.ali".into())
+        );
+        assert_eq!(display_name([Some(" "), None, None]), None);
+    }
     use axum::{
         routing::{get, post},
         Json, Router,

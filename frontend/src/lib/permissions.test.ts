@@ -301,4 +301,19 @@ describe('role policy', () => {
     expect(homePath(principal('production'))).toBe('/orders')
     expect(homePath(principal('inventory'))).toBe('/inventory')
   })
+
+  it('keeps stock history to inventory staff', () => {
+    for (const path of ['/stock-movements']) {
+      expect(canVisit(principal('inventory'), path)).toBe(true)
+      expect(canVisit(principal('manager'), path)).toBe(true)
+      expect(canVisit(principal('sales'), path)).toBe(false)
+      expect(canVisit(principal('production'), path)).toBe(false)
+    }
+    expect(
+      canAccess(principal('inventory'), 'PUT', '/materials/m1/reorder-levels'),
+    ).toBe(true)
+    expect(
+      canAccess(principal('sales'), 'PUT', '/products/p1/reorder-levels'),
+    ).toBe(false)
+  })
 })

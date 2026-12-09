@@ -4,6 +4,7 @@ use crate::{
     error::AppError,
     list::{self, ListParams},
     state::AppState,
+    stock_ledger::{Actor, Reason, StockContext},
 };
 
 use super::{
@@ -73,6 +74,7 @@ pub async fn get_product(state: &AppState, product_id: Uuid) -> Result<Product, 
 pub async fn create_product(
     state: &AppState,
     input: CreateProductInput,
+    actor: &Actor,
 ) -> Result<Product, AppError> {
     let name = normalized_name(&input.name)?;
     let sku = created_sku(input.sku.as_deref());
@@ -85,6 +87,7 @@ pub async fn create_product(
         sku.as_deref(),
         input.unit_price,
         &input.entries,
+        &StockContext::new(Reason::Receipt, actor).note(Some("Opening stock for a new product")),
     )
     .await?;
 
@@ -134,6 +137,7 @@ pub async fn add_stock(
     state: &AppState,
     product_id: Uuid,
     input: AddStockInput,
+    actor: &Actor,
 ) -> Result<Product, AppError> {
     if repository::get_product(state, product_id).await?.is_none() {
         return Err(AppError::NotFound(format!(
@@ -143,7 +147,8 @@ pub async fn add_stock(
 
     validate_entries(&input.entries)?;
 
-    repository::add_stock(state, product_id, &input.entries).await?;
+    let context = StockContext::new(Reason::Receipt, actor).note(input.note.as_deref());
+    repository::add_stock(state, product_id, &input.entries, &context).await?;
 
     let total_added: f64 = input.entries.iter().map(|entry| entry.quantity).sum();
     tracing::info!(

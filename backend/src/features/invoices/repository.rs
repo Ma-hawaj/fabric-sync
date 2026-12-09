@@ -1908,7 +1908,9 @@ pub async fn restore_material_stock(
     material_id: Uuid,
     branch_id: Uuid,
     amount: f64,
+    context: &crate::stock_ledger::StockContext,
 ) -> Result<(), sqlx::Error> {
+    crate::stock_ledger::attribute(tx, context).await?;
     sqlx::query!(
         r#"
         UPDATE material_stock
@@ -1930,7 +1932,9 @@ pub async fn restore_product_stock(
     product_id: Uuid,
     branch_id: Uuid,
     quantity: f64,
+    context: &crate::stock_ledger::StockContext,
 ) -> Result<(), sqlx::Error> {
+    crate::stock_ledger::attribute(tx, context).await?;
     sqlx::query!(
         r#"
         UPDATE product_stock

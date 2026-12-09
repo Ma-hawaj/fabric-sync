@@ -11,6 +11,7 @@ use crate::{
     error::AppError,
     list::{ListParams, Page},
     state::AppState,
+    stock_ledger::Actor,
 };
 
 use super::{
@@ -56,8 +57,10 @@ pub async fn create_invoice(
     Extension(user): Extension<AuthenticatedUser>,
     Json(input): Json<CreateInvoiceInput>,
 ) -> Result<Json<CreatedInvoice>, AppError> {
-    let actor = financial_actor(&user)?;
-    Ok(Json(service::create_invoice(&state, input, actor).await?))
+    financial_actor(&user)?;
+    Ok(Json(
+        service::create_invoice(&state, input, &Actor::from_user(&user)).await?,
+    ))
 }
 
 /// The invoice as it was entered, for the edit form. Separate from the display
@@ -81,10 +84,13 @@ pub async fn update_invoice(
     Path(invoice_id): Path<Uuid>,
     Json(input): Json<CreateInvoiceInput>,
 ) -> Result<Json<CreatedInvoice>, AppError> {
-    let actor = user.subject().unwrap_or("staff");
+    // The edit history records "staff" when the token carries no subject;
+    // the stock ledger is attributed the same way.
+    let mut actor = Actor::from_user(&user);
+    actor.id.get_or_insert_with(|| "staff".into());
     let may_edit_started_work = user.has_any_role(&[Role::Manager]);
     Ok(Json(
-        service::update_invoice(&state, invoice_id, input, actor, may_edit_started_work).await?,
+        service::update_invoice(&state, invoice_id, input, &actor, may_edit_started_work).await?,
     ))
 }
 

@@ -14,4 +14,5 @@ pub mod preferences;
 pub mod pricing;
 pub mod products;
 pub mod returns;
+pub mod stock;
 pub mod users;

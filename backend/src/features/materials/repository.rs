@@ -4,6 +4,7 @@ use crate::{
     error::AppError,
     list::{self, ColumnDef, ColumnKind, ListParams, ListSpec},
     state::AppState,
+    stock_ledger::{self, Actor, Reason, StockContext},
 };
 
 use super::types::{
@@ -34,6 +35,8 @@ const SPEC: ListSpec = ListSpec {
             COALESCE(m.large_price, f.large_price)::float8 AS large_price,
             (m.family_id IS NOT NULL AND m.normal_price IS NOT NULL) AS price_overridden,
             COALESCE(sum(ms.quantity), 0)::float8 AS total_quantity,
+            -- Low when any location is at or below its own reorder level.
+            COALESCE(bool_or(ms.quantity <= ms.reorder_level), false) AS low_stock,
             COALESCE(
                 array_agg(b.name ORDER BY b.name) FILTER (WHERE ms.id IS NOT NULL),
                 ARRAY[]::text[]
@@ -44,6 +47,8 @@ const SPEC: ListSpec = ListSpec {
                         'locationId', b.id,
                         'location', b.name,
                         'quantity', ms.quantity,
+                        'reorderLevel', ms.reorder_level,
+                        'lowStock', COALESCE(ms.quantity <= ms.reorder_level, false),
                         'isActive', b.is_active,
                         'holdsStock', b.holds_stock
                     )
@@ -76,6 +81,7 @@ const SPEC: ListSpec = ListSpec {
             "totalQuantity",
             ColumnDef::new("total_quantity", ColumnKind::Number),
         ),
+        ("lowStock", ColumnDef::new("low_stock", ColumnKind::Bool)),
         (
             "locations",
             ColumnDef::new("location_names", ColumnKind::TextArray),
@@ -94,7 +100,11 @@ const GROUP_SPEC: ListSpec = ListSpec {
         WITH stock AS (
             SELECT COALESCE(m.family_id, m.id) AS group_id, b.id AS branch_id,
                 b.name AS branch_name, b.is_active, b.holds_stock,
-                sum(ms.quantity) AS quantity
+                sum(ms.quantity) AS quantity,
+                -- A level is per colour, so only a material outside any
+                -- family has one to show on its group row.
+                max(ms.reorder_level) FILTER (WHERE m.family_id IS NULL) AS reorder_level,
+                COALESCE(bool_or(ms.quantity <= ms.reorder_level), false) AS low_stock
             FROM material_stock ms
             JOIN materials m ON m.id = ms.material_id
             JOIN branch b ON b.id = ms.branch_id
@@ -108,6 +118,8 @@ const GROUP_SPEC: ListSpec = ListSpec {
                         'locationId', branch_id,
                         'location', branch_name,
                         'quantity', quantity,
+                        'reorderLevel', reorder_level,
+                        'lowStock', low_stock,
                         'isActive', is_active,
                         'holdsStock', holds_stock
                     )
@@ -115,6 +127,14 @@ const GROUP_SPEC: ListSpec = ListSpec {
                 ) AS locations
             FROM stock
             GROUP BY group_id
+        ), low AS (
+            -- Colours at or below their reorder level somewhere, per group.
+            SELECT COALESCE(m.family_id, m.id) AS group_id,
+                count(DISTINCT m.id) AS low_count
+            FROM material_stock ms
+            JOIN materials m ON m.id = ms.material_id
+            WHERE ms.quantity <= ms.reorder_level
+            GROUP BY 1
         ), colours AS (
             SELECT family_id,
                 count(*) AS colour_count,
@@ -146,9 +166,12 @@ const GROUP_SPEC: ListSpec = ListSpec {
             g.colour_count, g.override_count, g.search_text,
             COALESCE(s.total_quantity, 0)::float8 AS total_quantity,
             COALESCE(s.location_names, ARRAY[]::text[]) AS location_names,
-            COALESCE(s.locations, '[]') AS locations
+            COALESCE(s.locations, '[]') AS locations,
+            COALESCE(l.low_count, 0) AS low_stock_count,
+            COALESCE(l.low_count, 0) > 0 AS low_stock
         FROM groups g
         LEFT JOIN group_stock s ON s.group_id = g.id
+        LEFT JOIN low l ON l.group_id = g.id
     "#,
     columns: &[
         ("id", ColumnDef::new("id", ColumnKind::Uuid)),
@@ -169,6 +192,7 @@ const GROUP_SPEC: ListSpec = ListSpec {
             "totalQuantity",
             ColumnDef::new("total_quantity", ColumnKind::Number),
         ),
+        ("lowStock", ColumnDef::new("low_stock", ColumnKind::Bool)),
         (
             "locations",
             ColumnDef::new("location_names", ColumnKind::TextArray),
@@ -218,8 +242,10 @@ pub(crate) async fn upsert_stock(
     tx: &mut sqlx::PgTransaction<'_>,
     material_id: Uuid,
     entries: &[StockEntryInput],
+    context: &StockContext,
 ) -> Result<(), sqlx::Error> {
     for entry in entries {
+        stock_ledger::attribute(tx, context).await?;
         sqlx::query!(
             r#"
             INSERT INTO material_stock (material_id, branch_id, quantity)
@@ -246,9 +272,13 @@ pub async fn create_material(
     family_id: Option<Uuid>,
     prices: Option<&MaterialPrices>,
     entries: &[StockEntryInput],
+    context: &StockContext,
 ) -> Result<Uuid, sqlx::Error> {
     let mut tx = state.db().begin().await?;
-    let material_id = insert_material(&mut tx, name, sku, unit, family_id, prices, entries).await?;
+    let material_id = insert_material(
+        &mut tx, name, sku, unit, family_id, prices, entries, context,
+    )
+    .await?;
     tx.commit().await?;
     Ok(material_id)
 }
@@ -256,6 +286,7 @@ pub async fn create_material(
 /// Inserts one material and its opening stock inside the caller's
 /// transaction — shared by `create_material` and by creating a family
 /// together with its colours.
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn insert_material(
     tx: &mut sqlx::PgTransaction<'_>,
     name: &str,
@@ -264,6 +295,7 @@ pub(crate) async fn insert_material(
     family_id: Option<Uuid>,
     prices: Option<&MaterialPrices>,
     entries: &[StockEntryInput],
+    context: &StockContext,
 ) -> Result<Uuid, sqlx::Error> {
     let material_id = sqlx::query_scalar!(
         r#"
@@ -282,7 +314,7 @@ pub(crate) async fn insert_material(
     .fetch_one(&mut **tx)
     .await?;
 
-    upsert_stock(tx, material_id, entries).await?;
+    upsert_stock(tx, material_id, entries, context).await?;
 
     Ok(material_id)
 }
@@ -360,7 +392,12 @@ pub async fn transfer_stock(
     pool: &sqlx::PgPool,
     material_id: Uuid,
     input: &TransferStockInput,
+    actor: &Actor,
 ) -> Result<TransferResult, sqlx::Error> {
+    // Both legs share one transfer id; the trigger names them out/in.
+    let context = StockContext::new(Reason::Transfer, actor)
+        .transfer(Uuid::new_v4())
+        .note(input.note.as_deref());
     let mut tx = pool.begin().await?;
     // Serialize transfers of this material to avoid opposite-direction moves
     // locking stock rows in reverse order. NO KEY UPDATE allows invoice FK reads.
@@ -382,7 +419,15 @@ pub async fn transfer_stock(
     if destination.is_none() {
         return Ok(TransferResult::InvalidDestination);
     }
-    if !decrement_stock(&mut tx, material_id, input.from_location_id, input.quantity).await? {
+    if !decrement_stock(
+        &mut tx,
+        material_id,
+        input.from_location_id,
+        input.quantity,
+        &context,
+    )
+    .await?
+    {
         return Ok(TransferResult::InsufficientStock);
     }
     upsert_stock(
@@ -392,6 +437,7 @@ pub async fn transfer_stock(
             location_id: input.to_location_id,
             quantity: input.quantity,
         }],
+        &context,
     )
     .await?;
     tx.commit().await?;
@@ -402,10 +448,11 @@ pub async fn add_stock(
     state: &AppState,
     material_id: Uuid,
     entries: &[StockEntryInput],
+    context: &StockContext,
 ) -> Result<(), sqlx::Error> {
     let mut tx = state.db().begin().await?;
 
-    upsert_stock(&mut tx, material_id, entries).await?;
+    upsert_stock(&mut tx, material_id, entries, context).await?;
 
     tx.commit().await?;
 
@@ -421,11 +468,13 @@ pub async fn remove_stock(
     state: &AppState,
     material_id: Uuid,
     entries: &[StockEntryInput],
+    context: &StockContext,
 ) -> Result<Vec<Uuid>, sqlx::Error> {
     let mut tx = state.db().begin().await?;
 
     let mut refused = Vec::new();
     for entry in entries {
+        stock_ledger::attribute(&mut tx, context).await?;
         let result = sqlx::query!(
             r#"
             UPDATE material_stock
@@ -467,7 +516,9 @@ pub async fn decrement_stock(
     material_id: Uuid,
     branch_id: Uuid,
     amount: f64,
+    context: &StockContext,
 ) -> Result<bool, sqlx::Error> {
+    stock_ledger::attribute(tx, context).await?;
     let result = sqlx::query!(
         r#"
         UPDATE material_stock
@@ -536,6 +587,7 @@ mod tests {
     }
     fn movement(from: Uuid, to: Uuid, quantity: f64) -> TransferStockInput {
         TransferStockInput {
+            note: None,
             from_location_id: from,
             to_location_id: to,
             quantity,
@@ -546,7 +598,7 @@ mod tests {
         let (material, from, to) = fixture(&pool).await;
         for amount in [3.25, 6.75] {
             assert_eq!(
-                transfer_stock(&pool, material, &movement(from, to, amount))
+                transfer_stock(&pool, material, &movement(from, to, amount), &Actor::NONE)
                     .await
                     .unwrap(),
                 TransferResult::Transferred
@@ -559,7 +611,7 @@ mod tests {
     async fn refused_moves_never_debit_source(pool: PgPool) {
         let (material, from, to) = fixture(&pool).await;
         assert_eq!(
-            transfer_stock(&pool, material, &movement(from, to, 11.0))
+            transfer_stock(&pool, material, &movement(from, to, 11.0), &Actor::NONE)
                 .await
                 .unwrap(),
             TransferResult::InsufficientStock
@@ -573,16 +625,21 @@ mod tests {
                 .await
                 .unwrap();
             assert_eq!(
-                transfer_stock(&pool, material, &movement(from, to, 1.0))
+                transfer_stock(&pool, material, &movement(from, to, 1.0), &Actor::NONE)
                     .await
                     .unwrap(),
                 TransferResult::InvalidDestination
             );
         }
         assert_eq!(
-            transfer_stock(&pool, Uuid::new_v4(), &movement(from, to, 1.0))
-                .await
-                .unwrap(),
+            transfer_stock(
+                &pool,
+                Uuid::new_v4(),
+                &movement(from, to, 1.0),
+                &Actor::NONE
+            )
+            .await
+            .unwrap(),
             TransferResult::MissingMaterial
         );
         assert_eq!(quantity(&pool, material, from).await, 10.0);
@@ -599,9 +656,11 @@ mod tests {
         .execute(&pool)
         .await
         .unwrap();
-        assert!(transfer_stock(&pool, material, &movement(from, to, 1.0))
-            .await
-            .is_err());
+        assert!(
+            transfer_stock(&pool, material, &movement(from, to, 1.0), &Actor::NONE)
+                .await
+                .is_err()
+        );
         assert_eq!(quantity(&pool, material, from).await, 10.0);
         assert_eq!(quantity(&pool, material, to).await, 99_999_999.99);
     }
@@ -611,8 +670,8 @@ mod tests {
         let a = movement(from, to, 8.0);
         let b = a.clone();
         let (a, b) = tokio::join!(
-            transfer_stock(&pool, material, &a),
-            transfer_stock(&pool, material, &b)
+            transfer_stock(&pool, material, &a, &Actor::NONE),
+            transfer_stock(&pool, material, &b, &Actor::NONE)
         );
         let results = [a.unwrap(), b.unwrap()];
         assert_eq!(
@@ -635,15 +694,15 @@ mod tests {
     #[sqlx::test]
     async fn opposite_moves_serialize_without_deadlock(pool: PgPool) {
         let (material, from, to) = fixture(&pool).await;
-        transfer_stock(&pool, material, &movement(from, to, 5.0))
+        transfer_stock(&pool, material, &movement(from, to, 5.0), &Actor::NONE)
             .await
             .unwrap();
         let a = movement(from, to, 1.0);
         let b = movement(to, from, 1.0);
         let (a, b) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
             tokio::join!(
-                transfer_stock(&pool, material, &a),
-                transfer_stock(&pool, material, &b)
+                transfer_stock(&pool, material, &a, &Actor::NONE),
+                transfer_stock(&pool, material, &b, &Actor::NONE)
             )
         })
         .await
