@@ -162,12 +162,12 @@
   {
     "method": "POST",
     "path": "/design-options",
-    "roles": ["admin"]
+    "roles": ["manager"]
   },
   {
     "method": "PATCH",
     "path": "/design-options/:id",
-    "roles": ["admin"]
+    "roles": ["manager"]
   },
   {
     "method": "GET",

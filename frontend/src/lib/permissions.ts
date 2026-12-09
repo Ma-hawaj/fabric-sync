@@ -107,11 +107,9 @@ export function canVisit(user: Principal, pathname: string): boolean {
   const [section] = parts
   const editing = parts.includes('new') || parts.includes('edit')
   if (section === 'users') return hasRole(user, 'manager')
-  if (
-    ['locations', 'order-stages', 'design-options'].includes(section) &&
-    editing
-  )
+  if (['locations', 'order-stages'].includes(section) && editing)
     return hasRole(user, 'admin')
+  if (section === 'design-options' && editing) return hasRole(user, 'manager')
   if (['inventory', 'products', 'packages'].includes(section) && editing)
     return hasRole(user, 'inventory')
   if (section === 'customers' && editing)
