@@ -380,7 +380,7 @@ export function getOrderColumns(
     },
     {
       id: 'next',
-      size: 330,
+      size: 350,
       meta: { label: 'Next step' },
       header: 'Next step',
       enablePinning: true,
