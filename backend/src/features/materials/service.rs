@@ -54,10 +54,17 @@ pub async fn create_material(
     input: CreateMaterialInput,
 ) -> Result<Material, AppError> {
     let prices = colour_prices(state, input.family_id, &input.prices).await?;
+    // Blank means "no SKU": stored as NULL so it never collides with another
+    // blank under the unique constraint.
+    let sku = input
+        .sku
+        .as_deref()
+        .map(str::trim)
+        .filter(|sku| !sku.is_empty());
     let material_id = repository::create_material(
         state,
         &input.name,
-        input.sku.as_deref(),
+        sku,
         &input.unit,
         input.family_id,
         prices.as_ref(),
@@ -350,6 +357,34 @@ mod tests {
                 .await
                 .unwrap()
                 .is_some());
+        }
+    }
+
+    #[sqlx::test]
+    async fn a_sku_names_one_material_and_blank_skus_never_collide(pool: sqlx::PgPool) {
+        let state = crate::test_support::state(pool.clone(), None, None).await;
+        let create = |sku: Option<&str>| {
+            let input: CreateMaterialInput = serde_json::from_value(serde_json::json!({
+                "name": "Cotton",
+                "sku": sku,
+                "unit": "meters",
+                "juniorPrice": 10,
+                "normalPrice": 20,
+                "largePrice": 30,
+            }))
+            .unwrap();
+            create_material(&state, input)
+        };
+
+        let first = create(Some(" JC-100 ")).await.unwrap();
+        assert_eq!(first.sku.as_deref(), Some("JC-100"));
+        assert!(matches!(
+            create(Some("JC-100")).await,
+            Err(AppError::Conflict(_))
+        ));
+
+        for blank in [None, Some(""), Some("   ")] {
+            assert_eq!(create(blank).await.unwrap().sku, None, "{blank:?}");
         }
     }
 
