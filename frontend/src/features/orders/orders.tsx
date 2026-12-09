@@ -15,6 +15,7 @@ import {
 } from '@/features/locations/lib/location-filters'
 import { useListParams } from '@/hooks/use-list-params'
 import { useOrders } from './hooks/use-orders'
+import { COMPLETED, NOT_STARTED } from './lib/order-tracking'
 import type { Order } from './types/orders'
 
 export function OrdersPage() {
@@ -47,8 +48,11 @@ export function OrdersPage() {
     }))
     return getOrderColumns(
       names.map((name) => ({ label: name, value: name })),
+      // The values the server's `current_stage` column takes.
       [
+        { label: NOT_STARTED, value: NOT_STARTED },
         ...stages.map((stage) => ({ label: stage.name, value: stage.name })),
+        { label: COMPLETED, value: COMPLETED },
         { label: 'Cancelled', value: 'Cancelled' },
         { label: 'Returned', value: 'Returned' },
       ],

@@ -41,6 +41,55 @@ export function stageFilterOptions(orders: Order[]): string[] {
   return [NOT_STARTED, ...ordered, COMPLETED, 'Cancelled', 'Returned']
 }
 
+/** The checklist in working order, the same order the backend's chain uses. */
+function orderedStages(stages: OrderStageEntry[]): OrderStageEntry[] {
+  return [...stages].sort(
+    (a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name),
+  )
+}
+
+/**
+ * The stage the orders table's "Next step" button acts on: the first
+ * applicable pending stage. Null once the order is finished or closed, since a
+ * cancelled or returned garment isn't being worked on any more.
+ */
+export function nextStage(order: Order): OrderStageEntry | null {
+  if (order.outcome !== 'active') return null
+  return (
+    orderedStages(order.stages).find(
+      (stage) => stage.applicable && stage.status === 'pending',
+    ) ?? null
+  )
+}
+
+/**
+ * The most recently recorded applicable stage — the only one the backend lets
+ * be reopened, since undo runs newest-first. Null when nothing is recorded.
+ */
+export function lastRecordedStage(order: Order): OrderStageEntry | null {
+  if (order.outcome !== 'active') return null
+  return (
+    orderedStages(order.stages)
+      .reverse()
+      .find((stage) => stage.applicable && stage.status !== 'pending') ?? null
+  )
+}
+
+/**
+ * Why a stage can't be marked done straight from the table, or null when it
+ * can: a delivery has to know where it's going, which is the invoice's
+ * receiving branch.
+ */
+export function quickDoneBlockedReason(
+  order: Order,
+  stage: OrderStageEntry,
+): string | null {
+  if (stage.requiresDelivery && !order.receivingLocationId) {
+    return 'Set a receiving branch on the invoice before completing this delivery.'
+  }
+  return null
+}
+
 export function stageBadgeVariant(
   status: OrderStageStatus,
 ): 'default' | 'secondary' | 'outline' {
