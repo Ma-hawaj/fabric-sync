@@ -1,5 +1,6 @@
 use axum::{
     extract::{Path, State},
+    http::StatusCode,
     Extension, Json,
 };
 use uuid::Uuid;
@@ -69,8 +70,9 @@ pub async fn clear_count(
     State(state): State<AppState>,
     Extension(_user): Extension<AuthenticatedUser>,
     Path((id, kind, item_id)): Path<(Uuid, ItemKind, Uuid)>,
-) -> Result<Json<SheetRow>, AppError> {
-    Ok(Json(service::clear_count(&state, id, kind, item_id).await?))
+) -> Result<StatusCode, AppError> {
+    service::clear_count(&state, id, kind, item_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn confirm_stocktake(

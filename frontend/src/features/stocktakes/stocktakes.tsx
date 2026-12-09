@@ -31,6 +31,8 @@ export function StocktakesPage() {
     total,
     isLoading,
     isFetching,
+    isError,
+    refetch,
   } = useStocktakes(searchParams)
   const { table } = useDataTable({
     data: stocktakes,
@@ -51,7 +53,7 @@ export function StocktakesPage() {
           <h1 className="text-2xl font-semibold leading-tight tracking-tight">
             Stocktakes{' '}
             <span className="ms-2 align-middle text-xs font-normal text-muted-foreground tabular-nums">
-              {isLoading ? '…' : total.toLocaleString()} records
+              {isLoading || isError ? '…' : total.toLocaleString()} records
             </span>
           </h1>
           <p className="mt-1.5 hidden text-sm leading-relaxed text-muted-foreground sm:block">
@@ -66,6 +68,19 @@ export function StocktakesPage() {
           </Button>
         </PermissionGuard>
       </div>
+
+      {/* A failed read would otherwise look exactly like no stocktakes. */}
+      {isError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+        >
+          <span>Could not load the stocktakes.</span>
+          <Button variant="outline" size="sm" onClick={() => void refetch()}>
+            Try again
+          </Button>
+        </div>
+      )}
 
       <DataTable isLoading={isLoading} isFetching={isFetching} table={table}>
         <DataTableAdvancedToolbar

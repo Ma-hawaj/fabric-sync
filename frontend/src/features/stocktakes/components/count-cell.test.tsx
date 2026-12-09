@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
 import type { SheetRow } from '../types/stocktake'
@@ -135,5 +135,78 @@ describe('CountCell', () => {
     )
     expect(screen.queryByRole('textbox')).toBeNull()
     expect(screen.getByText('4.5')).toBeTruthy()
+  })
+
+  it('saves an unchanged count on Enter, as a recount', () => {
+    const handlers = actions()
+    render(
+      <CountCell
+        row={sheetRow({ countedQuantity: 5, countStatus: 'short' })}
+        actions={handlers}
+        readOnly={false}
+      />,
+    )
+    const input = screen.getByLabelText('Count for Linen')
+    fireEvent.blur(input)
+    expect(handlers.save).not.toHaveBeenCalled()
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(handlers.save).toHaveBeenCalledWith({
+      itemKind: 'material',
+      itemId: 'mat-1',
+      countedQuantity: 5,
+    })
+  })
+
+  it("follows someone else's count unless an edit is unsaved", () => {
+    const handlers = actions()
+    const { rerender } = render(
+      <CountCell row={sheetRow()} actions={handlers} readOnly={false} />,
+    )
+    const input = screen.getByLabelText<HTMLInputElement>('Count for Linen')
+    const counted = (value: number) =>
+      sheetRow({
+        countedQuantity: value,
+        countStatus: 'short',
+        countedAt: `2026-12-09T10:0${value}:00Z`,
+        countedByName: 'Salim',
+      })
+
+    // Untouched: the other count replaces the empty draft.
+    rerender(<CountCell row={counted(8)} actions={handlers} readOnly={false} />)
+    expect(input.value).toBe('8')
+
+    // Mid-edit: the edit stays, and the other count is shown beside it.
+    fireEvent.change(input, { target: { value: '12' } })
+    rerender(<CountCell row={counted(9)} actions={handlers} readOnly={false} />)
+    expect(input.value).toBe('12')
+    expect(screen.getByRole('status').textContent).toMatch(/Salim saved 9/)
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(input.value).toBe('9')
+    expect(screen.queryByRole('status')).toBeNull()
+  })
+
+  it('sends one save at a time per cell, the latest last', async () => {
+    let finish = () => {}
+    const handlers = actions()
+    handlers.save.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    )
+    render(<CountCell row={sheetRow()} actions={handlers} readOnly={false} />)
+    const input = screen.getByLabelText('Count for Linen')
+    fireEvent.change(input, { target: { value: '3' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.change(input, { target: { value: '4' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(handlers.save).toHaveBeenCalledTimes(1)
+    await act(async () => {
+      finish()
+      await Promise.resolve()
+    })
+    expect(handlers.save).toHaveBeenCalledTimes(2)
+    expect(handlers.save).toHaveBeenLastCalledWith({
+      itemKind: 'material',
+      itemId: 'mat-1',
+      countedQuantity: 4,
+    })
   })
 })

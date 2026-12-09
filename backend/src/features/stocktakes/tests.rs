@@ -270,11 +270,18 @@ async fn counts_are_saved_and_a_recount_replaces_the_line(pool: PgPool) {
     assert_eq!((progress.counted_items, progress.variance_items), (1, 0));
 
     // Clearing a count takes it off the sheet again.
-    let cleared = service::clear_count(&f.state, id, ItemKind::Material, f.linen)
+    service::clear_count(&f.state, id, ItemKind::Material, f.linen)
         .await
         .unwrap();
-    assert_eq!(cleared.count_status, "uncounted");
-    assert_eq!(cleared.counted_quantity, None);
+    let cleared = service::list_sheet(
+        &f.state,
+        id,
+        filter("itemId", json!(f.linen.to_string()), "select", "eq"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(cleared.data[0].count_status, "uncounted");
+    assert_eq!(cleared.data[0].counted_quantity, None);
 
     // Bad quantities and unknown items are refused.
     assert!(matches!(
@@ -717,4 +724,102 @@ async fn a_count_waits_for_a_stock_write_in_flight(pool: PgPool) {
     );
     assert!(stocktake_movements(&pool, id).await.is_empty());
     assert!(ledger_mismatches(&pool).await.is_empty());
+}
+
+#[sqlx::test]
+async fn a_count_waits_for_a_first_receipt_with_no_stock_row(pool: PgPool) {
+    let f = fixture(&pool).await;
+    let id = start(&f, f.store).await;
+
+    // The linen's first receipt at the store, not yet committed: there is no
+    // stock row there for the count to lock.
+    let mut receipt = pool.begin().await.unwrap();
+    sqlx::query("INSERT INTO material_stock (material_id, branch_id, quantity) VALUES ($1, $2, 5)")
+        .bind(f.linen)
+        .bind(f.store)
+        .execute(&mut *receipt)
+        .await
+        .unwrap();
+
+    let state = f.state.clone();
+    let linen = f.linen;
+    let counting = tokio::spawn(async move {
+        service::save_count(
+            &state,
+            id,
+            serde_json::from_value(json!({
+                "itemKind": "material", "itemId": linen, "countedQuantity": 5,
+            }))
+            .unwrap(),
+            &huda(),
+        )
+        .await
+    });
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(
+        !counting.is_finished(),
+        "the count must wait for the receipt"
+    );
+    receipt.commit().await.unwrap();
+    let row = counting.await.unwrap().unwrap();
+    assert_eq!(row.system_at_count, Some(5.0));
+
+    // Applying the count keeps the received stock.
+    confirm(&f, id).await.unwrap();
+    assert_eq!(
+        quantity(&pool, ItemKind::Material, f.linen, f.store).await,
+        Some(5.0)
+    );
+    assert!(ledger_mismatches(&pool).await.is_empty());
+}
+
+#[sqlx::test]
+async fn closed_stocktakes_keep_their_progress_and_clearing_never_fails(pool: PgPool) {
+    let f = fixture(&pool).await;
+    let id = start(&f, f.shop).await;
+
+    // A retired product with no stock is on the sheet only while counted;
+    // clearing its count takes it off without an error.
+    let retired: Uuid = sqlx::query_scalar(
+        "INSERT INTO products (name, unit_price, is_active) VALUES ('Old tie', 3, false) RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    count(&f, id, ItemKind::Product, retired, 0.0, &huda())
+        .await
+        .unwrap();
+    assert_eq!(
+        service::get_stocktake(&f.state, id)
+            .await
+            .unwrap()
+            .sheet_items,
+        4
+    );
+    service::clear_count(&f.state, id, ItemKind::Product, retired)
+        .await
+        .unwrap();
+    assert_eq!(
+        service::get_stocktake(&f.state, id)
+            .await
+            .unwrap()
+            .sheet_items,
+        3
+    );
+
+    count(&f, id, ItemKind::Material, f.linen, 20.0, &huda())
+        .await
+        .unwrap();
+    let abandoned = service::abandon_stocktake(&f.state, id, Default::default(), &huda())
+        .await
+        .unwrap();
+    assert_eq!((abandoned.counted_items, abandoned.sheet_items), (1, 3));
+    // A new product doesn't change a closed stocktake's progress.
+    sqlx::query("INSERT INTO products (name, unit_price) VALUES ('Scarf', 4)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let after = service::get_stocktake(&f.state, id).await.unwrap();
+    assert_eq!(after.sheet_items, 3);
+    assert!(after.closed_at.unwrap() >= after.started_at);
 }

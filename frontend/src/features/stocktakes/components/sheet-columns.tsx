@@ -104,15 +104,11 @@ export const getSheetColumns = (
       accessorKey: 'countedQuantity',
       size: 150,
       header: 'Counted',
-      // Keyed by when the count was saved: a refetch that brings a new count
-      // resets the draft, one that doesn't leaves typing alone.
+      // The table keys the cell by row id (the item), so a refetch never
+      // remounts it; the cell itself decides whether a new count replaces
+      // the draft.
       cell: ({ row }) => (
-        <CountCell
-          key={row.original.countedAt ?? 'uncounted'}
-          row={row.original}
-          actions={actions}
-          readOnly={readOnly}
-        />
+        <CountCell row={row.original} actions={actions} readOnly={readOnly} />
       ),
       enableSorting: false,
       meta: { label: 'Counted' },

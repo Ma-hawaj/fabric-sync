@@ -16,13 +16,15 @@ use super::{
 
 /// Quantities are NUMERIC(10, 2): anything closer than this is the same.
 const EPSILON: f64 = 0.005;
+/// The largest quantity a NUMERIC(10, 2) stock row holds.
+const MAX_QUANTITY: f64 = 99_999_999.99;
 
 fn two_decimals(value: f64) -> bool {
     ((value * 100.0).round() - value * 100.0).abs() < 1e-6
 }
 
 fn valid_quantity(value: f64) -> bool {
-    value.is_finite() && (0.0..=99_999_999.99).contains(&value) && two_decimals(value)
+    value.is_finite() && (0.0..=MAX_QUANTITY).contains(&value) && two_decimals(value)
 }
 
 fn clean_note(note: Option<&str>) -> Result<Option<String>, AppError> {
@@ -160,12 +162,14 @@ pub async fn save_count(
 }
 
 /// Takes an item's count off the sheet, as if it had never been counted.
+/// Answers with no row: clearing a retired product with no stock takes it off
+/// the sheet altogether, so there may be no row left to return.
 pub async fn clear_count(
     state: &AppState,
     id: Uuid,
     kind: ItemKind,
     item_id: Uuid,
-) -> Result<SheetRow, AppError> {
+) -> Result<(), AppError> {
     let mut tx = state.db().begin().await?;
     let stocktake = repository::lock_stocktake(&mut tx, id, false)
         .await?
@@ -175,7 +179,7 @@ pub async fn clear_count(
     }
     repository::delete_line(&mut tx, id, kind, item_id).await?;
     tx.commit().await?;
-    sheet_row(state, id, kind, item_id).await
+    Ok(())
 }
 
 /// What confirm does with one resolved line.
@@ -184,6 +188,8 @@ enum LineOutcome {
     /// Stock taken out after the count leaves less than nothing: the count
     /// can't have been right, so it must be recounted.
     BelowZero,
+    /// More arrived after the count than a stock row can hold.
+    TooLarge,
     Unchanged,
     /// Set the quantity to the target.
     Adjust,
@@ -192,6 +198,8 @@ enum LineOutcome {
 fn line_outcome(line: &LineTarget) -> LineOutcome {
     if line.target < -EPSILON {
         LineOutcome::BelowZero
+    } else if line.target > MAX_QUANTITY + EPSILON {
+        LineOutcome::TooLarge
     } else if line.change.abs() >= EPSILON {
         LineOutcome::Adjust
     } else {
@@ -264,6 +272,23 @@ pub async fn confirm_stocktake(
                 "they were"
             },
             them = if below_zero == 1 { "it" } else { "them" },
+        )));
+    }
+    let too_large = lines
+        .iter()
+        .filter(|line| line_outcome(line) == LineOutcome::TooLarge)
+        .count();
+    if too_large > 0 {
+        return Err(AppError::Conflict(format!(
+            "{too_large} counted item{s} would hold more than {MAX_QUANTITY} after what arrived \
+             since {they} counted — recount {them} and confirm again",
+            s = if too_large == 1 { "" } else { "s" },
+            they = if too_large == 1 {
+                "it was"
+            } else {
+                "they were"
+            },
+            them = if too_large == 1 { "it" } else { "them" },
         )));
     }
 
@@ -342,7 +367,13 @@ pub async fn abandon_stocktake(
     if locked.status != "open" {
         return Err(not_open(&locked.status));
     }
-    repository::mark_abandoned(&mut tx, id, note.as_deref(), actor).await?;
+    // Frozen like a confirmed stocktake's, so its progress stops following
+    // the catalog.
+    let sheet_items = repository::get_stocktake(&mut *tx, id)
+        .await?
+        .ok_or_else(not_found)?
+        .sheet_items;
+    repository::mark_abandoned(&mut tx, id, note.as_deref(), actor, sheet_items as i32).await?;
     tx.commit().await?;
     tracing::info!(stocktake_id = %id, "stocktake abandoned");
     get_stocktake(state, id).await
@@ -370,6 +401,11 @@ mod tests {
         assert_eq!(line_outcome(&line(5.0, -2.0)), LineOutcome::Adjust);
         assert_eq!(line_outcome(&line(0.0, -3.0)), LineOutcome::Adjust);
         assert_eq!(line_outcome(&line(-1.0, -6.0)), LineOutcome::BelowZero);
+        assert_eq!(line_outcome(&line(MAX_QUANTITY, 0.01)), LineOutcome::Adjust);
+        assert_eq!(
+            line_outcome(&line(MAX_QUANTITY + 0.01, 0.01)),
+            LineOutcome::TooLarge
+        );
     }
 
     #[test]

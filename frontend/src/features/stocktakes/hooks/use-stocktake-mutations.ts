@@ -27,10 +27,19 @@ export function useStartStocktake() {
   })
 }
 
+/**
+ * Every count save and clear on one stocktake carries this key, so the sheet
+ * can hold confirmation back while any of them is still in flight.
+ */
+export function countMutationKey(stocktakeId: string) {
+  return ['stocktake-count', stocktakeId] as const
+}
+
 /** Saves (or replaces) one item's count. Each count is its own request. */
 export function useSaveCount(stocktakeId: string) {
   const queryClient = useQueryClient()
   return useMutation({
+    mutationKey: countMutationKey(stocktakeId),
     mutationFn: async (input: SaveCountInput) =>
       (await apiClient.put<SheetRow>(`/stocktakes/${stocktakeId}/lines`, input))
         .data,
@@ -41,18 +50,19 @@ export function useSaveCount(stocktakeId: string) {
 export function useClearCount(stocktakeId: string) {
   const queryClient = useQueryClient()
   return useMutation({
+    mutationKey: countMutationKey(stocktakeId),
     mutationFn: async ({
       itemKind,
       itemId,
     }: {
       itemKind: ItemKind
       itemId: string
-    }) =>
-      (
-        await apiClient.delete<SheetRow>(
-          `/stocktakes/${stocktakeId}/lines/${itemKind}/${itemId}`,
-        )
-      ).data,
+    }) => {
+      // 204: a cleared retired product may leave no sheet row to return.
+      await apiClient.delete(
+        `/stocktakes/${stocktakeId}/lines/${itemKind}/${itemId}`,
+      )
+    },
     onSuccess: () => invalidateStocktake(queryClient, stocktakeId),
   })
 }

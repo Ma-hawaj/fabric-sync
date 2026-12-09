@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { useState } from 'react'
+import { useIsMutating } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { CheckIcon, HistoryIcon, Trash2Icon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -14,7 +15,11 @@ import { CloseStocktakeDialog } from './components/close-stocktake-dialog'
 import type { CountActions } from './components/count-cell'
 import { getSheetColumns } from './components/sheet-columns'
 import { useStocktake, useStocktakeSheet } from './hooks/use-stocktakes'
-import { useClearCount, useSaveCount } from './hooks/use-stocktake-mutations'
+import {
+  countMutationKey,
+  useClearCount,
+  useSaveCount,
+} from './hooks/use-stocktake-mutations'
 import type { CloseAction } from './hooks/use-stocktake-mutations'
 import {
   STOCKTAKE_STATUS_LABELS,
@@ -60,7 +65,11 @@ export function StocktakeSheetPage({ stocktakeId }: { stocktakeId: string }) {
     total,
     isLoading,
     isFetching,
+    isError: sheetFailed,
+    refetch: refetchSheet,
   } = useStocktakeSheet(stocktakeId, searchParams)
+  // Confirm waits for every count still on its way, so none is left behind.
+  const saving = useIsMutating({ mutationKey: countMutationKey(stocktakeId) })
 
   const { table } = useDataTable({
     data: rows,
@@ -121,7 +130,8 @@ export function StocktakeSheetPage({ stocktakeId }: { stocktakeId: string }) {
             >
               <Button
                 onClick={() => setClosing('confirm')}
-                disabled={stocktake.countedItems === 0}
+                disabled={stocktake.countedItems === 0 || saving > 0}
+                title={saving > 0 ? 'Waiting for counts to save…' : undefined}
               >
                 <CheckIcon className="h-4 w-4" />
                 Confirm counts
@@ -168,6 +178,23 @@ export function StocktakeSheetPage({ stocktakeId }: { stocktakeId: string }) {
             {stocktake.adjustedLines !== null &&
               ` · ${stocktake.adjustedLines.toLocaleString()} adjusted at confirm`}
           </p>
+        </div>
+      )}
+
+      {/* A failed read would otherwise look exactly like an empty sheet. */}
+      {sheetFailed && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+        >
+          <span>Could not load the items to count.</span>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void refetchSheet()}
+          >
+            Try again
+          </Button>
         </div>
       )}
 

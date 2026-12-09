@@ -295,11 +295,21 @@ pub async fn lock_stocktake(
     Ok(row)
 }
 
-/// Saves (or replaces) one item's count. The stock row is share-locked first,
-/// in its own statement, so a stock write in flight commits before the count
-/// is stamped: its movement is then strictly before `counted_at`, and any
-/// later one strictly after. `system_quantity` is read in the next statement,
-/// whose snapshot includes that write.
+/// Saves (or replaces) one item's count, serialised with every stock write to
+/// the same item at the location, so each movement is unambiguously before
+/// `counted_at` (and already in `system_quantity`) or after it (and added at
+/// confirm):
+///
+/// - With a stock row, the row is share-locked: a write in flight commits
+///   before the count is stamped, and a later one waits for the count.
+/// - Without one there is no row to lock, so the item itself is locked
+///   `FOR UPDATE`. A first receipt creating the row needs `FOR KEY SHARE` on
+///   the item for its foreign key, which conflicts: one in flight commits
+///   first, and a later one waits for the count.
+///
+/// The stock row is locked before the item, the order other stock writers
+/// take them in, so the two can't deadlock. `system_quantity` is read in the
+/// next statement, whose snapshot includes whatever committed meanwhile.
 pub async fn upsert_line(
     tx: &mut sqlx::PgTransaction<'_>,
     stocktake_id: Uuid,
@@ -311,13 +321,19 @@ pub async fn upsert_line(
 ) -> Result<(), sqlx::Error> {
     match kind {
         ItemKind::Material => {
-            sqlx::query!(
+            let stocked = sqlx::query!(
                 "SELECT id FROM material_stock WHERE material_id = $1 AND branch_id = $2 FOR SHARE",
                 item_id,
                 location_id,
             )
             .fetch_optional(&mut **tx)
-            .await?;
+            .await?
+            .is_some();
+            if !stocked {
+                sqlx::query!("SELECT id FROM materials WHERE id = $1 FOR UPDATE", item_id)
+                    .fetch_optional(&mut **tx)
+                    .await?;
+            }
             sqlx::query!(
                 r#"
                 INSERT INTO stocktake_lines (
@@ -347,13 +363,19 @@ pub async fn upsert_line(
             .await?;
         }
         ItemKind::Product => {
-            sqlx::query!(
+            let stocked = sqlx::query!(
                 "SELECT id FROM product_stock WHERE product_id = $1 AND branch_id = $2 FOR SHARE",
                 item_id,
                 location_id,
             )
             .fetch_optional(&mut **tx)
-            .await?;
+            .await?
+            .is_some();
+            if !stocked {
+                sqlx::query!("SELECT id FROM products WHERE id = $1 FOR UPDATE", item_id)
+                    .fetch_optional(&mut **tx)
+                    .await?;
+            }
             sqlx::query!(
                 r#"
                 INSERT INTO stocktake_lines (
@@ -672,7 +694,7 @@ pub async fn mark_confirmed(
         r#"
         UPDATE stocktakes SET
             status = 'confirmed', note = COALESCE($2, note),
-            closed_at = now(), closed_by_id = $3, closed_by_name = $4,
+            closed_at = clock_timestamp(), closed_by_id = $3, closed_by_name = $4,
             sheet_items = $5, counted_lines = $6, adjusted_lines = $7
         WHERE id = $1
         "#,
@@ -689,23 +711,28 @@ pub async fn mark_confirmed(
     Ok(())
 }
 
+/// Closes a draft without touching stock, freezing its sheet size so its
+/// progress no longer follows the catalog.
 pub async fn mark_abandoned(
     tx: &mut sqlx::PgTransaction<'_>,
     stocktake_id: Uuid,
     note: Option<&str>,
     actor: &Actor,
+    sheet_items: i32,
 ) -> Result<(), sqlx::Error> {
     sqlx::query!(
         r#"
         UPDATE stocktakes SET
             status = 'abandoned', note = COALESCE($2, note),
-            closed_at = now(), closed_by_id = $3, closed_by_name = $4
+            closed_at = clock_timestamp(), closed_by_id = $3, closed_by_name = $4,
+            sheet_items = $5
         WHERE id = $1
         "#,
         stocktake_id,
         note,
         actor.id.as_deref(),
         actor.name.as_deref(),
+        sheet_items,
     )
     .execute(&mut **tx)
     .await?;

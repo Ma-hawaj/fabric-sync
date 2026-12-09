@@ -37,10 +37,13 @@ function focusNext(from: HTMLInputElement) {
  * the field. The draft lives here, not in a sheet-wide form: a keystroke
  * re-renders this cell and nothing else, however long the sheet is.
  *
- * The sheet remounts the cell (by key) when the saved count changes, so a
- * refetch after someone's save resets the draft — but never while this cell
- * is the one being typed into, since its own key only changes once its own
- * save lands.
+ * - Leaving an untouched cell saves nothing; Enter always saves, so a recount
+ *   that finds the same quantity still restamps when it was counted.
+ * - Saves for one cell go out one at a time: a count typed while the last is
+ *   in flight waits for it, so the server can't apply them out of order.
+ * - A refetch that brings someone else's count replaces the draft only when
+ *   it holds no unsaved edit; otherwise the edit stays and the other count is
+ *   shown beside it.
  */
 export const CountCell = React.memo(function CountCell({
   row,
@@ -49,11 +52,31 @@ export const CountCell = React.memo(function CountCell({
 }: CountCellProps) {
   const saved = row.countedQuantity === null ? '' : String(row.countedQuantity)
   const [draft, setDraft] = useState(saved)
+  // The saved count the draft was last in step with.
+  const [base, setBase] = useState(saved)
+  // The text last sent to the server, until a refetch brings it back.
+  const [sent, setSent] = useState<string | null>(null)
+  // Someone else's count that arrived while this cell held an unsaved edit.
+  const [conflict, setConflict] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
-  // The text last sent to the server, until the saved row comes back.
-  const sent = React.useRef<string | null>(null)
+  const inFlight = React.useRef(false)
+  const queued = React.useRef<SaveCountInput | null>(null)
   const label = `Count for ${row.name}`
+
+  // A new saved count from the server: follow it unless the draft holds an
+  // edit that isn't it (adjusting state while rendering, not in an effect).
+  if (saved !== base) {
+    setBase(saved)
+    const text = draft.trim()
+    if (text === base || text === saved || text === sent) {
+      setDraft(saved)
+      setSent(null)
+      setConflict(null)
+    } else {
+      setConflict(saved)
+    }
+  }
 
   if (readOnly) {
     return (
@@ -67,22 +90,48 @@ export const CountCell = React.memo(function CountCell({
     )
   }
 
+  const send = (input: SaveCountInput) => {
+    if (inFlight.current) {
+      queued.current = input
+      return
+    }
+    inFlight.current = true
+    setPending(true)
+    actions
+      .save(input)
+      .catch((e: unknown) => {
+        setSent(null)
+        setError(
+          e instanceof ApiError ? e.message : 'Could not save this count.',
+        )
+      })
+      .finally(() => {
+        inFlight.current = false
+        const next = queued.current
+        queued.current = null
+        if (next) send(next)
+        else setPending(false)
+      })
+  }
+
   /**
-   * Validates the draft and, if it is a new count, starts saving it. Returns
-   * false only when the draft is invalid — the save itself runs on, so Enter
-   * can move to the next row without waiting for the server.
+   * Validates the draft and starts saving it. `explicit` (Enter) saves even an
+   * unchanged count; leaving the field saves only a change. Returns false
+   * only when the draft is invalid — the save runs on, so Enter can move to
+   * the next row without waiting for the server.
    */
-  const commit = (): boolean => {
+  const commit = (explicit: boolean): boolean => {
     const text = draft.trim()
-    // Already saved, or already on its way (Enter, then the blur that
-    // moving focus causes).
-    if (text === (sent.current ?? saved)) {
+    // Untouched, or already on its way (Enter, then the blur that moving
+    // focus causes).
+    if (text === sent || (!explicit && text === base)) {
       setError(null)
       return true
     }
     // Emptying a counted cell is not a count of zero: put it back.
     if (text === '' && row.countedQuantity !== null) {
-      setDraft(saved)
+      setDraft(base)
+      setConflict(null)
       setError(null)
       return true
     }
@@ -91,22 +140,14 @@ export const CountCell = React.memo(function CountCell({
       setError(parsed.error)
       return false
     }
-    sent.current = text
-    setPending(true)
+    setSent(text)
+    setConflict(null)
     setError(null)
-    actions
-      .save({
-        itemKind: row.itemKind,
-        itemId: row.itemId,
-        countedQuantity: parsed.value,
-      })
-      .catch((e: unknown) => {
-        sent.current = null
-        setError(
-          e instanceof ApiError ? e.message : 'Could not save this count.',
-        )
-      })
-      .finally(() => setPending(false))
+    send({
+      itemKind: row.itemKind,
+      itemId: row.itemId,
+      countedQuantity: parsed.value,
+    })
     return true
   }
 
@@ -145,13 +186,14 @@ export const CountCell = React.memo(function CountCell({
           onKeyDown={(e) => {
             if (e.key === 'Enter') {
               e.preventDefault()
-              if (commit()) focusNext(e.currentTarget)
+              if (commit(true)) focusNext(e.currentTarget)
             } else if (e.key === 'Escape') {
-              setDraft(saved)
+              setDraft(base)
+              setConflict(null)
               setError(null)
             }
           }}
-          onBlur={() => commit()}
+          onBlur={() => commit(false)}
         />
         {pending ? (
           <Loader2Icon
@@ -173,6 +215,16 @@ export const CountCell = React.memo(function CountCell({
           )
         )}
       </div>
+      {conflict !== null && (
+        <span
+          role="status"
+          className="max-w-40 whitespace-normal text-xs text-muted-foreground"
+        >
+          {row.countedByName ?? 'Someone'} saved{' '}
+          {conflict === '' ? 'no count' : conflict} meanwhile. Enter keeps
+          yours, Esc takes theirs.
+        </span>
+      )}
       {error && (
         <span
           role="alert"
