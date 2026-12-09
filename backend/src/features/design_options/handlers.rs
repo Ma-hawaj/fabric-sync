@@ -15,7 +15,9 @@ use crate::{
 
 use super::{
     service,
-    types::{CreateDesignOptionInput, DesignOption, UpdateDesignOptionInput},
+    types::{
+        CreateDesignOptionInput, DesignOption, ReorderDesignOptionsInput, UpdateDesignOptionInput,
+    },
 };
 
 pub async fn list_options(
@@ -43,6 +45,14 @@ pub async fn update_option(
     Ok(Json(
         service::update_option(&state, option_id, input).await?,
     ))
+}
+
+pub async fn reorder_options(
+    State(state): State<AppState>,
+    Extension(_user): Extension<AuthenticatedUser>,
+    Json(input): Json<ReorderDesignOptionsInput>,
+) -> Result<Json<Vec<DesignOption>>, AppError> {
+    Ok(Json(service::reorder_category(&state, input).await?))
 }
 
 /// The stored illustration, served publicly so an `<img>` can load it without

@@ -153,6 +153,52 @@ pub async fn update_option(
     Ok(option)
 }
 
+/// Renumbers one category 1..n in the order of `ids`, in a single
+/// transaction. The category's rows are locked first and compared against
+/// `ids`: `None` means the two sets differ (an option was added, or the
+/// caller sent another category's id), and nothing is written — so a stale
+/// arrangement can never silently drop an option to the end or skip one.
+pub async fn reorder_category(
+    state: &AppState,
+    category: &str,
+    ids: &[Uuid],
+) -> Result<Option<Vec<DesignOption>>, sqlx::Error> {
+    let mut tx = state.db().begin().await?;
+    let mut current: Vec<Uuid> = sqlx::query_scalar!(
+        "SELECT id FROM design_options WHERE category = $1 FOR UPDATE",
+        category,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut requested = ids.to_vec();
+    current.sort_unstable();
+    requested.sort_unstable();
+    if current != requested {
+        return Ok(None);
+    }
+
+    let mut options = sqlx::query_as!(
+        DesignOption,
+        r#"
+        UPDATE design_options AS d
+        SET sort_order = o.position::int
+        FROM unnest($2::uuid[]) WITH ORDINALITY AS o(id, position)
+        WHERE d.id = o.id AND d.category = $1
+        RETURNING d.id, d.category, d.slug, d.label, d.sort_order, d.is_active, d.is_default,
+            d.cost::float8 AS "cost!",
+            (d.image IS NOT NULL) AS "has_image!",
+            ('/design-options/' || d.id::text || '/image?v=' || d.image_version::text) AS "image_url!"
+        "#,
+        category,
+        ids,
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    options.sort_by_key(|option| option.sort_order);
+    Ok(Some(options))
+}
+
 pub async fn get_image(
     state: &AppState,
     option_id: Uuid,

@@ -295,6 +295,8 @@ describe('role policy', () => {
     expect(canVisit(principal('manager'), '/design-options/1/edit')).toBe(true)
     expect(canVisit(principal('sales'), '/design-options/new')).toBe(false)
     expect(canVisit(principal('manager'), '/order-stages/new')).toBe(false)
+    expect(canVisit(principal('manager'), '/design-options/arrange')).toBe(true)
+    expect(canVisit(principal('sales'), '/design-options/arrange')).toBe(false)
     expect(canVisit(principal('sales'), '/users')).toBe(false)
     expect(homePath(principal('production'))).toBe('/orders')
     expect(homePath(principal('inventory'))).toBe('/inventory')

@@ -84,7 +84,6 @@ function DesignOptionForm({ existing }: { existing?: DesignOption }) {
             id: existing.id,
             label: value.label,
             cost: Number(value.cost),
-            sortOrder: Number(value.sortOrder),
             isActive: value.isActive,
             ...(value.isDefault !== initialIsDefault
               ? { isDefault: value.isDefault }
@@ -191,7 +190,6 @@ function DesignOptionForm({ existing }: { existing?: DesignOption }) {
           )}
 
           <TextField form={form} name="label" label="Display Label" />
-          <NumberField form={form} name="sortOrder" label="Position" />
           <NumberField
             form={form}
             name="cost"

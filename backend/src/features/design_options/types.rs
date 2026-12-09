@@ -68,6 +68,16 @@ pub struct UpdateDesignOptionInput {
     pub image_data_url: Option<Option<String>>,
 }
 
+/// Body of PUT /design-options/order: every option in `category` — retired
+/// ones included — listed once, in the order the picker should show them.
+/// The server renumbers them 1..n, so positions never have gaps or ties.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReorderDesignOptionsInput {
+    pub category: String,
+    pub ids: Vec<Uuid>,
+}
+
 /// One catalog row as the printed documents need it: the display label plus
 /// the illustration bytes when one was uploaded (also see the fallback in the
 /// document renderers for rows that carry none yet).

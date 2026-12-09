@@ -6,7 +6,6 @@ export interface DesignOptionFormValues {
   slug: string
   label: string
   cost: number | ''
-  sortOrder: number | ''
   isActive: boolean
   /** Whether new invoices preselect this option in its category. */
   isDefault: boolean
@@ -20,7 +19,6 @@ export function createEmptyDesignOptionForm(): DesignOptionFormValues {
     slug: '',
     label: '',
     cost: 0,
-    sortOrder: '',
     isActive: true,
     isDefault: false,
     imageDataUrl: null,
@@ -36,7 +34,6 @@ export function designOptionToFormValues(
     slug: option.slug,
     label: option.label,
     cost: option.cost,
-    sortOrder: option.sortOrder,
     isActive: option.isActive,
     isDefault: option.isDefault,
     imageDataUrl,
