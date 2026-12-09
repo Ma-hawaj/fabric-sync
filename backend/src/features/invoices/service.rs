@@ -693,26 +693,9 @@ async fn resolve_order_prices(
         .iter()
         .filter_map(|order| order.material_id)
         .collect();
-    let material_rows = sqlx::query!(
-        r#"SELECT id, junior_price::float8 AS junior_price,
-            normal_price::float8 AS normal_price, large_price::float8 AS large_price
-        FROM materials WHERE id = ANY($1)"#,
-        &ids,
-    )
-    .fetch_all(&mut **tx)
-    .await?;
-    let materials: HashMap<_, _> = material_rows
-        .into_iter()
-        .map(|row| {
-            (
-                row.id,
-                row.junior_price
-                    .zip(row.normal_price)
-                    .zip(row.large_price)
-                    .map(|((j, n), l)| (j, n, l)),
-            )
-        })
-        .collect();
+    // The colour's own price, else its fabric family's — the same rule the
+    // inventory list shows.
+    let materials = crate::features::materials::repository::effective_prices(tx, &ids).await?;
     let pairs: HashSet<_> = orders
         .iter()
         .flat_map(|order| selected_designs(order))

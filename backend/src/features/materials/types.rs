@@ -21,14 +21,53 @@ pub struct Material {
     pub name: String,
     pub sku: Option<String>,
     pub unit: String,
-    // Fabric family shared by a fabric's colour variants ("Zabrjad 1" and
-    // "Zabrjad 2" are both family "Zabrjad"); NULL on pre-existing rows.
+    /// The fabric family this colour belongs to ("Zabrjad 1" and "Zabrjad 2"
+    /// are both family "Zabrjad"); `None` for an ungrouped material.
+    pub family_id: Option<Uuid>,
+    /// The family's name, joined in for display and filtering.
     pub family: Option<String>,
+    /// Effective prices: the colour's own price when it has one, otherwise
+    /// its family's. `None` when neither is configured.
     pub junior_price: Option<f64>,
     pub normal_price: Option<f64>,
     pub large_price: Option<f64>,
+    /// True when a family colour carries its own price instead of following
+    /// the family's. Always false for an ungrouped material, whose prices are
+    /// its own by definition.
+    pub price_overridden: bool,
     #[sqlx(json)]
     pub locations: Vec<MaterialLocationStock>,
+}
+
+/// One row of the grouped inventory table: a fabric family (its colours
+/// nested under it) or a material that belongs to no family.
+#[derive(Clone, Debug, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct MaterialGroup {
+    pub id: Uuid,
+    /// `family` or `material`.
+    pub kind: String,
+    pub name: String,
+    /// A material's SKU; `None` on a family.
+    pub sku: Option<String>,
+    /// A family's unit only when all its colours share one.
+    pub unit: Option<String>,
+    /// The family's own id on a family row; `None` on a material row.
+    pub family_id: Option<Uuid>,
+    /// A family's price, or an ungrouped material's own.
+    pub junior_price: Option<f64>,
+    pub normal_price: Option<f64>,
+    pub large_price: Option<f64>,
+    pub colour_count: i64,
+    pub override_count: i64,
+    /// Stock across every colour (or the material), at every location.
+    pub total_quantity: f64,
+    /// Per location, summed across the family's colours.
+    #[sqlx(json)]
+    pub locations: Vec<MaterialLocationStock>,
+    /// The family's colours, filled in after paging; empty on a material row.
+    #[sqlx(skip)]
+    pub colours: Vec<Material>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -44,16 +83,27 @@ pub struct CreateMaterialInput {
     pub name: String,
     pub sku: Option<String>,
     pub unit: String,
-    // Fabric family grouping this material's colour variants; absent on
-    // older clients, which simply create ungrouped materials.
-    pub family: Option<String>,
+    /// The family this colour joins; absent creates an ungrouped material.
+    pub family_id: Option<Uuid>,
+    /// The colour's own prices. Optional when `family_id` is set — omitted,
+    /// the colour follows its family's price — and required otherwise.
     #[serde(flatten)]
-    pub prices: MaterialPrices,
+    pub prices: PriceInput,
     #[serde(default)]
     pub entries: Vec<StockEntryInput>,
 }
 
-#[derive(Clone, Debug, Deserialize)]
+/// Three optional tier prices as they arrive on the wire. All three or none:
+/// `service::prices_from_input` turns this into an `Option<MaterialPrices>`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PriceInput {
+    pub junior_price: Option<f64>,
+    pub normal_price: Option<f64>,
+    pub large_price: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MaterialPrices {
     pub junior_price: f64,
@@ -73,9 +123,11 @@ pub struct UpdateMaterialInput {
     pub name: String,
     pub sku: Option<String>,
     pub unit: String,
-    pub family: Option<String>,
+    pub family_id: Option<Uuid>,
+    /// `None` clears a family colour's override so it follows the family
+    /// again; an ungrouped material must always send prices.
     #[serde(flatten)]
-    pub prices: MaterialPrices,
+    pub prices: PriceInput,
 }
 
 #[derive(Clone, Debug, Deserialize)]

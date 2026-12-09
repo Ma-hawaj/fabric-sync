@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, junior_price::float8 AS junior_price,\n            normal_price::float8 AS normal_price, large_price::float8 AS large_price\n        FROM materials WHERE id = ANY($1)",
+  "query": "SELECT m.id,\n            COALESCE(m.junior_price, f.junior_price)::float8 AS junior_price,\n            COALESCE(m.normal_price, f.normal_price)::float8 AS normal_price,\n            COALESCE(m.large_price, f.large_price)::float8 AS large_price\n        FROM materials m\n        LEFT JOIN material_families f ON f.id = m.family_id\n        WHERE m.id = ANY($1)",
   "describe": {
     "columns": [
       {
@@ -36,5 +36,5 @@
       null
     ]
   },
-  "hash": "fee94c7ad11ec9c7a190be72ec798420ebfd1531da31daa9970197fc6bc3cc45"
+  "hash": "da2647ed56385deaeebbf2bb78a43391fbb3511c86bd36514a2fd5c44823a6d4"
 }

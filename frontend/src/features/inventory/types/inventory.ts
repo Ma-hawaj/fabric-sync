@@ -11,10 +11,51 @@ export interface Material {
   sku: string | null
   unit: string
   // Fabric family shared by a fabric's colour variants ("Zabrjad 1" and
-  // "Zabrjad 2" are both family "Zabrjad"); null on pre-existing rows.
+  // "Zabrjad 2" are both family "Zabrjad"); null for an ungrouped material.
+  familyId: string | null
   family: string | null
+  // Effective prices: the colour's own when it has one, else its family's.
   juniorPrice: number | null
   normalPrice: number | null
   largePrice: number | null
+  // A family colour priced on its own rather than following the family.
+  priceOverridden: boolean
   locations: MaterialLocationStock[]
 }
+
+// Shape of GET /material-groups — one row per fabric family (its colours
+// nested) or per material outside any family. Paged by family.
+export interface MaterialGroup {
+  id: string
+  kind: 'family' | 'material'
+  name: string
+  // A material's SKU; null on a family.
+  sku: string | null
+  // A family's unit only when every colour shares one.
+  unit: string | null
+  // The family's id on a family row; null on a material row.
+  familyId: string | null
+  // A family's price, or an ungrouped material's own.
+  juniorPrice: number | null
+  normalPrice: number | null
+  largePrice: number | null
+  colourCount: number
+  overrideCount: number
+  totalQuantity: number
+  // Per location, summed across a family's colours.
+  locations: MaterialLocationStock[]
+  colours: Material[]
+}
+
+/**
+ * One row of the inventory table. A family row expands to its colours, which
+ * — like a material outside any family — are plain material rows.
+ */
+export type InventoryRow =
+  | {
+      kind: 'family'
+      id: string
+      group: MaterialGroup
+      colours: InventoryRow[]
+    }
+  | { kind: 'material'; id: string; material: Material }

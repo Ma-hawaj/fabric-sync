@@ -15,7 +15,10 @@ SQLx applies the files in version order:
    taxable/VAT amounts so later configuration changes cannot alter issued tax figures. The invoice charge column stores the computed sum of its
    order charges. Numeric measurements use three decimal places to preserve
    eighth-inch fractions. Armhole has an optional second number
-   (`armhole_second`) for armholes recorded as two ("22-33"). Gift card recipient names and phone numbers are
+   (`armhole_second`) for armholes recorded as two ("22-33"). Fabric families
+   (`material_families`, names unique ignoring case) own the junior/normal/large price their colours share;
+   `materials.family_id` links a colour to its family, and a colour's own
+   prices are an optional override (effective price `COALESCE(colour, family)`). Gift card recipient names and phone numbers are
    declared here. Direct material sales are invoice items with a material reference,
    the stock location, and a description/unit snapshot; they share the existing
    return-credit and refund tables. Gift-card issuer attribution, replacement

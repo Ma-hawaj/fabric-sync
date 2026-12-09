@@ -11,7 +11,9 @@ const MATERIAL: Material = {
   juniorPrice: 10,
   normalPrice: 20,
   largePrice: 30,
+  familyId: null,
   family: null,
+  priceOverridden: false,
   locations: [
     { locationId: 'loc-1', location: 'Manama', quantity: 10 },
     { locationId: 'loc-2', location: 'Muharraq', quantity: 4 },
