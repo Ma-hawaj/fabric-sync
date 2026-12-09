@@ -6,14 +6,16 @@
 CREATE TABLE notification_requests (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     invoice_id UUID REFERENCES invoices(id) ON DELETE CASCADE,
-    kind TEXT NOT NULL CHECK (kind IN ('invoice', 'invoice_ready', 'repair_ready', 'gift_card')),
+    kind TEXT NOT NULL CHECK (
+        kind IN ('invoice', 'invoice_ready', 'repair_ready', 'invoice_collected', 'repair_collected', 'gift_card')
+    ),
     repair_id UUID REFERENCES order_repairs(id) ON DELETE CASCADE,
     gift_card_id UUID REFERENCES gift_cards(id) ON DELETE CASCADE,
     origin TEXT NOT NULL DEFAULT 'business' CHECK (origin IN ('business', 'manual')),
     requested_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
     CHECK (
-        (kind IN ('invoice', 'invoice_ready') AND invoice_id IS NOT NULL AND repair_id IS NULL AND gift_card_id IS NULL)
-        OR (kind = 'repair_ready' AND invoice_id IS NOT NULL AND repair_id IS NOT NULL AND gift_card_id IS NULL)
+        (kind IN ('invoice', 'invoice_ready', 'invoice_collected') AND invoice_id IS NOT NULL AND repair_id IS NULL AND gift_card_id IS NULL)
+        OR (kind IN ('repair_ready', 'repair_collected') AND invoice_id IS NOT NULL AND repair_id IS NOT NULL AND gift_card_id IS NULL)
         OR (kind = 'gift_card' AND invoice_id IS NULL AND repair_id IS NULL AND gift_card_id IS NOT NULL)
     ),
     UNIQUE (id, invoice_id),
@@ -65,7 +67,7 @@ CREATE TABLE notifications (
     invoice_id UUID REFERENCES invoices(id),
     gift_card_id UUID REFERENCES gift_cards(id),
     kind TEXT NOT NULL CHECK (
-        kind IN ('invoice_created', 'invoice_updated', 'invoice_ready', 'manual_resend', 'gift_card')
+        kind IN ('invoice_created', 'invoice_updated', 'invoice_ready', 'invoice_collected', 'manual_resend', 'gift_card')
     ),
     notification_request_id UUID NOT NULL REFERENCES notification_requests(id),
     FOREIGN KEY (notification_request_id, invoice_id) REFERENCES notification_requests(id, invoice_id),
