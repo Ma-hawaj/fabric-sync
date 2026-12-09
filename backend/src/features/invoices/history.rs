@@ -987,6 +987,7 @@ mod tests {
             patti: None,
             emd: None,
             more_details: None,
+            package_key: None,
         }
     }
 
@@ -1022,6 +1023,7 @@ mod tests {
             payments: vec![],
             customer_id: None,
             customers,
+            packages: vec![],
             products: vec![],
             materials: vec![],
             gift_cards: vec![],

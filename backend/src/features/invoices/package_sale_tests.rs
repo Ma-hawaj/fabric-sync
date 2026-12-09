@@ -188,10 +188,15 @@ async fn editing_keeps_the_package_as_it_was_sold(db: PgPool) {
     let mut edit = payload(&shop);
     edit["packages"][0]["originalPackageId"] = json!(saved.packages[0].original_package_id);
     edit["customers"][0]["orders"][0]["originalOrderId"] = json!(order.original_order_id);
-    let updated =
-        service::update_invoice(&state, created.id, serde_json::from_value(edit).unwrap())
-            .await
-            .unwrap();
+    let updated = service::update_invoice(
+        &state,
+        created.id,
+        serde_json::from_value(edit).unwrap(),
+        "staff",
+        true,
+    )
+    .await
+    .unwrap();
 
     assert_eq!(updated.total_price, 35.0);
     assert_eq!(stock(&db, shop.shirt).await, 9.0);

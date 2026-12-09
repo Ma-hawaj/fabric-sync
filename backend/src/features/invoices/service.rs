@@ -3286,8 +3286,7 @@ pub async fn update_invoice(
             .collect();
         let measurement_id =
             resolve_measurement(&mut tx, customer_id, &customer.measurement, &old_ids).await?;
-        for (new_id, original_id) in
-            write_customer_orders(
+        for (new_id, original_id) in write_customer_orders(
             &mut tx,
             invoice_id,
             measurement_id,
@@ -3303,7 +3302,9 @@ pub async fn update_invoice(
     }
 
     let mut item_identity: HashMap<Uuid, Uuid> = HashMap::new();
-    for (new_id, original_id) in write_product_lines(&mut tx, invoice_id, &input.products, &package_ids).await? {
+    for (new_id, original_id) in
+        write_product_lines(&mut tx, invoice_id, &input.products, &package_ids).await?
+    {
         if let Some(original_id) = original_id {
             item_identity.insert(new_id, original_id);
         }
