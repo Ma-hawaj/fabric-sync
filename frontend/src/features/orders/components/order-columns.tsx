@@ -383,6 +383,7 @@ export function getOrderColumns(
       size: 150,
       meta: { label: 'Next step' },
       header: 'Next step',
+      enablePinning: true,
       cell: ({ row }) => <NextStageButton order={row.original} />,
       enableSorting: false,
       enableColumnFilter: false,
