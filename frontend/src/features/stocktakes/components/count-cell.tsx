@@ -174,7 +174,10 @@ export const CountCell = React.memo(function CountCell({
         )}
       </div>
       {error && (
-        <span role="alert" className="text-xs text-destructive">
+        <span
+          role="alert"
+          className="max-w-40 whitespace-normal text-xs text-destructive"
+        >
           {error}
         </span>
       )}
