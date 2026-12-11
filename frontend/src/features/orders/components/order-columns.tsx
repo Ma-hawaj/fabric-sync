@@ -166,6 +166,36 @@ export function getOrderColumns(
       },
     },
     {
+      accessorKey: 'targetDate',
+      size: 128,
+      meta: { label: 'Promised', variant: 'dateRange' },
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} label="Promised" />
+      ),
+      cell: ({ row }) => {
+        const date = parseFilterDate(row.original.targetDate ?? undefined)
+        if (!date) return <div className="text-muted-foreground">—</div>
+        const late =
+          row.original.status === 'pending' && row.original.outcome === 'active'
+            ? daysLate(date)
+            : 0
+        return (
+          <div className="leading-tight">
+            <div className={cn(late > 0 && 'font-medium text-destructive')}>
+              {date.toLocaleDateString()}
+            </div>
+            {late > 0 && (
+              <div className="text-xs text-destructive">
+                {late === 1 ? '1 day late' : `${late} days late`}
+              </div>
+            )}
+          </div>
+        )
+      },
+      enableSorting: true,
+      enableColumnFilter: true,
+    },
+    {
       id: 'next',
       size: 350,
       meta: { label: 'Next step' },
@@ -358,36 +388,6 @@ export function getOrderColumns(
         const collectedAt = row.getValue<Date | null>('collectedAt')
         if (!collectedAt) return <div className="text-muted-foreground">—</div>
         return <div>{collectedAt.toLocaleString()}</div>
-      },
-      enableSorting: true,
-      enableColumnFilter: true,
-    },
-    {
-      accessorKey: 'targetDate',
-      size: 128,
-      meta: { label: 'Promised', variant: 'dateRange' },
-      header: ({ column }) => (
-        <DataTableColumnHeader column={column} label="Promised" />
-      ),
-      cell: ({ row }) => {
-        const date = parseFilterDate(row.original.targetDate ?? undefined)
-        if (!date) return <div className="text-muted-foreground">—</div>
-        const late =
-          row.original.status === 'pending' && row.original.outcome === 'active'
-            ? daysLate(date)
-            : 0
-        return (
-          <div className="leading-tight">
-            <div className={cn(late > 0 && 'font-medium text-destructive')}>
-              {date.toLocaleDateString()}
-            </div>
-            {late > 0 && (
-              <div className="text-xs text-destructive">
-                {late === 1 ? '1 day late' : `${late} days late`}
-              </div>
-            )}
-          </div>
-        )
       },
       enableSorting: true,
       enableColumnFilter: true,
