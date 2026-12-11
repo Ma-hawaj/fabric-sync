@@ -1,6 +1,7 @@
 import type { ReactFormExtendedApi } from '@tanstack/react-form'
 import { createEmptyMeasurement } from '@/features/customers/types/measurement-form'
 import type { MeasurementDraft } from '@/features/customers/types/measurement-form'
+import { defaultGiftCardExpiry } from '@/features/gift-cards/lib/gift-card-expiry'
 import type { DesignDefaults } from '../lib/design-slots'
 
 export type CollectionMethod = 'delivery' | 'pickup'
@@ -296,7 +297,7 @@ export function createEmptyGiftCardLine(): InvoiceGiftCardDraft {
     boughtFor: '',
     recipientPhone: '',
     amount: '',
-    expiresOn: '',
+    expiresOn: defaultGiftCardExpiry(),
   }
 }
 

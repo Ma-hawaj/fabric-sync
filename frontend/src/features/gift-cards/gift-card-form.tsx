@@ -133,8 +133,8 @@ export function GiftCardFormPage() {
             label="Expires On (optional)"
           />
           <p className="text-xs text-muted-foreground">
-            Leave blank for a card that never expires. A card is still
-            redeemable on its expiry date itself.
+            Defaults to three months from today. Clear it for a card that never
+            expires. A card is still redeemable on its expiry date itself.
           </p>
         </div>
 
