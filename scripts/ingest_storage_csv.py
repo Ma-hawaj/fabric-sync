@@ -255,6 +255,35 @@ def group_materials(rows: list[dict]) -> dict[tuple[str, str | None], dict]:
     return groups
 
 
+def sku_collisions(groups: dict) -> dict[str, list[str]]:
+    """SKUs the sheet gives to more than one material name.
+
+    ``materials.sku`` is UNIQUE (a scanned barcode must name one material), so
+    two different fabrics sharing a code -- ``S220`` on both Alembiratur and
+    Alsada Super 220 -- cannot both be imported with colour-suffixed codes
+    that coincide (``S220-6``).
+    """
+    by_sku: dict[str, list[str]] = {}
+    for name, sku in groups:
+        if sku is not None:
+            by_sku.setdefault(sku, []).append(name)
+    return {s: n for s, n in by_sku.items() if len(n) > 1}
+
+
+def db_sku_collisions(conn, groups: dict) -> list[tuple[str, str, str]]:
+    """(sku, sheet name, existing name) where the DB holds the SKU under another name."""
+    found = []
+    with conn.cursor() as cur:
+        for name, sku in groups:
+            if sku is None:
+                continue
+            cur.execute("SELECT name FROM materials WHERE sku = %s AND name <> %s",
+                        (sku, name))
+            for (other,) in cur.fetchall():
+                found.append((sku, name, other))
+    return found
+
+
 def choose_branch(conn, branch_arg: str | None,
                   report: Report) -> tuple[object, str]:
     return select_branch(conn, branch_arg, "holds_stock", DEFAULT_BRANCH, report)
@@ -449,7 +478,15 @@ def main() -> int:
                                      key=lambda kv: (kv[1]["family"], kv[0][0])):
         sku_label = sku if sku is not None else "(no sku)"
         print(f"  {group['meters']:9.2f} m  {name}  [{sku_label}]")
+    clashes = sku_collisions(groups)
+    if clashes:
+        print("\nSKU collisions inside the sheet (materials.sku must be unique):",
+              file=sys.stderr)
+        for sku, names in sorted(clashes.items()):
+            print(f"  {sku}: {', '.join(sorted(names))}", file=sys.stderr)
     if args.dry_run:
+        if clashes:
+            return 1
         print("Dry-run complete — no database writes performed.")
         return 0
 
@@ -461,6 +498,17 @@ def main() -> int:
     conn = psycopg2.connect(url)
     conn.autocommit = False
     try:
+        db_clashes = db_sku_collisions(conn, groups)
+        if db_clashes:
+            print("\nSKUs already used by a different material in the database:",
+                  file=sys.stderr)
+            for sku, name, other in db_clashes:
+                print(f"  {sku}: sheet '{name}' vs existing '{other}'", file=sys.stderr)
+        if clashes or db_clashes:
+            print("Nothing written. Fix the codes in the sheet (or the existing "
+                  "materials) so each SKU names one material, then re-run.",
+                  file=sys.stderr)
+            return 1
         branch_id, branch_label = choose_branch(conn, args.branch, report)
         print(f"Stock branch: {branch_label} (mode={args.mode})")
         perform_insert(conn, groups, branch_id, branch_label, report, args.mode)

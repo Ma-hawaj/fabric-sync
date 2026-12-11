@@ -1451,8 +1451,109 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
         order_by_invoice: dict[int, list[str]] = collections.defaultdict(list)
         for inv_no, order_ids in state["orders_by_invoice"].items():
             order_by_invoice[inv_no].extend(order_ids)
+        # ---- repairs, interleaved with the sales by date ---------------------
+        # Repairs still use the workbook lookup: number -> receipt(s) listing
+        # it in this workbook -> orders on those receipts (created in this run
+        # or already in the DB). They are inserted in date order alongside the
+        # sales, each as soon as its order exists, so repair invoice numbers
+        # and row order follow time instead of trailing every sale.
+        meas_to_invoices = workbook["meas_to_invoices"]
+        repair_status = {"done": "completed", "ready": "in_progress"}
+        pending_repairs = sorted(workbook["repairs"], key=lambda r: r["reported_on"])
+
+        def insert_repair(order_id, reason, reported_on, charge, status, completed_at, paid):
+            taxable = (charge / (1 + LEGACY_VAT_RATE)).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP)
+            issued = dt.datetime.combine(reported_on, dt.time())
+            cur.execute(
+                """
+                INSERT INTO invoices (
+                    kind, created_at, invoice_date, total_price, branch_id,
+                    issuing_branch_id, issuing_branch_name, collection_method,
+                    customer_id, vat_rate, taxable_amount, vat_amount
+                )
+                SELECT 'repair', %s, %s, %s, i.branch_id, i.issuing_branch_id,
+                       i.issuing_branch_name, i.collection_method,
+                       m.customer_id, %s, %s, %s
+                FROM orders o
+                JOIN invoices i ON i.id = o.invoice_id
+                JOIN measurements m ON m.id = o.measurement_id
+                WHERE o.id = %s
+                RETURNING id
+                """,
+                (issued, issued, charge, LEGACY_VAT_RATE, taxable,
+                 charge - taxable, order_id),
+            )
+            repair_invoice_id = cur.fetchone()[0]
+            cur.execute(
+                """
+                INSERT INTO invoice_items
+                    (invoice_id, kind, description, quantity, unit_price, line_total)
+                VALUES (%s, 'repair', %s, 1, %s, %s)
+                RETURNING id
+                """,
+                (repair_invoice_id, f"Repair — {reason}", charge, charge),
+            )
+            repair_item_id = cur.fetchone()[0]
+            if paid and charge > 0:
+                cur.execute(
+                    """
+                    INSERT INTO invoice_payments (invoice_id, order_id, amount, payment_type)
+                    VALUES (%s, NULL, %s, NULL)
+                    """,
+                    (repair_invoice_id, charge),
+                )
+            cur.execute(
+                """
+                INSERT INTO order_repairs
+                    (order_id, invoice_id, invoice_item_id, reason, reported_on,
+                     status, completed_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """,
+                (order_id, repair_invoice_id, repair_item_id, reason, reported_on,
+                 status, completed_at),
+            )
+
+            report.count("repairs created")
+
+        def flush_repairs(up_to, final=False):
+            nonlocal pending_repairs
+            still = []
+            for rep in pending_repairs:
+                if not final and rep["reported_on"] > up_to:
+                    still.append(rep)
+                    continue
+                if not rep["meas_nos"]:
+                    report.count("repairs skipped (no measurement no)")
+                    continue
+                candidates: list[str] = []
+                candidate_invoices: set[int] = set()
+                for inv_no in meas_to_invoices.get(rep["meas_nos"][0], []):
+                    for order_id in order_by_invoice.get(inv_no, []):
+                        candidates.append(order_id)
+                        candidate_invoices.add(inv_no)
+                if not candidates:
+                    if final:
+                        report.count("repairs skipped (measurement has no order)")
+                    else:
+                        still.append(rep)  # its sale may come later in the sheet
+                    continue
+                if len(candidate_invoices) > 1:
+                    report.anomaly("repairs ambiguous (several receipts, first taken)",
+                                   rep["meas_nos"][0])
+                order_id = candidates[0]
+                if (order_id, rep["reported_on"], rep["reason"]) in state["repairs"]:
+                    report.count("repairs already present (skipped)")
+                    continue
+                completed_at = rep["collected"] if isinstance(rep["collected"], dt.datetime) else None
+                insert_repair(order_id, rep["reason"], rep["reported_on"], rep["charge"],
+                              repair_status.get(rep["raw_status"], "open"), completed_at,
+                              rep["raw_status"] == "done")
+            pending_repairs = still
+
         steps = 0
         for inv in workbook["invoices"]:
+            flush_repairs(inv["invoice_date"])
             if inv["invoice_number"] in state["invoice_numbers"]:
                 report.count("invoices already present (skipped)")
                 continue
@@ -1670,105 +1771,8 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
         report.count("invoices+orders roundtrips", steps)
         advance_measurement_dates(cur, state, report)
 
-        # ---- repairs --------------------------------------------------------
-        # Repairs still use the workbook lookup: number -> receipt(s) listing
-        # it in this workbook -> orders on those receipts (created above or
-        # already in the DB from an earlier run).
-        meas_to_invoices = workbook["meas_to_invoices"]
-        repair_status = {"done": "completed", "ready": "in_progress"}
-        repair_rows = []
-        for rep in workbook["repairs"]:
-            if not rep["meas_nos"]:
-                report.count("repairs skipped (no measurement no)")
-                continue
-            candidates: list[str] = []
-            candidate_invoices: set[int] = set()
-            for inv_no in meas_to_invoices.get(rep["meas_nos"][0], []):
-                for order_id in order_by_invoice.get(inv_no, []):
-                    candidates.append(order_id)
-                    candidate_invoices.add(inv_no)
-            if not candidates:
-                report.count("repairs skipped (measurement has no order)")
-                continue
-            if len(candidate_invoices) > 1:
-                report.anomaly("repairs ambiguous (several receipts, first taken)",
-                               rep["meas_nos"][0])
-            order_id = candidates[0]
-            if (order_id, rep["reported_on"], rep["reason"]) in state["repairs"]:
-                report.count("repairs already present (skipped)")
-                continue
-            completed_at = None
-            if isinstance(rep["collected"], dt.datetime):
-                completed_at = rep["collected"]
-            repair_rows.append((
-                order_id,
-                rep["reason"],
-                rep["reported_on"],
-                rep["charge"],
-                repair_status.get(rep["raw_status"], "open"),
-                completed_at,
-                rep["raw_status"] == "done",
-            ))
-        # Every repair is billed on its own invoice (kind 'repair'), free ones
-        # included; the invoice is the only place the charge lives. The
-        # invoice copies the sale's branches and collection method. Like the
-        # sale invoices above, the charge is VAT-inclusive and a finished
-        # ("done") repair is recorded as paid in full with an unknown method.
-        # Imported records are not queued for customer notifications.
-        for (order_id, reason, reported_on, charge, status, completed_at,
-             paid) in repair_rows:
-            taxable = (charge / (1 + LEGACY_VAT_RATE)).quantize(
-                Decimal("0.01"), rounding=ROUND_HALF_UP)
-            issued = dt.datetime.combine(reported_on, dt.time())
-            cur.execute(
-                """
-                INSERT INTO invoices (
-                    kind, created_at, invoice_date, total_price, branch_id,
-                    issuing_branch_id, issuing_branch_name, collection_method,
-                    customer_id, vat_rate, taxable_amount, vat_amount
-                )
-                SELECT 'repair', %s, %s, %s, i.branch_id, i.issuing_branch_id,
-                       i.issuing_branch_name, i.collection_method,
-                       m.customer_id, %s, %s, %s
-                FROM orders o
-                JOIN invoices i ON i.id = o.invoice_id
-                JOIN measurements m ON m.id = o.measurement_id
-                WHERE o.id = %s
-                RETURNING id
-                """,
-                (issued, issued, charge, LEGACY_VAT_RATE, taxable,
-                 charge - taxable, order_id),
-            )
-            repair_invoice_id = cur.fetchone()[0]
-            cur.execute(
-                """
-                INSERT INTO invoice_items
-                    (invoice_id, kind, description, quantity, unit_price, line_total)
-                VALUES (%s, 'repair', %s, 1, %s, %s)
-                RETURNING id
-                """,
-                (repair_invoice_id, f"Repair — {reason}", charge, charge),
-            )
-            repair_item_id = cur.fetchone()[0]
-            if paid and charge > 0:
-                cur.execute(
-                    """
-                    INSERT INTO invoice_payments (invoice_id, order_id, amount, payment_type)
-                    VALUES (%s, NULL, %s, NULL)
-                    """,
-                    (repair_invoice_id, charge),
-                )
-            cur.execute(
-                """
-                INSERT INTO order_repairs
-                    (order_id, invoice_id, invoice_item_id, reason, reported_on,
-                     status, completed_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
-                """,
-                (order_id, repair_invoice_id, repair_item_id, reason, reported_on,
-                 status, completed_at),
-            )
-        report.count("repairs created", len(repair_rows))
+        # Repairs whose order never appeared (or that no sale preceded) go last.
+        flush_repairs(None, final=True)
 
 
 def main() -> int:
