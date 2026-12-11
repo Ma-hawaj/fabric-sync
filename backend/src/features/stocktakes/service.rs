@@ -11,6 +11,7 @@ use super::{
     repository::{self, LineTarget},
     types::{
         CloseStocktakeInput, ItemKind, SaveCountInput, SheetRow, StartStocktakeInput, Stocktake,
+        StocktakePreview,
     },
 };
 
@@ -205,6 +206,50 @@ fn line_outcome(line: &LineTarget) -> LineOutcome {
     } else {
         LineOutcome::Unchanged
     }
+}
+
+/// Tallies what confirming would do right now, from the same resolution
+/// confirm uses (`line_targets`), without locking or writing anything — so
+/// staff see how many items will change, and which moved since they were
+/// counted, before they confirm. Trading can still move stock between this
+/// and confirm, which resolves the lines again under lock.
+pub async fn preview_stocktake(state: &AppState, id: Uuid) -> Result<StocktakePreview, AppError> {
+    let stocktake = get_stocktake(state, id).await?;
+    if stocktake.status != "open" {
+        return Err(not_open(&stocktake.status));
+    }
+    let mut tx = state.db().begin().await?;
+    let lines = repository::line_targets(&mut tx, id, stocktake.location_id).await?;
+    tx.rollback().await?;
+    Ok(tally(&lines))
+}
+
+fn tally(lines: &[LineTarget]) -> StocktakePreview {
+    let mut preview = StocktakePreview {
+        counted_items: lines.len() as i64,
+        ..Default::default()
+    };
+    for line in lines {
+        if line.movements_after.abs() >= EPSILON {
+            preview.moved_items += 1;
+        }
+        match line_outcome(line) {
+            LineOutcome::BelowZero => preview.below_zero_items += 1,
+            LineOutcome::TooLarge => preview.too_large_items += 1,
+            LineOutcome::Unchanged => {}
+            LineOutcome::Adjust => {
+                preview.changing_items += 1;
+                match line.kind {
+                    ItemKind::Material => preview.material_change += line.change,
+                    ItemKind::Product => preview.product_change += line.change,
+                }
+            }
+        }
+    }
+    // Round the sums back to NUMERIC(10, 2) precision.
+    preview.material_change = (preview.material_change * 100.0).round() / 100.0;
+    preview.product_change = (preview.product_change * 100.0).round() / 100.0;
+    preview
 }
 
 /// Applies every count as of when it was taken, in one transaction.
@@ -405,6 +450,27 @@ mod tests {
         assert_eq!(
             line_outcome(&line(MAX_QUANTITY + 0.01, 0.01)),
             LineOutcome::TooLarge
+        );
+    }
+
+    #[test]
+    fn a_preview_tallies_what_confirm_would_do() {
+        let mut moved = line(18.0, -2.0);
+        moved.movements_after = 2.0;
+        let mut product = line(6.0, 1.5);
+        product.kind = ItemKind::Product;
+        let preview = tally(&[moved, line(5.0, 0.0), line(-1.0, -4.0), product]);
+        assert_eq!(
+            preview,
+            StocktakePreview {
+                counted_items: 4,
+                changing_items: 2,
+                moved_items: 1,
+                below_zero_items: 1,
+                too_large_items: 0,
+                material_change: -2.0,
+                product_change: 1.5,
+            }
         );
     }
 

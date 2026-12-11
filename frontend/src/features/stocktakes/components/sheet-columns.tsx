@@ -145,6 +145,69 @@ export const getSheetColumns = (
       enableColumnFilter: true,
       meta: { label: 'Variance', variant: 'range' },
     },
+    // What confirm does with each count: shown while counting, so staff see
+    // it before confirming, and once confirmed as what was applied. Not on an
+    // abandoned stocktake, which applied nothing.
+    ...(!readOnly || confirmed
+      ? [
+          {
+            id: 'movedSinceCount',
+            accessorKey: 'movementsAfter',
+            size: 130,
+            header: 'Moved since count',
+            cell: ({ row }: { row: { original: SheetRow } }) => {
+              const { movementsAfter, unit } = row.original
+              if (movementsAfter === null)
+                return <span className="text-muted-foreground">—</span>
+              if (!row.original.movedSinceCount)
+                return <span className="text-muted-foreground">0</span>
+              return (
+                <div
+                  className={cn(
+                    'font-medium tabular-nums',
+                    movementsAfter > 0 ? 'text-success' : 'text-destructive',
+                  )}
+                  title="Sold, received or moved at this location after it was counted. Confirm adds this to the count."
+                >
+                  {formatChange(movementsAfter)}{' '}
+                  <span className="text-xs font-normal">{unit ?? ''}</span>
+                </div>
+              )
+            },
+            enableSorting: false,
+            enableColumnFilter: true,
+            meta: { label: 'Moved since count', variant: 'boolean' },
+          } as const,
+          {
+            id: 'expectedQuantity',
+            accessorKey: 'expectedQuantity',
+            size: 110,
+            header: confirmed ? 'Set to' : 'Will set to',
+            cell: ({ row }: { row: { original: SheetRow } }) => {
+              const { expectedQuantity, movedSinceCount } = row.original
+              if (expectedQuantity === null)
+                return <span className="text-muted-foreground">—</span>
+              return (
+                <div
+                  className={cn(
+                    'tabular-nums',
+                    movedSinceCount && 'font-semibold',
+                  )}
+                  title={
+                    movedSinceCount
+                      ? 'The count plus what moved since it was taken.'
+                      : 'The count: nothing moved since it was taken.'
+                  }
+                >
+                  {formatQuantity(expectedQuantity)}
+                </div>
+              )
+            },
+            enableSorting: true,
+            meta: { label: confirmed ? 'Set to' : 'Will set to' },
+          } as const,
+        ]
+      : []),
     {
       id: 'countStatus',
       accessorKey: 'countStatus',
@@ -205,20 +268,11 @@ export const getSheetColumns = (
             size: 120,
             header: 'Applied',
             cell: ({ row }: { row: { original: SheetRow } }) => {
-              const { adjustment, movementsAfter } = row.original
+              const { adjustment } = row.original
               if (adjustment === null)
                 return <span className="text-muted-foreground">—</span>
               return (
-                <div
-                  className="tabular-nums"
-                  title={
-                    movementsAfter
-                      ? `${formatChange(movementsAfter)} moved after the count.`
-                      : undefined
-                  }
-                >
-                  {formatChange(adjustment)}
-                </div>
+                <div className="tabular-nums">{formatChange(adjustment)}</div>
               )
             },
             enableSorting: false,

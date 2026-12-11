@@ -25,6 +25,8 @@ function sheetRow(overrides: Partial<SheetRow> = {}): SheetRow {
     countedAt: null,
     countedByName: null,
     movementsAfter: null,
+    movedSinceCount: false,
+    expectedQuantity: null,
     adjustment: null,
     ...overrides,
   }

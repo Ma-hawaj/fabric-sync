@@ -17,6 +17,7 @@ use super::{
     service,
     types::{
         CloseStocktakeInput, ItemKind, SaveCountInput, SheetRow, StartStocktakeInput, Stocktake,
+        StocktakePreview,
     },
 };
 
@@ -73,6 +74,14 @@ pub async fn clear_count(
 ) -> Result<StatusCode, AppError> {
     service::clear_count(&state, id, kind, item_id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn preview_stocktake(
+    State(state): State<AppState>,
+    Extension(_user): Extension<AuthenticatedUser>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<StocktakePreview>, AppError> {
+    Ok(Json(service::preview_stocktake(&state, id).await?))
 }
 
 pub async fn confirm_stocktake(

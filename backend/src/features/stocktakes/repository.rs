@@ -23,7 +23,10 @@ macro_rules! product_on_sheet {
 /// `stocktakeId` (Postgres pushes that predicate into both halves of the
 /// `UNION ALL`, so the cross join never materialises other stocktakes).
 /// `count_status` and `variance` are computed here so the sheet can filter on
-/// them; `search_text` lets a search find an item by SKU or family as well.
+/// them, and so are what confirm will do with each count: `movements_after`
+/// (net stock movement of the item at the location since it was counted —
+/// live from the ledger while open, as recorded once confirmed) and
+/// `expected_quantity` (the count plus that, which confirm sets the stock to); `search_text` lets a search find an item by SKU or family as well.
 const SHEET: ListSpec = ListSpec {
     base_sql: concat!(
         r#"
@@ -49,7 +52,11 @@ const SHEET: ListSpec = ListSpec {
             (l.id IS NOT NULL) AS counted,
             l.counted_at,
             l.counted_by_name,
-            l.movements_after::float8 AS movements_after,
+            CASE WHEN l.id IS NOT NULL
+                THEN COALESCE(l.movements_after, mv.moved, 0)::float8
+            END AS movements_after,
+            COALESCE(COALESCE(l.movements_after, mv.moved, 0) <> 0, false) AS moved_since_count,
+            (l.counted_quantity + COALESCE(l.movements_after, mv.moved, 0))::float8 AS expected_quantity,
             l.adjustment::float8 AS adjustment,
             COALESCE(f.name, m.name) AS sort_key,
             concat_ws(' ', m.name, m.sku, f.name) AS search_text
@@ -58,6 +65,11 @@ const SHEET: ListSpec = ListSpec {
         LEFT JOIN material_families f ON f.id = m.family_id
         LEFT JOIN material_stock ms ON ms.material_id = m.id AND ms.branch_id = s.branch_id
         LEFT JOIN stocktake_lines l ON l.stocktake_id = s.id AND l.material_id = m.id
+        LEFT JOIN LATERAL (
+            SELECT sum(sm.quantity_change) AS moved FROM stock_movements sm
+            WHERE l.adjustment IS NULL AND sm.material_id = m.id
+                AND sm.branch_id = s.branch_id AND sm.created_at > l.counted_at
+        ) mv ON true
         UNION ALL
         SELECT
             s.id,
@@ -81,7 +93,11 @@ const SHEET: ListSpec = ListSpec {
             (l.id IS NOT NULL),
             l.counted_at,
             l.counted_by_name,
-            l.movements_after::float8,
+            CASE WHEN l.id IS NOT NULL
+                THEN COALESCE(l.movements_after, mv.moved, 0)::float8
+            END,
+            COALESCE(COALESCE(l.movements_after, mv.moved, 0) <> 0, false),
+            (l.counted_quantity + COALESCE(l.movements_after, mv.moved, 0))::float8,
             l.adjustment::float8,
             p.name,
             concat_ws(' ', p.name, p.sku)
@@ -89,6 +105,11 @@ const SHEET: ListSpec = ListSpec {
         CROSS JOIN products p
         LEFT JOIN product_stock ps ON ps.product_id = p.id AND ps.branch_id = s.branch_id
         LEFT JOIN stocktake_lines l ON l.stocktake_id = s.id AND l.product_id = p.id
+        LEFT JOIN LATERAL (
+            SELECT sum(sm.quantity_change) AS moved FROM stock_movements sm
+            WHERE l.adjustment IS NULL AND sm.product_id = p.id
+                AND sm.branch_id = s.branch_id AND sm.created_at > l.counted_at
+        ) mv ON true
         WHERE "#,
         product_on_sheet!(),
     ),
@@ -122,6 +143,18 @@ const SHEET: ListSpec = ListSpec {
         (
             "countedByName",
             ColumnDef::new("counted_by_name", ColumnKind::Text),
+        ),
+        (
+            "movementsAfter",
+            ColumnDef::new("movements_after", ColumnKind::Number),
+        ),
+        (
+            "movedSinceCount",
+            ColumnDef::new("moved_since_count", ColumnKind::Bool),
+        ),
+        (
+            "expectedQuantity",
+            ColumnDef::new("expected_quantity", ColumnKind::Number),
         ),
     ],
     // Materials grouped by family (an ungrouped material sorts by its own

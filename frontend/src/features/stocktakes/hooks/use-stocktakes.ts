@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useListQuery } from '@/hooks/use-list-query'
 import { apiClient } from '@/lib/api'
-import type { SheetRow, Stocktake } from '../types/stocktake'
+import type { SheetRow, Stocktake, StocktakePreview } from '../types/stocktake'
 
 /** The stocktakes page, paged, filtered and sorted on the server. */
 export function useStocktakes(searchParams: URLSearchParams) {
@@ -32,5 +32,20 @@ export function useStocktakeSheet(id: string, searchParams: URLSearchParams) {
     queryKey: 'stocktake-sheet',
     scope: id,
     searchParams,
+  })
+}
+
+/**
+ * What confirming would do right now. Always refetched when asked for (no
+ * stale time): it changes with every sale, so the confirm dialog must show
+ * the current answer.
+ */
+export function useStocktakePreview(id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['stocktake', id, 'preview'],
+    queryFn: async () =>
+      (await apiClient.get<StocktakePreview>(`/stocktakes/${id}/preview`)).data,
+    staleTime: 0,
+    enabled,
   })
 }

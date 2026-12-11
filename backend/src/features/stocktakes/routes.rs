@@ -20,6 +20,7 @@ pub fn router() -> Router<AppState> {
             "/stocktakes/:id/lines/:kind/:item_id",
             delete(handlers::clear_count),
         )
+        .route("/stocktakes/:id/preview", get(handlers::preview_stocktake))
         .route("/stocktakes/:id/confirm", post(handlers::confirm_stocktake))
         .route("/stocktakes/:id/abandon", post(handlers::abandon_stocktake))
 }

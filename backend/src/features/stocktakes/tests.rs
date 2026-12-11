@@ -823,3 +823,98 @@ async fn closed_stocktakes_keep_their_progress_and_clearing_never_fails(pool: Pg
     assert_eq!(after.sheet_items, 3);
     assert!(after.closed_at.unwrap() >= after.started_at);
 }
+
+#[sqlx::test]
+async fn the_sheet_and_preview_show_stock_that_moved_since_counting(pool: PgPool) {
+    let f = fixture(&pool).await;
+    let id = start(&f, f.shop).await;
+    count(&f, id, ItemKind::Material, f.linen, 16.0, &huda())
+        .await
+        .unwrap();
+    count(&f, id, ItemKind::Material, f.cotton, 8.0, &huda())
+        .await
+        .unwrap();
+    count(&f, id, ItemKind::Product, f.cufflinks, 1.0, &huda())
+        .await
+        .unwrap();
+    // After the counts: linen sells 3 and receives 5; three cufflinks sell,
+    // more than the one counted.
+    sell(&f, 3.0, 3.0).await;
+    materials::add_stock(
+        &f.state,
+        f.linen,
+        serde_json::from_value(json!({ "entries": [{ "locationId": f.shop, "quantity": 5 }] }))
+            .unwrap(),
+        &huda(),
+    )
+    .await
+    .unwrap();
+
+    let moved = service::list_sheet(
+        &f.state,
+        id,
+        filter("movedSinceCount", json!("true"), "boolean", "eq"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(moved.total, 2);
+    let linen = moved.data.iter().find(|r| r.item_id == f.linen).unwrap();
+    assert_eq!(linen.movements_after, Some(2.0));
+    assert_eq!(linen.expected_quantity, Some(18.0));
+    assert!(linen.moved_since_count);
+    let cotton = service::list_sheet(
+        &f.state,
+        id,
+        filter("itemId", json!(f.cotton.to_string()), "select", "eq"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (
+            cotton.data[0].movements_after,
+            cotton.data[0].expected_quantity
+        ),
+        (Some(0.0), Some(8.0))
+    );
+
+    let preview = service::preview_stocktake(&f.state, id).await.unwrap();
+    assert_eq!(
+        (
+            preview.counted_items,
+            preview.changing_items,
+            preview.moved_items,
+            preview.below_zero_items,
+        ),
+        (3, 1, 2, 1)
+    );
+    // Linen: the system holds 20 - 3 + 5 = 22; confirm will set 18.
+    assert_eq!(preview.material_change, -4.0);
+    // The preview writes nothing.
+    assert!(stocktake_movements(&pool, id).await.is_empty());
+
+    // Once the cufflinks are recounted and the stocktake confirmed, the sheet
+    // reports what was applied.
+    count(&f, id, ItemKind::Product, f.cufflinks, 7.0, &huda())
+        .await
+        .unwrap();
+    confirm(&f, id).await.unwrap();
+    let linen = service::list_sheet(
+        &f.state,
+        id,
+        filter("itemId", json!(f.linen.to_string()), "select", "eq"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        (
+            linen.data[0].movements_after,
+            linen.data[0].expected_quantity,
+            linen.data[0].adjustment,
+        ),
+        (Some(2.0), Some(18.0), Some(-4.0))
+    );
+    assert!(matches!(
+        service::preview_stocktake(&f.state, id).await,
+        Err(AppError::Conflict(_))
+    ));
+}

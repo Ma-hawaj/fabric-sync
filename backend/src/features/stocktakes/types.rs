@@ -53,9 +53,33 @@ pub struct SheetRow {
     pub count_status: String,
     pub counted_at: Option<DateTime<Utc>>,
     pub counted_by_name: Option<String>,
-    /// Set at confirm: the movements after the count, and the change applied.
+    /// Net stock movement of the item at the location since it was counted:
+    /// live while the stocktake is open, as applied once it is confirmed.
     pub movements_after: Option<f64>,
+    /// Stock moved since the count, so confirm won't set it to the count itself.
+    pub moved_since_count: bool,
+    /// What confirm sets the stock to: the count plus `movements_after`.
+    pub expected_quantity: Option<f64>,
+    /// Set at confirm: the change applied.
     pub adjustment: Option<f64>,
+}
+
+/// What confirming would do right now, so staff see it before they confirm.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StocktakePreview {
+    pub counted_items: i64,
+    /// Counted items whose stock confirm would change.
+    pub changing_items: i64,
+    /// Counted items whose stock moved after they were counted, so they are
+    /// set to the count adjusted by those movements rather than the count.
+    pub moved_items: i64,
+    /// Items that must be recounted before confirm will go through.
+    pub below_zero_items: i64,
+    pub too_large_items: i64,
+    /// Sum of the changes confirm would make, per kind.
+    pub material_change: f64,
+    pub product_change: f64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Deserialize, Serialize)]

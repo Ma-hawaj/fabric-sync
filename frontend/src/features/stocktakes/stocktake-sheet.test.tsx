@@ -72,6 +72,8 @@ const SHEET: SheetRow[] = Array.from({ length: ROWS }, (_, index) => ({
   countedAt: null,
   countedByName: null,
   movementsAfter: null,
+  movedSinceCount: false,
+  expectedQuantity: null,
   adjustment: null,
 }))
 

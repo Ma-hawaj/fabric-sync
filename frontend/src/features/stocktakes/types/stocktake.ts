@@ -49,8 +49,16 @@ export interface SheetRow {
   countStatus: CountStatus
   countedAt: string | null
   countedByName: string | null
-  /** Set at confirm: movements after the count, and the change applied. */
+  /**
+   * Net stock movement of the item here since it was counted: live while
+   * the stocktake is open, as applied once confirmed. `null` if uncounted.
+   */
   movementsAfter: number | null
+  /** Stock moved since the count, so confirm won't set it to the count itself. */
+  movedSinceCount: boolean
+  /** What confirm sets (or set) the stock to: the count plus `movementsAfter`. */
+  expectedQuantity: number | null
+  /** Set at confirm: the change applied. */
   adjustment: number | null
 }
 
@@ -58,4 +66,18 @@ export interface SaveCountInput {
   itemKind: ItemKind
   itemId: string
   countedQuantity: number
+}
+
+/** What confirming would do right now (`GET /stocktakes/:id/preview`). */
+export interface StocktakePreview {
+  countedItems: number
+  /** Counted items whose stock confirm would change. */
+  changingItems: number
+  /** Counted items whose stock moved after they were counted. */
+  movedItems: number
+  /** Items that must be recounted before confirm will go through. */
+  belowZeroItems: number
+  tooLargeItems: number
+  materialChange: number
+  productChange: number
 }

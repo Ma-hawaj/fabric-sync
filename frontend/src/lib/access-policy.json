@@ -160,6 +160,11 @@
     "roles": ["inventory"]
   },
   {
+    "method": "GET",
+    "path": "/stocktakes/:id/preview",
+    "roles": ["inventory"]
+  },
+  {
     "method": "POST",
     "path": "/stocktakes/:id/confirm",
     "roles": ["inventory"]

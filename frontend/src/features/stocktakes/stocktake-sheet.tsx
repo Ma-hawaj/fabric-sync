@@ -1,6 +1,8 @@
 import * as React from 'react'
 import { useState } from 'react'
 import { useIsMutating } from '@tanstack/react-query'
+import { parseAsInteger, parseAsString, useQueryStates } from 'nuqs'
+import { PAGE_KEY } from '@/lib/list-params'
 import { Link } from '@tanstack/react-router'
 import { CheckIcon, HistoryIcon, Trash2Icon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -39,6 +41,12 @@ export function StocktakeSheetPage({ stocktakeId }: { stocktakeId: string }) {
   const saveCount = useSaveCount(stocktakeId)
   const clearCount = useClearCount(stocktakeId)
   const [closing, setClosing] = useState<CloseAction | null>(null)
+  // "Review them" in the confirm dialog: the sheet's own "Moved since count"
+  // filter key, so it shows as an ordinary filter chip.
+  const [, setReview] = useQueryStates({
+    movedSinceCount: parseAsString,
+    [PAGE_KEY]: parseAsInteger,
+  })
 
   // Stable across renders, so memoised cells don't re-render on every
   // mutation state change.
@@ -211,6 +219,9 @@ export function StocktakeSheetPage({ stocktakeId }: { stocktakeId: string }) {
           stocktake={stocktake}
           action={closing}
           onOpenChange={(open) => !open && setClosing(null)}
+          onReviewMoved={() =>
+            void setReview({ movedSinceCount: 'true', [PAGE_KEY]: null })
+          }
         />
       )}
     </div>
