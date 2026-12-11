@@ -3,6 +3,10 @@ import { parseAsStringLiteral, useQueryState } from 'nuqs'
 import type { Table } from '@tanstack/react-table'
 
 import { Button } from '@/components/ui/button'
+import { Separator } from '@/components/ui/separator'
+import { Skeleton } from '@/components/ui/skeleton'
+import { StatusBadge } from '@/components/status-badge'
+import type { StatusTone } from '@/components/status-badge'
 import { useTableFilters } from '@/hooks/use-table-filters'
 import { getSortingStateParser } from '@/lib/parsers'
 import { JOIN_OPERATOR_KEY, SORT_KEY } from '@/lib/list-params'
@@ -17,11 +21,12 @@ import {
 import type { OrderPreset, OrderPresetTone } from '../lib/order-presets'
 import type { Order } from '../types/orders'
 
-const countTone: Record<OrderPresetTone, string> = {
-  neutral: 'bg-muted text-muted-foreground',
-  danger: 'bg-destructive text-white',
-  warning: 'bg-warning/15 text-warning',
-  success: 'bg-success/15 text-success',
+// A count only takes its preset's colour when there is something to act on.
+const countTone: Record<OrderPresetTone, StatusTone> = {
+  neutral: 'neutral',
+  danger: 'danger',
+  warning: 'warning',
+  success: 'success',
 }
 
 function startOfToday() {
@@ -84,19 +89,12 @@ export function OrderQuickFilters({ table }: { table: Table<Order> }) {
       aria-label="Quick filters"
       className="flex shrink-0 items-center gap-2 overflow-x-auto border-b p-3 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible"
     >
-      <Chip
-        pressed={match.kind === 'all'}
-        className="pe-3"
-        onClick={() => apply(null)}
-      >
+      <Chip pressed={match.kind === 'all'} onClick={() => apply(null)}>
         All orders
       </Chip>
       {groups.map((presets, index) => (
         <React.Fragment key={index}>
-          <span
-            aria-hidden="true"
-            className="mx-1 h-5 w-px shrink-0 bg-border"
-          />
+          <Separator orientation="vertical" className="mx-1 my-1.5" />
           {presets.map((preset) => {
             const count = counts[preset.id]
             const isSelected = selected === preset.id
@@ -107,6 +105,8 @@ export function OrderQuickFilters({ table }: { table: Table<Order> }) {
                   pressed={isSelected}
                   edited={isEdited}
                   muted={count === 0 && !isSelected}
+                  // Tighter on the end, where the count's pill sits.
+                  className={isEdited ? undefined : 'pe-1.5'}
                   aria-label={
                     isEdited
                       ? `${preset.label}, edited`
@@ -123,25 +123,17 @@ export function OrderQuickFilters({ table }: { table: Table<Order> }) {
                       · edited
                     </span>
                   ) : count === undefined ? (
-                    <span
+                    <Skeleton
                       aria-hidden="true"
-                      className="size-5 animate-pulse rounded-full bg-muted"
+                      className="h-5 w-6 rounded-full"
                     />
                   ) : (
-                    <span
-                      className={cn(
-                        'min-w-5 rounded-full px-1.5 text-xs leading-5 font-semibold tabular-nums',
-                        isSelected
-                          ? count > 0 && preset.tone === 'danger'
-                            ? countTone.danger
-                            : 'bg-primary-foreground/20 text-primary-foreground'
-                          : count > 0
-                            ? countTone[preset.tone]
-                            : 'text-muted-foreground',
-                      )}
+                    <StatusBadge
+                      tone={count > 0 ? countTone[preset.tone] : 'neutral'}
+                      className="min-w-6 tabular-nums"
                     >
                       {count}
-                    </span>
+                    </StatusBadge>
                   )}
                 </Chip>
                 {isEdited && (
@@ -163,27 +155,29 @@ export function OrderQuickFilters({ table }: { table: Table<Order> }) {
   )
 }
 
+/**
+ * A preset chip: the house `Button`, rounded into a pill, with `aria-pressed`
+ * carrying the selection. Selected is the primary button; the rest are outline.
+ */
 function Chip({
   pressed,
   edited = false,
   muted = false,
   className,
   ...props
-}: React.ComponentProps<'button'> & {
+}: React.ComponentProps<typeof Button> & {
   pressed: boolean
   edited?: boolean
   muted?: boolean
 }) {
   return (
-    <button
-      type="button"
+    <Button
+      variant={pressed ? 'default' : 'outline'}
+      size="lg"
       aria-pressed={pressed}
       className={cn(
-        'inline-flex h-8 shrink-0 items-center gap-2 rounded-full border bg-card ps-3 pe-1.5 text-sm font-medium whitespace-nowrap transition-colors outline-none',
-        'hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/30',
-        pressed &&
-          'border-primary bg-primary text-primary-foreground hover:bg-primary/90',
-        edited && 'border-dashed border-primary pe-3 text-primary',
+        'gap-2 rounded-full px-3 text-sm',
+        edited && 'border-dashed border-primary text-primary',
         muted && 'border-dashed text-muted-foreground',
         className,
       )}

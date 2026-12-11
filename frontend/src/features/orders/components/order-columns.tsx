@@ -2,6 +2,7 @@ import { CustomerLink } from '@/features/customers/components/customer-link'
 import { PermissionGuard } from '@/components/permission-guard'
 import { defineColumns } from '@/lib/define-columns'
 import { Link } from '@tanstack/react-router'
+import { ZapIcon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { StatusBadge } from '@/components/status-badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
@@ -422,7 +423,10 @@ export function getOrderColumns(
       ),
       cell: ({ row }) =>
         row.original.isUrgent ? (
-          <StatusBadge tone="danger">Urgent</StatusBadge>
+          <StatusBadge tone="warning">
+            <ZapIcon className="fill-current" aria-hidden="true" />
+            Urgent
+          </StatusBadge>
         ) : (
           <div className="text-muted-foreground">—</div>
         ),
