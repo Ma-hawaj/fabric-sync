@@ -105,7 +105,7 @@ class ParsingReportTests(unittest.TestCase):
         self.assertEqual(rows[0]["raw_value"], "17-18")
         self.assertEqual(rows[1]["raw_value"], "45436")
         self.assertEqual(rows[0]["workbook"], str(self.path.resolve()))
-        self.assertEqual(rows[0]["action"], "Value imported as NULL")
+        self.assertEqual(rows[0]["action"], "Measurement discarded")
         self.assertTrue(output.read_bytes().startswith(b"\xef\xbb\xbf"))
 
     def test_invalid_numbers_and_missing_dates_identify_skipped_rows(self):
