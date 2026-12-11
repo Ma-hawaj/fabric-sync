@@ -13,6 +13,8 @@ import {
   orderReceivingLocations,
   productionLocations as productionLocationOptions,
 } from '@/features/locations/lib/location-filters'
+import { MarkReadyDialog } from '@/features/notifications/readiness-controls'
+import type { MarkReadyTarget } from '@/features/notifications/readiness-controls'
 import { useListParams } from '@/hooks/use-list-params'
 import { useOrders } from './hooks/use-orders'
 import { COMPLETED, NOT_STARTED } from './lib/order-tracking'
@@ -21,6 +23,7 @@ import type { Order } from './types/orders'
 export function OrdersPage() {
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
   const [managedOrderId, setManagedOrderId] = useState<string | null>(null)
+  const [readyTarget, setReadyTarget] = useState<MarkReadyTarget | null>(null)
 
   // The material and stage filters come from their own whole-list queries.
   // Deriving the options from the orders on screen would, under server-side
@@ -60,6 +63,13 @@ export function OrdersPage() {
       production,
       setSelectedOrder,
       (order) => setManagedOrderId(order.id),
+      (order) =>
+        setReadyTarget({
+          id: order.id,
+          invoiceId: order.invoiceId,
+          scope: 'orders',
+          collectionMethod: order.collectionMethod,
+        }),
     )
   }, [materials, stages, locations])
 
@@ -123,6 +133,10 @@ export function OrdersPage() {
       <OrderManageDialog
         orderId={managedOrderId}
         onOpenChange={(open) => !open && setManagedOrderId(null)}
+      />
+      <MarkReadyDialog
+        target={readyTarget}
+        onClose={() => setReadyTarget(null)}
       />
     </div>
   )

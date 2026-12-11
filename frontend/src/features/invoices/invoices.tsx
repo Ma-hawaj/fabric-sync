@@ -1,4 +1,6 @@
 import { NotificationDialog } from '@/features/notifications/notification-dialog'
+import { MarkReadyDialog } from '@/features/notifications/readiness-controls'
+import type { MarkReadyTarget } from '@/features/notifications/readiness-controls'
 import * as React from 'react'
 import { useState } from 'react'
 import { Link, useNavigate } from '@tanstack/react-router'
@@ -37,6 +39,7 @@ export function InvoicesPage() {
   >(null)
   const navigate = useNavigate()
   const [resendId, setResendId] = useState<string | null>(null)
+  const [readyTarget, setReadyTarget] = useState<MarkReadyTarget | null>(null)
 
   const exportPdf = React.useCallback((invoice: Invoice) => {
     toast.promise(downloadInvoicePdf(invoice.id), {
@@ -86,6 +89,13 @@ export function InvoicesPage() {
         }),
       setPaymentInvoice,
       (invoice) => setResendId(invoice.id),
+      (invoice) =>
+        setReadyTarget({
+          id: invoice.id,
+          invoiceId: invoice.id,
+          scope: 'invoices',
+          collectionMethod: invoice.collectionMethod,
+        }),
     )
   }, [materials, locations, exportPdf, navigate])
 
@@ -168,6 +178,14 @@ export function InvoicesPage() {
             onCollectOrder={(order) =>
               setOrderAction({ kind: 'collect', order })
             }
+            onMarkOrderReady={(order) =>
+              setReadyTarget({
+                id: order.id,
+                invoiceId: order.invoiceId,
+                scope: 'orders',
+                collectionMethod: order.collectionMethod,
+              })
+            }
           />
         )}
       >
@@ -190,6 +208,10 @@ export function InvoicesPage() {
           onOpenChange={(open) => !open && setOrderAction(null)}
         />
       )}
+      <MarkReadyDialog
+        target={readyTarget}
+        onClose={() => setReadyTarget(null)}
+      />
       <NotificationDialog
         invoiceId={resendId}
         kind="manual_resend"

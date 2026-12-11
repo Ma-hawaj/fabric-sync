@@ -50,6 +50,7 @@ export function getOrderColumns(
   productionOptions: { label: string; value: string }[],
   onCollect: (order: Order) => void,
   onManage: (order: Order) => void,
+  onMarkReady?: (order: Order) => void,
 ) {
   return defineColumns<Order>()([
     {
@@ -490,6 +491,7 @@ export function getOrderColumns(
             order={order}
             onManage={onManage}
             onCollect={onCollect}
+            onMarkReady={onMarkReady}
           />
         )
       },

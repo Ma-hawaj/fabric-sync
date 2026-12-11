@@ -1,6 +1,9 @@
 import { CustomerLink } from '@/features/customers/components/customer-link'
 import { invoiceReference } from '@/features/invoices/lib/invoice-reference'
-import { ReadinessBadge } from '@/features/notifications/readiness-controls'
+import {
+  ReadinessBadge,
+  canMarkInvoiceReady,
+} from '@/features/notifications/readiness-controls'
 import { defineColumns } from '@/lib/define-columns'
 import { Link } from '@tanstack/react-router'
 import { StaffName } from '@/features/users/components/staff-name'
@@ -10,6 +13,7 @@ import {
   EyeIcon,
   FileDownIcon,
   CheckIcon,
+  PackageCheckIcon,
   PencilIcon,
   WalletIcon,
   ListChecksIcon,
@@ -55,6 +59,7 @@ export const getInvoiceColumns = (
   onEdit: (invoice: Invoice) => void,
   onRecordPayment: (invoice: Invoice) => void,
   onResend?: (invoice: Invoice) => void,
+  onMarkReady?: (invoice: Invoice) => void,
 ) =>
   defineColumns<Invoice>()([
     {
@@ -630,6 +635,24 @@ export const getInvoiceColumns = (
                 onClick: () => onRecordPayment(invoice),
                 separatorBefore: true,
               },
+              ...(onMarkReady
+                ? [
+                    {
+                      // Marks every order still in production ready at once.
+                      label:
+                        invoice.readinessStatus === 'ready'
+                          ? 'Ready'
+                          : 'Mark Ready',
+                      permission: {
+                        method: 'POST',
+                        path: '/invoices/:id/ready',
+                      },
+                      icon: PackageCheckIcon,
+                      disabled: !canMarkInvoiceReady(invoice.readinessStatus),
+                      onClick: () => onMarkReady(invoice),
+                    },
+                  ]
+                : []),
               {
                 // Always available: on a paid invoice this just collects the
                 // orders without taking money.
