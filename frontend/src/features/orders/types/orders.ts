@@ -141,6 +141,11 @@ export interface Order {
    */
   collectedAt: Date | null
   readyAt?: string | null
+  /**
+   * The invoice's promised date, as a bare `YYYY-MM-DD` calendar day, when
+   * staff set one. What the Overdue and Due-this-week quick filters compare.
+   */
+  targetDate?: string | null
   readyBy?: string | null
   /**
    * The made-to-measure design choices, as stored on the order — the same

@@ -37,6 +37,7 @@ const SPEC: ListSpec = ListSpec {
             o.invoice_id,
             i.invoice_number,
             i.invoice_date,
+            i.target_date,
             o.measurement_id,
             c.id AS customer_id,
             c.customer_number,
@@ -192,6 +193,15 @@ const SPEC: ListSpec = ListSpec {
         ),
         ("price", ColumnDef::new("price", ColumnKind::Number)),
         ("status", ColumnDef::new("status", ColumnKind::Text)),
+        // The quick filters' columns: the promised date (Overdue, Due this
+        // week), the urgent flag, and when the garment became ready (Ready
+        // for pickup sorts oldest first).
+        (
+            "targetDate",
+            ColumnDef::new("target_date", ColumnKind::Date),
+        ),
+        ("isUrgent", ColumnDef::new("is_urgent", ColumnKind::Bool)),
+        ("readyAt", ColumnDef::new("ready_at", ColumnKind::Date)),
         ("outcome", ColumnDef::new("outcome", ColumnKind::Text)),
         (
             "collectedAt",
@@ -930,4 +940,134 @@ pub async fn update_repair(
     )
     .fetch_optional(&mut **tx)
     .await
+}
+
+/// The Orders page's quick filters are ordinary list filters on these columns;
+/// this checks each one the frontend's presets rely on against a real query.
+#[cfg(test)]
+mod quick_filter_tests {
+    use super::*;
+    use crate::list::{parse, RawListParams};
+    use chrono::NaiveDate;
+    use serde_json::json;
+    use sqlx::PgPool;
+
+    fn params(filters: serde_json::Value, sort: Option<serde_json::Value>) -> ListParams {
+        parse(RawListParams {
+            page: None,
+            per_page: None,
+            sort: sort.map(|sort| sort.to_string()),
+            filters: Some(filters.to_string()),
+            join_operator: None,
+        })
+        .unwrap()
+    }
+
+    fn rule(id: &str, operator: &str, value: serde_json::Value) -> serde_json::Value {
+        json!({ "id": id, "operator": operator, "value": value, "variant": "text" })
+    }
+
+    async fn ids(state: &AppState, params: ListParams) -> Vec<Uuid> {
+        list_orders(state, &params)
+            .await
+            .unwrap()
+            .data
+            .into_iter()
+            .map(|row| row.id)
+            .collect()
+    }
+
+    #[sqlx::test]
+    async fn presets_filter_on_promised_date_urgency_readiness_and_balance(db: PgPool) {
+        let (invoice, orders, _, _) = crate::test_support::invoice(&db, 3, false).await;
+        let state = crate::test_support::state(db.clone(), None, None).await;
+        let today: NaiveDate = sqlx::query_scalar("SELECT current_date")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        let day = |offset: i64| (today + chrono::Duration::days(offset)).to_string();
+
+        sqlx::query("UPDATE invoices SET target_date = $2::date WHERE id = $1")
+            .bind(invoice)
+            .bind(day(-2))
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE orders SET is_urgent = true, urgent_charge = 5 WHERE id = $1")
+            .bind(orders[0])
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE orders SET status = 'ready', ready_at = now() WHERE id = $1")
+            .bind(orders[2])
+            .execute(&db)
+            .await
+            .unwrap();
+
+        // Overdue: promised before today and still pending.
+        let overdue = ids(
+            &state,
+            params(
+                json!([
+                    rule("targetDate", "lt", json!(day(0))),
+                    rule("status", "inArray", json!(["pending"])),
+                ]),
+                Some(json!([{ "id": "targetDate", "desc": false }])),
+            ),
+        )
+        .await;
+        assert_eq!(overdue.len(), 2);
+        assert!(!overdue.contains(&orders[2]));
+
+        let row = get_order(&state, orders[0]).await.unwrap().unwrap();
+        assert_eq!(row.target_date, Some(today - chrono::Duration::days(2)));
+
+        // Urgent.
+        let urgent = ids(
+            &state,
+            params(json!([rule("isUrgent", "eq", json!("true"))]), None),
+        )
+        .await;
+        assert_eq!(urgent, vec![orders[0]]);
+
+        // Ready, owes money — nothing has been paid on the invoice.
+        let owing = ids(
+            &state,
+            params(
+                json!([
+                    rule("status", "inArray", json!(["ready"])),
+                    rule("balanceDue", "gt", json!("0")),
+                ]),
+                Some(json!([{ "id": "readyAt", "desc": false }])),
+            ),
+        )
+        .await;
+        assert_eq!(owing, vec![orders[2]]);
+
+        // Due this week: a promise three days out is in, overdue is then empty.
+        sqlx::query("UPDATE invoices SET target_date = $2::date WHERE id = $1")
+            .bind(invoice)
+            .bind(day(3))
+            .execute(&db)
+            .await
+            .unwrap();
+        let this_week = ids(
+            &state,
+            params(
+                json!([
+                    rule("targetDate", "isBetween", json!([day(0), day(6)])),
+                    rule("status", "inArray", json!(["pending"])),
+                ]),
+                None,
+            ),
+        )
+        .await;
+        assert_eq!(this_week.len(), 2);
+        let overdue = ids(
+            &state,
+            params(json!([rule("targetDate", "lt", json!(day(0)))]), None),
+        )
+        .await;
+        assert!(overdue.is_empty());
+    }
 }
