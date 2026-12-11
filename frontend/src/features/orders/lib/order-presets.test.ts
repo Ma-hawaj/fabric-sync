@@ -59,6 +59,19 @@ describe('order presets', () => {
     expect(filters[0]?.value).toEqual(['2026-12-29', '2027-01-04'])
   })
 
+  it('counts any order with money owed as unpaid, collected ones included', () => {
+    expect(request('unpaid')).toEqual([
+      {
+        id: 'outcome',
+        value: ['active'],
+        variant: 'multiSelect',
+        operator: 'inArray',
+      },
+      { id: 'balanceDue', value: '0', variant: 'number', operator: 'gt' },
+    ])
+    expect(preset('unpaid').sort).toEqual([{ id: 'invoiceDate', desc: false }])
+  })
+
   it('tags every rule with the preset it came from', () => {
     for (const entry of ORDER_PRESETS) {
       for (const filter of presetFilters(entry, today)) {

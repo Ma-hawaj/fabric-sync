@@ -26,6 +26,7 @@ export type OrderPresetId =
   | 'urgent'
   | 'ready'
   | 'ready-owing'
+  | 'unpaid'
 
 /** What a non-zero count means: drives the count bubble's colour. */
 export type OrderPresetTone = 'neutral' | 'danger' | 'warning' | 'success'
@@ -173,6 +174,24 @@ export const ORDER_PRESETS: OrderPreset[] = [
       },
     ],
     sort: [{ id: 'readyAt', desc: false }],
+  },
+  {
+    // Anything still owed on, wherever the garment is — partly paid counts,
+    // and so does a collected order handed over on credit. Oldest sale first.
+    id: 'unpaid',
+    label: 'Unpaid',
+    group: 'front-desk',
+    tone: 'warning',
+    rules: () => [
+      active,
+      {
+        id: 'balanceDue',
+        value: '0',
+        variant: 'number',
+        operator: 'gt',
+      },
+    ],
+    sort: [{ id: 'invoiceDate', desc: false }],
   },
 ]
 
