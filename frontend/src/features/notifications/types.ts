@@ -15,6 +15,8 @@ export interface Recipient {
   id: string
   normalizedMobile: string
   customers: NotificationCustomer[]
+  /** This recipient's own pickup card; PDFs are on the draft instead. */
+  artifactId?: string | null
   selected: boolean
   status: string
   errorMessage: string | null

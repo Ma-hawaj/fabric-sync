@@ -1,4 +1,7 @@
-use std::{collections::BTreeSet, sync::Arc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -26,9 +29,77 @@ pub(crate) struct Source {
     pub snapshot: Snapshot,
     pub html: String,
     pub artifact_hash: String,
-    pub card: Option<ready_image::ReadyCard>,
+    /// One pickup card per eligible destination, keyed by its mobile. Empty for
+    /// notifications that attach the invoice PDF instead.
+    pub cards: BTreeMap<String, ready_image::ReadyCard>,
     pub card_artwork: Option<Arc<Vec<u8>>>,
     pub recipients: Vec<Destination>,
+}
+
+/// Fills one pickup card per destination with only that destination's own
+/// customers and measurements, so nobody is sent another customer's name. A
+/// destination with no garment of its own (a buyer who paid for others' thobes)
+/// is collecting everything, so its card lists every measurement on the invoice.
+pub(crate) fn destination_cards(
+    recipients: &[Destination],
+    entries: &[repository::ReadyCardCustomer],
+    receipt: &str,
+    balance: &str,
+    date: &str,
+) -> BTreeMap<String, ready_image::ReadyCard> {
+    recipients
+        .iter()
+        .map(|destination| {
+            let own: Vec<_> = entries
+                .iter()
+                .filter(|entry| {
+                    destination
+                        .customers
+                        .iter()
+                        .any(|customer| customer.id == entry.customer_id)
+                })
+                .collect();
+            let mut measurements: Vec<String> = own
+                .iter()
+                .filter_map(|entry| entry.measurement.clone())
+                .collect();
+            if measurements.is_empty() {
+                measurements = entries
+                    .iter()
+                    .filter_map(|entry| entry.measurement.clone())
+                    .collect();
+            }
+            let mut names: Vec<String> = own.iter().map(|entry| entry.name.clone()).collect();
+            if names.is_empty() {
+                names = destination
+                    .customers
+                    .iter()
+                    .map(|c| c.name.clone())
+                    .collect();
+            }
+            (
+                destination.mobile.clone(),
+                ready_image::ReadyCard::new(
+                    names,
+                    measurements,
+                    receipt.to_owned(),
+                    balance.to_owned(),
+                    date.to_owned(),
+                ),
+            )
+        })
+        .collect()
+}
+
+fn card_fingerprints(
+    cards: &BTreeMap<String, ready_image::ReadyCard>,
+    artwork: &[u8],
+) -> Result<BTreeMap<String, String>, AppError> {
+    let artwork = ready_image::artwork_sha(artwork);
+    cards
+        .iter()
+        .map(|(mobile, card)| Ok((mobile.clone(), ready_image::fingerprint(card, &artwork)?)))
+        .collect()
 }
 
 pub(crate) async fn source(
@@ -96,30 +167,18 @@ pub(crate) async fn source(
     } else {
         None
     };
-    let card = if artwork.is_some() {
+    let cards = if artwork.is_some() {
         let entries = repository::ready_card_customers(state.db(), invoice_id).await?;
         let date = crate::document::format_date(
             &detail.date.with_timezone(&state.timezone()?).date_naive(),
         );
-        Some(ready_image::ReadyCard::new(
-            entries.iter().map(|entry| entry.name.clone()).collect(),
-            entries
-                .iter()
-                .filter_map(|entry| entry.measurement.clone())
-                .collect(),
-            reference.clone(),
-            balance.clone(),
-            date,
-        ))
+        destination_cards(&recipients, &entries, &reference, &balance, &date)
     } else {
-        None
+        BTreeMap::new()
     };
-    let card_fingerprint = match (&card, &artwork) {
-        (Some(card), Some(artwork)) => Some(ready_image::fingerprint(
-            card,
-            &ready_image::artwork_sha(artwork),
-        )?),
-        _ => None,
+    let card_fingerprint = match &artwork {
+        Some(artwork) => Some(card_fingerprints(&cards, artwork)?),
+        None => None,
     };
     let source_hash = hash(&serde_json::to_vec(&json!({"detail":detail,"html":html,"customers":customers,"revision":revision,"kind":if kind == "invoice_ready" { "ready" } else { "document" },"template":template_name,"body":body_template,"language":config.language,"profile":config.renderer_profile,"card":card_fingerprint})).map_err(|e| AppError::Config(e.to_string()))?);
     let artifact_hash = hash(format!("{}\n{}", config.renderer_profile, html).as_bytes());
@@ -142,7 +201,7 @@ pub(crate) async fn source(
         },
         html,
         artifact_hash,
-        card,
+        cards,
         card_artwork: artwork,
         recipients,
     })
@@ -189,6 +248,11 @@ async fn repair_source(
         format!("{} BHD", crate::document::format_amount(repair.balance)),
         crate::document::format_date(&completed_at.with_timezone(&state.timezone()?).date_naive()),
     );
+    // A repair belongs to one customer, so its at most one destination gets the same card.
+    let cards: BTreeMap<_, _> = recipients
+        .iter()
+        .map(|destination| (destination.mobile.clone(), card.clone()))
+        .collect();
     let card_fingerprint = ready_image::fingerprint(&card, &ready_image::artwork_sha(&artwork))?;
     let source_hash = hash(&serde_json::to_vec(&json!({"repairId":repair_id,"repair":repair,"revision":revision,"template":config.ready_template,"body":config.ready_body,"language":config.language,"card":card_fingerprint})).map_err(|e| AppError::Config(e.to_string()))?);
     if repository::revision(state.db(), invoice_id).await?.0 != revision {
@@ -210,7 +274,7 @@ async fn repair_source(
         },
         html: String::new(),
         artifact_hash: String::new(),
-        card: Some(card),
+        cards,
         card_artwork: Some(artwork),
         recipients,
     })
@@ -225,32 +289,39 @@ pub(crate) fn http_client() -> Result<reqwest::Client, AppError> {
         .map_err(|e| AppError::External(e.to_string()))
 }
 
-pub(crate) async fn ready_artifact(
+/// Renders (or reuses) each destination's pickup card, keyed by mobile.
+pub(crate) async fn ready_artifacts(
     state: &AppState,
     invoice_id: Uuid,
     source: &Source,
-) -> Result<Uuid, AppError> {
-    let card = source
-        .card
-        .as_ref()
-        .ok_or_else(|| AppError::BadRequest("This notification has no ready card.".into()))?;
+) -> Result<BTreeMap<String, Uuid>, AppError> {
     let artwork = source.card_artwork.as_ref().ok_or_else(|| {
         AppError::BadRequest("This notification has no ready card artwork.".into())
     })?;
-    let artifact_hash = format!("card:{}", source.snapshot.source_hash);
-    if let Some(id) = repository::artifact_id(state.db(), invoice_id, &artifact_hash).await? {
-        return Ok(id);
+    let artwork_sha = ready_image::artwork_sha(artwork);
+    let mut artifacts = BTreeMap::new();
+    for (mobile, card) in &source.cards {
+        // Keyed by the card's own content, so identical cards share one image and
+        // a changed card never reuses a stale one.
+        let artifact_hash = format!("card:{}", ready_image::fingerprint(card, &artwork_sha)?);
+        let id = match repository::artifact_id(state.db(), invoice_id, &artifact_hash).await? {
+            Some(id) => id,
+            None => {
+                let image = ready_image::for_card(card, Arc::clone(artwork)).await?;
+                repository::store_invoice_image(
+                    state.db(),
+                    invoice_id,
+                    &artifact_hash,
+                    &image.filename,
+                    &image.sha256,
+                    &image.bytes,
+                )
+                .await?
+            }
+        };
+        artifacts.insert(mobile.clone(), id);
     }
-    let image = ready_image::for_card(card, Arc::clone(artwork)).await?;
-    repository::store_invoice_image(
-        state.db(),
-        invoice_id,
-        &artifact_hash,
-        &image.filename,
-        &image.sha256,
-        &image.bytes,
-    )
-    .await
+    Ok(artifacts)
 }
 
 pub(crate) async fn artifact(
@@ -394,10 +465,15 @@ pub async fn prepare(
             }
         }
     }
-    let artifact_id = if input.kind == "invoice_ready" {
-        Some(ready_artifact(state, invoice_id, &source).await?)
+    // A pickup notice sends each destination its own card; everything else
+    // shares the one invoice PDF.
+    let (artifact_id, cards) = if input.kind == "invoice_ready" {
+        (None, ready_artifacts(state, invoice_id, &source).await?)
     } else {
-        Some(artifact(state, invoice_id, &source).await?)
+        (
+            Some(artifact(state, invoice_id, &source).await?),
+            BTreeMap::new(),
+        )
     };
     let mut tx = state.db().begin().await?;
     let current = repository::lock_invoice(&mut tx, invoice_id).await?;
@@ -445,7 +521,8 @@ pub async fn prepare(
     )
     .await?;
     for recipient in &source.recipients {
-        repository::insert_recipient(&mut tx, id, recipient).await?;
+        let card = cards.get(&recipient.mobile).copied();
+        repository::insert_recipient(&mut tx, id, recipient, card).await?;
     }
     tx.commit().await?;
     get(state, id).await

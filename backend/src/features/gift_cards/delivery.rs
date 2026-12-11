@@ -177,6 +177,8 @@ pub async fn approve(
             }],
             excluded_reason: None,
         },
+        // The card image is the notification's own attachment.
+        None,
     )
     .await?;
     store::select_recipients(&mut tx, notification, &[current.mobile], true).await?;

@@ -116,6 +116,9 @@ CREATE TABLE notification_recipients (
     notification_id UUID NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
     normalized_mobile TEXT NOT NULL CHECK (normalized_mobile ~ '^\+[1-9][0-9]{7,14}$'),
     customers JSONB NOT NULL,
+    -- A pickup card is filled in per destination (its own customers' names and
+    -- measurements), so it is attached here rather than on the notification.
+    artifact_id UUID REFERENCES document_artifacts(id),
     selected BOOLEAN NOT NULL DEFAULT TRUE,
     status TEXT NOT NULL DEFAULT 'draft' CHECK (
         status IN (

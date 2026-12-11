@@ -68,6 +68,8 @@ pub struct Recipient {
     pub normalized_mobile: String,
     #[sqlx(json)]
     pub customers: Value,
+    /// The card sent to this destination alone (pickup notices).
+    pub artifact_id: Option<Uuid>,
     pub selected: bool,
     pub status: String,
     pub error_message: Option<String>,

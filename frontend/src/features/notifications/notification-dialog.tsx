@@ -11,12 +11,12 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import type { NotificationDraft, NotificationKind } from './types'
+import type { NotificationDraft, NotificationKind, Recipient } from './types'
 import { usePrepareNotification } from './hooks/use-prepare-notification'
 import { useSelectNotificationRecipients } from './hooks/use-select-notification-recipients'
 import { useSendNotification } from './hooks/use-send-notification'
 import { useDiscardNotificationPreview } from './hooks/use-discard-notification-preview'
-import { useNotificationDocument } from './hooks/use-notification-document'
+import { useNotificationDocuments } from './hooks/use-notification-document'
 
 interface Props {
   repairId?: string
@@ -54,14 +54,6 @@ function Preview({
     currentDraft.current = value
     setDraft(value)
   }
-  const [attachmentPreview, setAttachmentPreview] = useState<{
-    artifactId: string
-    url: string
-  } | null>(null)
-  const attachmentUrl =
-    attachmentPreview?.artifactId === draft?.artifactId
-      ? (attachmentPreview?.url ?? null)
-      : null
   const [problem, setProblem] = useState('')
   const {
     mutate: prepare,
@@ -85,17 +77,21 @@ function Preview({
       if (currentDraft.current) discard(currentDraft.current.id)
     }
   }, [prepare, discard, invoiceId, kind, requestId, resendOf, repairId])
-  const attachment = useNotificationDocument(draft?.artifactId)
   const isReadyCard = draft?.kind === 'invoice_ready'
-  useEffect(() => {
-    if (!attachment.data) {
-      setAttachmentPreview(null)
-      return
-    }
-    const url = URL.createObjectURL(attachment.data)
-    setAttachmentPreview({ artifactId: draft?.artifactId ?? '', url })
-    return () => URL.revokeObjectURL(url)
-  }, [attachment.data, draft?.artifactId])
+  // A pickup notice sends each recipient a card with only their own details,
+  // so every one of them is shown; other notices share one invoice PDF.
+  const cardRecipients = (draft?.recipients ?? []).filter(
+    (r): r is Recipient & { artifactId: string } => Boolean(r.artifactId),
+  )
+  const attachmentIds = draft?.artifactId
+    ? [draft.artifactId]
+    : [...new Set(cardRecipients.map((r) => r.artifactId))]
+  const attachments = useNotificationDocuments(attachmentIds)
+  const attachmentBlob = (artifactId: string) =>
+    attachments[attachmentIds.indexOf(artifactId)]?.data
+  const attachmentsLoaded = attachments.every((query) => Boolean(query.data))
+  const attachmentLoading = attachments.some((query) => query.isLoading)
+  const attachmentError = attachments.some((query) => query.isError)
   const handlePreviewError = (error: Error) => {
     setProblem(error.message)
     if ('status' in error && (error.status === 409 || error.status === 404))
@@ -113,7 +109,7 @@ function Preview({
   const ready =
     draft &&
     (!repairId || draft.snapshot.repairId === repairId) &&
-    (!draft.artifactId || attachmentUrl) &&
+    attachmentsLoaded &&
     draft.state === 'draft'
   const title =
     kind === 'invoice_updated'
@@ -228,54 +224,42 @@ function Preview({
                 {draft.snapshot.body}
               </p>
             </div>
-            {draft.artifactId && (
+            {attachmentIds.length > 0 && (
               <div className="space-y-2">
-                {attachment.isLoading && (
+                {attachmentLoading && (
                   <p>
                     {isReadyCard
-                      ? 'Loading the order ready card…'
+                      ? 'Loading the order ready cards…'
                       : 'Loading the invoice PDF…'}
                   </p>
                 )}
-                {attachment.isError && (
+                {attachmentError && (
                   <p role="alert" className="text-destructive">
                     {isReadyCard
                       ? 'Could not load the approved ready card. Refresh the preview to try again.'
                       : 'Could not load the approved PDF. Refresh the preview to try again.'}
                   </p>
                 )}
-                {attachmentUrl &&
-                  (isReadyCard ? (
-                    <>
-                      <img
-                        src={attachmentUrl}
-                        alt="Order ready card"
-                        className="mx-auto max-h-96 w-auto rounded border"
+                {draft.artifactId ? (
+                  <AttachmentPreview
+                    blob={attachmentBlob(draft.artifactId)}
+                    isReadyCard={isReadyCard}
+                    pdfName={`${invoiceReference(draft.snapshot.invoiceKind, draft.snapshot.invoiceNumber)}.pdf`}
+                  />
+                ) : (
+                  <div className="grid gap-4 sm:grid-cols-2">
+                    {cardRecipients.map((recipient) => (
+                      <AttachmentPreview
+                        key={recipient.normalizedMobile}
+                        blob={attachmentBlob(recipient.artifactId)}
+                        isReadyCard
+                        names={recipient.customers
+                          .map((c) => c.name)
+                          .join(', ')}
                       />
-                      <a
-                        href={attachmentUrl}
-                        download="ready-card.jpg"
-                        className="text-sm underline"
-                      >
-                        Open or download the ready card
-                      </a>
-                    </>
-                  ) : (
-                    <>
-                      <iframe
-                        title="Invoice PDF preview"
-                        src={attachmentUrl}
-                        className="h-96 w-full rounded border"
-                      />
-                      <a
-                        href={attachmentUrl}
-                        download={`${invoiceReference(draft.snapshot.invoiceKind, draft.snapshot.invoiceNumber)}.pdf`}
-                        className="text-sm underline"
-                      >
-                        Open or download the full PDF
-                      </a>
-                    </>
-                  ))}
+                    ))}
+                  </div>
+                )}
               </div>
             )}
             {!draft.canSend && (
@@ -317,13 +301,15 @@ function Preview({
             problem ||
             draft?.state === 'stale' ||
             (draft && repairId && draft.snapshot.repairId !== repairId) ||
-            attachment.isError) && (
+            attachmentError) && (
             <Button
               variant="outline"
               disabled={preparing || send.isPending}
               onClick={() => {
                 setProblem('')
-                if (draft?.artifactId) void attachment.refetch()
+                attachments.forEach((query) => {
+                  if (query.isError) void query.refetch()
+                })
                 prepare({ invoiceId, kind, requestId, resendOf, repairId })
               }}
             >
@@ -371,5 +357,62 @@ function Preview({
         </DialogFooter>
       </DialogContent>
     </Dialog>
+  )
+}
+
+function AttachmentPreview({
+  blob,
+  isReadyCard,
+  names,
+  pdfName,
+}: {
+  blob: Blob | undefined
+  isReadyCard: boolean
+  /** Whose card this is, when each recipient gets their own. */
+  names?: string
+  pdfName?: string
+}) {
+  const [url, setUrl] = useState<string | null>(null)
+  useEffect(() => {
+    if (!blob) {
+      setUrl(null)
+      return
+    }
+    const value = URL.createObjectURL(blob)
+    setUrl(value)
+    return () => URL.revokeObjectURL(value)
+  }, [blob])
+  if (!url) return null
+  if (!isReadyCard)
+    return (
+      <>
+        <iframe
+          title="Invoice PDF preview"
+          src={url}
+          className="h-96 w-full rounded border"
+        />
+        <a href={url} download={pdfName} className="text-sm underline">
+          Open or download the full PDF
+        </a>
+      </>
+    )
+  return (
+    <figure className="space-y-2">
+      {names && (
+        <figcaption className="text-sm font-medium">
+          Card for {names}
+        </figcaption>
+      )}
+      <img
+        src={url}
+        alt={names ? `Order ready card for ${names}` : 'Order ready card'}
+        className="mx-auto max-h-96 w-auto rounded border"
+      />
+      <a href={url} download="ready-card.jpg" className="text-sm underline">
+        {names
+          ? `Open or download ${names}'s ready card`
+          : 'Open or download the ready card'}
+      </a>
+    </figure>
   )
 }

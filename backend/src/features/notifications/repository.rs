@@ -46,8 +46,9 @@ pub async fn repair_ready_context(
     .ok_or_else(|| AppError::NotFound("Repair not found on this invoice.".into()))
 }
 
-#[derive(sqlx::FromRow)]
+#[derive(Clone, Debug, sqlx::FromRow)]
 pub struct ReadyCardCustomer {
+    pub customer_id: Uuid,
     pub name: String,
     pub measurement: Option<String>,
 }
@@ -58,16 +59,17 @@ pub async fn ready_card_customers(
 ) -> Result<Vec<ReadyCardCustomer>, AppError> {
     Ok(sqlx::query_as(
         r#"
-        SELECT name, measurement
+        SELECT customer_id, name, measurement
           FROM (
-                SELECT c.name AS name,
+                SELECT c.id AS customer_id,
+                       c.name AS name,
                        readable_measurement_id(c.customer_number, m.measurement_number) AS measurement
                   FROM orders o
                   JOIN measurements m ON m.id = o.measurement_id
                   JOIN customers c ON c.id = m.customer_id
                  WHERE o.invoice_id = $1
                 UNION
-                SELECT c.name, NULL::text
+                SELECT c.id, c.name, NULL::text
                   FROM invoices i
                   JOIN customers c ON c.id = i.customer_id
                  WHERE i.id = $1
@@ -143,6 +145,7 @@ pub async fn recipients(db: &PgPool, id: Uuid) -> Result<Vec<Recipient>, AppErro
         SELECT id,
                normalized_mobile,
                customers,
+               artifact_id,
                selected,
                status,
                error_message,
@@ -713,16 +716,18 @@ pub async fn insert_recipient(
     conn: &mut PgConnection,
     id: Uuid,
     recipient: &Destination,
+    artifact: Option<Uuid>,
 ) -> Result<(), AppError> {
     sqlx::query(
         r#"
-        INSERT INTO notification_recipients(notification_id,normalized_mobile,customers)
-        VALUES($1,$2,$3)
+        INSERT INTO notification_recipients(notification_id,normalized_mobile,customers,artifact_id)
+        VALUES($1,$2,$3,$4)
         "#,
     )
     .bind(id)
     .bind(&recipient.mobile)
     .bind(sqlx::types::Json(&recipient.customers))
+    .bind(artifact)
     .execute(conn)
     .await?;
     Ok(())
@@ -871,6 +876,9 @@ pub struct Job {
     pub notification_id: Uuid,
     pub normalized_mobile: String,
     pub attempt_count: i32,
+    /// This destination's own attachment (a pickup card); otherwise the
+    /// notification's shared one is sent.
+    pub artifact_id: Option<Uuid>,
 }
 
 pub async fn recover_leases(db: &PgPool) -> Result<(), AppError> {
@@ -920,7 +928,8 @@ pub async fn lock_job(conn: &mut PgConnection, id: Uuid) -> Result<Option<Job>, 
         SELECT r.id,
                r.notification_id,
                r.normalized_mobile,
-               r.attempt_count
+               r.attempt_count,
+               r.artifact_id
           FROM notification_recipients r
           JOIN notifications n
             ON n.id = r.notification_id
@@ -1140,6 +1149,11 @@ pub async fn cleanup(db: &PgPool, config: &super::Config) -> Result<(), AppError
                 SELECT 1
                   FROM notifications n
                  WHERE n.artifact_id = a.id
+               )
+           AND NOT EXISTS(
+                SELECT 1
+                  FROM notification_recipients r
+                 WHERE r.artifact_id = a.id
                )
         "#,
     )

@@ -105,13 +105,14 @@ describe('notification preview and approval', () => {
   })
   it('prepares a repair pickup notice with a ready card and no automatic send', async () => {
     draft.kind = 'invoice_ready'
-    draft.artifactId = 'card-1'
+    draft.artifactId = null
+    draft.recipients = [{ ...draft.recipients[1], artifactId: 'card-1' }]
     draft.snapshot.repairId = 'repair-1'
     vi.mocked(apiClient.get).mockResolvedValue({
       data: new Blob(['jpeg'], { type: 'image/jpeg' }),
     })
     mount('invoice_ready', vi.fn(), 'repair-1')
-    await screen.findByAltText('Order ready card')
+    await screen.findByAltText('Order ready card for Fatima')
     await waitFor(() =>
       expect(apiClient.post).toHaveBeenCalledWith(
         '/invoices/invoice-1/notifications',
@@ -125,13 +126,45 @@ describe('notification preview and approval', () => {
       responseType: 'blob',
     })
     expect(
-      screen.getByRole('link', { name: 'Open or download the ready card' }),
+      screen.getByRole('link', {
+        name: "Open or download Fatima's ready card",
+      }),
     ).toHaveProperty('download', 'ready-card.jpg')
     expect(
       vi
         .mocked(apiClient.post)
         .mock.calls.some(([path]) => String(path).endsWith('/send')),
     ).toBe(false)
+  })
+  it('shows each pickup recipient their own card and waits for all of them', async () => {
+    draft.kind = 'invoice_ready'
+    draft.artifactId = null
+    draft.recipients = [
+      { ...draft.recipients[0], artifactId: 'card-1' },
+      { ...draft.recipients[1], artifactId: 'card-2' },
+    ]
+    let finishSecond: (value: { data: Blob }) => void = () => {}
+    vi.mocked(apiClient.get).mockImplementation((path) =>
+      String(path).includes('card-2')
+        ? new Promise((resolve) => {
+            finishSecond = resolve
+          })
+        : Promise.resolve({ data: new Blob(['jpeg'], { type: 'image/jpeg' }) }),
+    )
+    mount('invoice_ready')
+    await screen.findByAltText('Order ready card for Ahmed, Ali')
+    expect(screen.queryByAltText('Order ready card for Fatima')).toBeNull()
+    const sendButton = screen.getByRole('button', { name: 'Send via WhatsApp' })
+    expect(sendButton).toHaveProperty('disabled', true)
+    finishSecond({ data: new Blob(['jpeg-2'], { type: 'image/jpeg' }) })
+    await screen.findByAltText('Order ready card for Fatima')
+    await waitFor(() => expect(sendButton).toHaveProperty('disabled', false))
+    expect(apiClient.get).toHaveBeenCalledWith('/documents/card-1/content', {
+      responseType: 'blob',
+    })
+    expect(apiClient.get).toHaveBeenCalledWith('/documents/card-2/content', {
+      responseType: 'blob',
+    })
   })
 
   it('shows every customer grouped by unique mobile and only sends after explicit approval', async () => {

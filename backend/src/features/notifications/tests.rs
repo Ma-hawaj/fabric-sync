@@ -265,7 +265,7 @@ async fn repair_ready_notifies_only_its_customer_after_approval_even_after_colle
     assert_eq!(draft.snapshot.repair_id, Some(repair));
     assert!(draft.snapshot.body.contains("ready for pickup"));
     assert!(!draft.snapshot.body.contains("ORD-"));
-    let attachment = repository::attachment(&pool, draft.artifact_id.unwrap())
+    let attachment = repository::attachment(&pool, draft.recipients[0].artifact_id.unwrap())
         .await
         .unwrap();
     assert_eq!(attachment.mime_type, "image/jpeg");
@@ -666,7 +666,7 @@ async fn reopened_ready_orders_and_opted_out_destinations_are_not_sent(pool: PgP
     let draft = service::prepare(&state, invoice, prepare("invoice_ready"), "staff")
         .await
         .unwrap();
-    let attachment = repository::attachment(&pool, draft.artifact_id.unwrap())
+    let attachment = repository::attachment(&pool, draft.recipients[0].artifact_id.unwrap())
         .await
         .unwrap();
     assert_eq!(attachment.mime_type, "image/jpeg");
@@ -705,7 +705,7 @@ async fn ready_notices_upload_a_filled_jpeg_card_as_the_message_header(pool: PgP
     let draft = service::prepare(&state, invoice, prepare("invoice_ready"), "staff")
         .await
         .unwrap();
-    let artifact = repository::attachment(&pool, draft.artifact_id.unwrap())
+    let artifact = repository::attachment(&pool, draft.recipients[0].artifact_id.unwrap())
         .await
         .unwrap();
     assert_eq!(artifact.mime_type, "image/jpeg");
@@ -755,12 +755,143 @@ async fn ready_card_fills_the_customer_receipt_and_measurement_fields(pool: PgPo
     let source = service::source(&state, invoice, "invoice_ready", None)
         .await
         .unwrap();
-    let card = source.card.unwrap();
+    assert_eq!(source.cards.len(), 1);
+    let card = source.cards.get("+97333112233").unwrap();
     assert_eq!(card.customer, name);
     assert_eq!(card.measurement, measurement);
     assert!(card.receipt.starts_with("INV-"));
     assert!(card.balance.ends_with("BHD"));
     assert!(!card.date.is_empty());
+}
+
+#[sqlx::test]
+async fn each_customer_on_a_ready_invoice_gets_a_card_with_only_their_own_details(pool: PgPool) {
+    let (invoice, orders, _, pickup) = test_support::invoice(&pool, 2, false).await;
+    let other: Uuid = sqlx::query_scalar(
+        "INSERT INTO customers(name,mobile_no) VALUES('Other customer','33991122') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let measurement: Uuid =
+        sqlx::query_scalar("INSERT INTO measurements(customer_id) VALUES($1) RETURNING id")
+            .bind(other)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    sqlx::query("UPDATE orders SET measurement_id=$2 WHERE id=$1")
+        .bind(orders[1])
+        .bind(measurement)
+        .execute(&pool)
+        .await
+        .unwrap();
+    for order in &orders {
+        test_support::finish_stages(&pool, *order, pickup).await;
+    }
+    crate::features::orders::readiness::confirm(&pool, invoice, None, "staff", true)
+        .await
+        .unwrap();
+    let measurements: Vec<(String, String)> = sqlx::query_as(
+        "SELECT c.mobile_no, readable_measurement_id(c.customer_number, m.measurement_number)
+           FROM orders o
+           JOIN measurements m ON m.id = o.measurement_id
+           JOIN customers c ON c.id = m.customer_id
+          WHERE o.invoice_id = $1",
+    )
+    .bind(invoice)
+    .fetch_all(&pool)
+    .await
+    .unwrap();
+    let measurement_of = |mobile: &str| {
+        measurements
+            .iter()
+            .find(|(m, _)| m == mobile)
+            .unwrap()
+            .1
+            .clone()
+    };
+    let (url, mock) = mock_server().await;
+    let state = test_support::state(pool.clone(), Some(url.clone()), Some(url)).await;
+    let source = service::source(&state, invoice, "invoice_ready", None)
+        .await
+        .unwrap();
+    let first = source.cards.get("+97333112233").unwrap();
+    let second = source.cards.get("+97333991122").unwrap();
+    assert_eq!(first.customer, "First Customer");
+    assert_eq!(first.measurement, measurement_of("33112233"));
+    assert_eq!(second.customer, "Other customer");
+    assert_eq!(second.measurement, measurement_of("33991122"));
+    assert_eq!(first.receipt, second.receipt);
+
+    let draft = service::prepare(&state, invoice, prepare("invoice_ready"), "staff")
+        .await
+        .unwrap();
+    assert_eq!(draft.artifact_id, None);
+    assert_eq!(draft.recipients.len(), 2);
+    let cards: Vec<Uuid> = draft
+        .recipients
+        .iter()
+        .map(|r| r.artifact_id.unwrap())
+        .collect();
+    assert_ne!(cards[0], cards[1]);
+    service::approve(&state, draft.id, send(&draft), "staff", true)
+        .await
+        .unwrap();
+    worker::tick(&state).await.unwrap();
+    worker::tick(&state).await.unwrap();
+    assert_eq!(mock.messages.lock().unwrap().len(), 2);
+    let uploads = mock.uploads.lock().unwrap();
+    assert_eq!(uploads.len(), 2);
+    assert_ne!(uploads[0], uploads[1]);
+}
+
+#[test]
+fn a_buyer_without_garments_gets_their_own_name_and_every_measurement() {
+    let customer = |id: u128, name: &str, mobile: &str| Customer {
+        id: Uuid::from_u128(id),
+        name: name.into(),
+        mobile_no: mobile.into(),
+        enabled: true,
+    };
+    let destination = |mobile: &str, customers: Vec<Customer>| Destination {
+        mobile: mobile.into(),
+        customers,
+        excluded_reason: None,
+    };
+    let entry = |id: u128, name: &str, measurement: Option<&str>| repository::ReadyCardCustomer {
+        customer_id: Uuid::from_u128(id),
+        name: name.into(),
+        measurement: measurement.map(Into::into),
+    };
+    let entries = [
+        entry(1, "Buyer", None),
+        entry(2, "Son", Some("C-2-001")),
+        entry(3, "Nephew", Some("C-3-001")),
+        entry(3, "Nephew", Some("C-3-002")),
+    ];
+    let cards = service::destination_cards(
+        &[
+            destination("+97333000001", vec![customer(1, "Buyer", "33000001")]),
+            destination(
+                "+97333000002",
+                vec![
+                    customer(2, "Son", "33000002"),
+                    customer(3, "Nephew", "33000002"),
+                ],
+            ),
+        ],
+        &entries,
+        "INV-7",
+        "0.000 BHD",
+        "11-12-2026",
+    );
+    let buyer = &cards["+97333000001"];
+    assert_eq!(buyer.customer, "Buyer");
+    assert_eq!(buyer.measurement, "C-2-001 / C-3-001 / C-3-002");
+    // A shared phone gets one card naming everyone it carries.
+    let shared = &cards["+97333000002"];
+    assert_eq!(shared.customer, "Son / Nephew");
+    assert_eq!(shared.measurement, "C-2-001 / C-3-001 / C-3-002");
 }
 
 #[sqlx::test]

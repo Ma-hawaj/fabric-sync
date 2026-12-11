@@ -199,17 +199,26 @@ The fields are the customer name(s), the receipt (`INV-<number>`, or `ORD-<numbe
 for a repair), the measurement number (`C-<customer>-<nnn>`), the outstanding
 balance with BHD, and the date in the configured timezone. A repair card uses the
 repaired garment's customer and measurement, its own outstanding charge, and the
-completion date. When one invoice has several customers or measurements, their
-values are deduplicated and joined on one line rather than split across separate
-cards; long lists are shortened to fit the field. The fixed text, labels and
-branding are never redrawn from configuration.
+completion date.
+
+Each destination gets its own card. When one invoice has several customers, each
+mobile number's card names only the customers it belongs to and lists only their
+measurements, so nobody is sent another customer's name. A customer with no
+garment on the invoice (a buyer paying for someone else's thobes) gets their own
+name with every measurement on the invoice, since they are collecting all of it.
+Customers who share a phone share one card naming all of them. The receipt,
+balance and date are the whole invoice's on every card. Within a card, values are
+deduplicated and joined on one line, and long lists are shortened to fit the
+field. The fixed text, labels and branding are never redrawn from configuration.
 
 `READY_ARTWORK_PATH` optionally selects a replacement image available to the
 server; a configured missing or invalid file is a rendering error. Blank uses the
 bundled artwork. Changing artwork changes the preview fingerprint, so previously
-approved previews cannot be reused silently. Preview shows the exact card and a
-download link; approval freezes its JPEG bytes, SHA-256, and filename in
-`document_artifacts` as an invoice-linked artifact. The worker uploads those
+approved previews cannot be reused silently. Preview shows every recipient's exact
+card with a download link, and sending waits until all of them have loaded;
+approval freezes each card's JPEG bytes, SHA-256, and filename in
+`document_artifacts` as an invoice-linked artifact, referenced from its recipient
+row (`notification_recipients.artifact_id`) rather than from the notification. The worker uploads those
 bytes as the WhatsApp template's image header after an integrity check, and a
 failed upload never submits a message. Invoice PDF attachments are unchanged.
 

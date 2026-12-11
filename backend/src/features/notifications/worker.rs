@@ -200,7 +200,7 @@ async fn send(
     // Approved templates have no variables: the PDF or card carries the live
     // values, so only a media header is ever sent.
     let mut components = Vec::new();
-    if let Some(artifact_id) = notification.artifact_id {
+    if let Some(artifact_id) = job.artifact_id.or(notification.artifact_id) {
         let artifact = repository::attachment(state.db(), artifact_id)
             .await
             .map_err(|_| failure("The approved attachment could not be loaded", true, false))?;
