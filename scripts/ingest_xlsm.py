@@ -551,6 +551,23 @@ class Report:
         self.numeric = collections.Counter()
         self.samples = collections.Counter()
         self.parsing_issues = []
+        self.measurement_failures = None
+
+    def measurement_failure_summary(self) -> str:
+        """Discarded measurements against the total, and which fields failed."""
+        f = self.measurement_failures
+        if f is None:
+            return ""
+        total, bad = f["total"], f["discarded"]
+        pct = (100 * bad / total) if total else 0
+        lines = ["== discarded measurements ==",
+                 f"{bad} of {total} measurement rows discarded ({pct:.1f}%)",
+                 f"  of which referenced by a 2026 receipt: {f['referenced']}"]
+        if f["fields"]:
+            lines.append("failed fields (a row can fail on several):")
+            for field, n in f["fields"].most_common():
+                lines.append(f"  {field:28} {n}")
+        return "\n".join(lines)
 
     def count(self, key: str, n: int = 1) -> None:
         self.numeric[key] += n
@@ -732,7 +749,10 @@ def read_workbook(path: Path, report: Report) -> dict:
     report.count("Measurments: kept measurement rows", len(kept))
 
     measurements = []
+    failed_fields = collections.Counter()
+    failed_numbers: list[int] = []
     for no, (row_number, r) in kept.items():
+        row_failures: list[str] = []
         name = norm_name(get(r, idx, "Customer Name"))
         phone = norm_phone(get(r, idx, "Customer Telephone"))
         values = {}
@@ -747,13 +767,15 @@ def read_workbook(path: Path, report: Report) -> dict:
                 second = None
             if not ok:
                 report.anomaly(f"Measurments: unparseable {src}", get(r, idx, src))
-                issue("Measurments", row_number, r, idx, src, "Unparseable measurement", "Value imported as NULL")
+                issue("Measurments", row_number, r, idx, src, "Unparseable measurement", "Measurement discarded")
+                row_failures.append(src)
             # NUMERIC(7, 3) tops out below 10 000; a larger figure is a
             # data-entry slip (e.g. hips 45436), not a real measurement.
             if any(v is not None and abs(v) >= 10000 for v in (parsed, second)):
                 report.anomaly(f"Measurments: out of NUMERIC(7,3) range {src}",
                                get(r, idx, src))
-                issue("Measurments", row_number, r, idx, src, "Outside NUMERIC(7,3) range", "Value imported as NULL")
+                issue("Measurments", row_number, r, idx, src, "Outside NUMERIC(7,3) range", "Measurement discarded")
+                row_failures.append(src)
                 parsed = second = None
             values[dst] = parsed
             if dst in PAIRED_MEASUREMENTS:
@@ -771,6 +793,12 @@ def read_workbook(path: Path, report: Report) -> dict:
                         "More Details"):
                 if get(r, idx, f"{src} - {suffix}") not in (None, ""):
                     report.count(f"Measurments: ignored '- {suffix}' design variant")
+        if row_failures:
+            # A measurement with a bad field is not stored half-filled: a
+            # garment cut to a partly blank record is worse than none.
+            failed_numbers.append(no)
+            failed_fields.update(row_failures)
+            continue
         date = get(r, idx, "Date")
         if not isinstance(date, dt.datetime):
             optional_date("Measurments", row_number, r, idx, "Date", "Use placeholder date 2026-01-01")
@@ -792,6 +820,12 @@ def read_workbook(path: Path, report: Report) -> dict:
                 "more_details": norm_name(get(r, idx, "More Details - 1")),
             },
         })
+    report.measurement_failures = {
+        "total": len(kept),
+        "discarded": len(failed_numbers),
+        "referenced": sum(1 for n in failed_numbers if n in referenced_numbers),
+        "fields": failed_fields,
+    }
     report.count("Measurments: storable measurement rows", len(measurements))
     report.count("Measurments: referenced by a 2026 receipt",
                  sum(1 for m in measurements if m["referenced"]))
@@ -1818,6 +1852,7 @@ def main() -> int:
     report = Report()
     workbook = read_workbook(Path(args.workbook), report)
     report.write_parsing_report(args.parsing_report)
+    print(report.measurement_failure_summary())
     affected_rows = {(row["sheet"], row["row"]) for row in report.parsing_issues}
     print(f"Parsing report: {Path(args.parsing_report).resolve()} "
           f"({len(report.parsing_issues)} issues in {len(affected_rows)} rows)")

@@ -58,7 +58,12 @@ class ParsingReportTests(unittest.TestCase):
                              if key.startswith("Measurments: unparseable Chest:")), 10)
         self.assertEqual([r["row"] for r in report.parsing_issues], list(range(3, 18)))
         self.assertEqual(report.parsing_issues[-1]["cell"], "E17")
-        self.assertEqual(len(workbook["measurements"]), 15)
+        self.assertEqual(len(workbook["measurements"]), 0)  # every row failed: all discarded
+        stats = report.measurement_failures
+        self.assertEqual((stats["total"], stats["discarded"]), (15, 15))
+        self.assertEqual(stats["fields"]["Chest"], 15)
+        self.assertIn("15 of 15 measurement rows discarded (100.0%)",
+                      report.measurement_failure_summary())
         output = self.directory / "issues.csv"
         report.write_parsing_report(output)
         self.assertEqual(len(self.csv_rows(output)), 15)
@@ -78,7 +83,7 @@ class ParsingReportTests(unittest.TestCase):
                          (Decimal("22.5"), Decimal("33")))
         self.assertEqual((values[2]["armhole"], values[2]["armhole_second"]),
                          (Decimal("21"), None))
-        self.assertEqual((values[3]["armhole"], values[3]["armhole_second"]), (None, None))
+        self.assertNotIn(3, values)  # the unparseable armhole discards the measurement
         self.assertEqual([r["cell"] for r in report.parsing_issues], ["E4"])
         self.assertEqual(report.numeric["Measurments: two-number Aram Hole imported"], 1)
 
@@ -87,8 +92,8 @@ class ParsingReportTests(unittest.TestCase):
         name = 'علي, "Ahmed"\nFamily'
         self.book["Measurments"].append([7, self.date, name, "33333333", "17-18", 45436])
         workbook, report = self.read()
-        self.assertIsNone(workbook["measurements"][0]["values"]["chest"])
-        self.assertIsNone(workbook["measurements"][0]["values"]["hip"])
+        self.assertEqual(workbook["measurements"], [])
+        self.assertEqual(sorted(report.measurement_failures["fields"]), ["Chest", "Hips"])
         self.assertEqual([r["cell"] for r in report.parsing_issues], ["E2", "F2"])
         self.assertEqual(report.parsing_issues[1]["issue"], "Outside NUMERIC(7,3) range")
         output = self.directory / "issues.csv"
