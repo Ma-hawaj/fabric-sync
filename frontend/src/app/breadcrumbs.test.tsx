@@ -115,7 +115,7 @@ describe('route breadcrumbs', () => {
     ['/locations/new', 'Locations', 'New'],
     ['/order-stages/new', 'Order Stages', 'New'],
     ['/design-options/new', 'Design Options', 'New'],
-    ['/gift-cards/new', 'Gift Cards', 'Issue Gift Card'],
+    ['/gift-cards/new', 'Gift Cards', 'Issue Free Gift Card'],
     ['/customers/example/edit', 'Customers', 'Edit'],
     ['/products/example/edit', 'Products', 'Edit'],
     ['/locations/example/edit', 'Locations', 'Edit'],
