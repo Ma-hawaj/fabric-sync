@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { toast } from 'sonner'
 import {
@@ -79,6 +80,16 @@ function TransferStockForm({
   onClose: () => void
 }) {
   const mutation = useTransferStock()
+  // A save outlives its form if staff cancel while it is pending. By the time
+  // it settles the dialog may be showing another item, so only a form that is
+  // still on screen may close it.
+  const mounted = useRef(false)
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+    }
+  }, [])
   const withUnit = (quantity: number) =>
     item.unit ? `${quantity} ${item.unit}` : `${quantity}`
   const sources = item.locations.filter((stock) => stock.quantity > 0)
@@ -118,7 +129,7 @@ function TransferStockForm({
       } catch {
         return
       }
-      onClose()
+      if (mounted.current) onClose()
     },
   })
   return (

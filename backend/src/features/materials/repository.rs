@@ -380,6 +380,24 @@ pub async fn effective_prices(
         .collect())
 }
 
+/// Takes the per-material lock every multi-location stock write of one material
+/// holds first. Two writes that each touch several of its locations (a receipt
+/// at Riffa and Main Store, a move from Main Store to Riffa) would otherwise
+/// lock the stock rows in opposite orders and deadlock; holding this lock
+/// first makes them queue instead. NO KEY UPDATE still lets invoices take
+/// foreign-key share locks on the material row. `None` means no such material.
+async fn lock_material(
+    tx: &mut sqlx::PgTransaction<'_>,
+    material_id: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT id FROM materials WHERE id = $1 FOR NO KEY UPDATE",
+        material_id
+    )
+    .fetch_optional(&mut **tx)
+    .await
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum TransferResult {
     Transferred,
@@ -399,15 +417,7 @@ pub async fn transfer_stock(
         .transfer(Uuid::new_v4())
         .note(input.note.as_deref());
     let mut tx = pool.begin().await?;
-    // Serialize transfers of this material to avoid opposite-direction moves
-    // locking stock rows in reverse order. NO KEY UPDATE allows invoice FK reads.
-    let material = sqlx::query_scalar!(
-        "SELECT id FROM materials WHERE id = $1 FOR NO KEY UPDATE",
-        material_id
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    if material.is_none() {
+    if lock_material(&mut tx, material_id).await?.is_none() {
         return Ok(TransferResult::MissingMaterial);
     }
     let destination = sqlx::query_scalar!(
@@ -452,6 +462,7 @@ pub async fn add_stock(
 ) -> Result<(), sqlx::Error> {
     let mut tx = state.db().begin().await?;
 
+    lock_material(&mut tx, material_id).await?;
     upsert_stock(&mut tx, material_id, entries, context).await?;
 
     tx.commit().await?;
@@ -472,6 +483,7 @@ pub async fn remove_stock(
 ) -> Result<Vec<Uuid>, sqlx::Error> {
     let mut tx = state.db().begin().await?;
 
+    lock_material(&mut tx, material_id).await?;
     let mut refused = Vec::new();
     for entry in entries {
         stock_ledger::attribute(&mut tx, context).await?;
@@ -691,6 +703,41 @@ mod tests {
         assert_eq!(quantity(&pool, material, from).await, 2.0);
         assert_eq!(quantity(&pool, material, to).await, 8.0);
     }
+    #[sqlx::test]
+    async fn receipts_and_transfers_queue_instead_of_deadlocking(pool: PgPool) {
+        let (material, from, to) = fixture(&pool).await;
+        let state = crate::test_support::state(pool.clone(), None, None).await;
+        // A receipt touching both locations in the order opposite to the move
+        // used to be able to lock the two stock rows against it.
+        let receipt = [
+            StockEntryInput {
+                location_id: to,
+                quantity: 1.0,
+            },
+            StockEntryInput {
+                location_id: from,
+                quantity: 1.0,
+            },
+        ];
+        let actor = Actor::NONE;
+        let context = StockContext::new(Reason::Receipt, &actor);
+        let move_one = movement(from, to, 1.0);
+        tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            for _ in 0..25 {
+                let (moved, received) = tokio::join!(
+                    transfer_stock(&pool, material, &move_one, &Actor::NONE),
+                    add_stock(&state, material, &receipt, &context)
+                );
+                assert_eq!(moved.unwrap(), TransferResult::Transferred);
+                received.unwrap();
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(quantity(&pool, material, from).await, 10.0);
+        assert_eq!(quantity(&pool, material, to).await, 50.0);
+    }
+
     #[sqlx::test]
     async fn opposite_moves_serialize_without_deadlock(pool: PgPool) {
         let (material, from, to) = fixture(&pool).await;

@@ -135,6 +135,40 @@ describe('move stock dialog', () => {
     await waitFor(() => expect(close).toHaveBeenCalledWith(false))
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['products'] })
   })
+  it('does not close a newer dialog when an earlier move finishes', async () => {
+    let finish: (value: unknown) => void = () => {}
+    post.mockReset().mockReturnValue(
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+    )
+    const client = new QueryClient()
+    const close = vi.fn()
+    const dialog = (item: TransferItem | null) => (
+      <QueryClientProvider client={client}>
+        <TransferStockDialog
+          item={item}
+          locations={locations}
+          onOpenChange={close}
+        />
+      </QueryClientProvider>
+    )
+    const { rerender } = render(dialog(materialItem))
+    await chooseDestination()
+    fireEvent.change(screen.getByLabelText('Quantity to move'), {
+      target: { value: '3' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Move Stock' }))
+    await waitFor(() => expect(post).toHaveBeenCalled())
+    // Cancelled while saving, then another item opened.
+    rerender(dialog(null))
+    rerender(dialog(productItem))
+    expect(screen.getByText('Cufflinks')).toBeTruthy()
+    finish({ data: {} })
+    await waitFor(() => expect(client.isMutating()).toBe(0))
+    expect(close).not.toHaveBeenCalled()
+    expect(screen.getByText('Cufflinks')).toBeTruthy()
+  })
   it('blocks an excessive quantity before sending the request', async () => {
     renderDialog()
     await chooseDestination()

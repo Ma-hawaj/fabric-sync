@@ -180,11 +180,30 @@ pub async fn add_stock(
 ) -> Result<(), sqlx::Error> {
     let mut tx = state.db().begin().await?;
 
+    lock_product(&mut tx, product_id).await?;
     upsert_stock(&mut tx, product_id, entries, context).await?;
 
     tx.commit().await?;
 
     Ok(())
+}
+
+/// Takes the per-product lock every multi-location stock write of one product
+/// holds first. Two writes that each touch several of its locations (a receipt
+/// at Riffa and Main Store, a move from Main Store to Riffa) would otherwise
+/// lock the stock rows in opposite orders and deadlock; holding this lock
+/// first makes them queue instead. NO KEY UPDATE still lets invoices take
+/// foreign-key share locks on the product row. `None` means no such product.
+async fn lock_product(
+    tx: &mut sqlx::PgTransaction<'_>,
+    product_id: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        "SELECT id FROM products WHERE id = $1 FOR NO KEY UPDATE",
+        product_id
+    )
+    .fetch_optional(&mut **tx)
+    .await
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -208,15 +227,7 @@ pub async fn transfer_stock(
         .transfer(Uuid::new_v4())
         .note(input.note.as_deref());
     let mut tx = pool.begin().await?;
-    // Serialize transfers of this product to avoid opposite-direction moves
-    // locking stock rows in reverse order. NO KEY UPDATE allows invoice FK reads.
-    let product = sqlx::query_scalar!(
-        "SELECT id FROM products WHERE id = $1 FOR NO KEY UPDATE",
-        product_id
-    )
-    .fetch_optional(&mut *tx)
-    .await?;
-    if product.is_none() {
+    if lock_product(&mut tx, product_id).await?.is_none() {
         return Ok(TransferResult::MissingProduct);
     }
     let destination = sqlx::query_scalar!(
@@ -487,6 +498,41 @@ mod tests {
         );
         assert_eq!(quantity(&pool, product, from).await, 2.0);
         assert_eq!(quantity(&pool, product, to).await, 8.0);
+    }
+
+    #[sqlx::test]
+    async fn receipts_and_transfers_queue_instead_of_deadlocking(pool: PgPool) {
+        let (product, from, to) = fixture(&pool).await;
+        let state = crate::test_support::state(pool.clone(), None, None).await;
+        // A receipt touching both locations in the order opposite to the move
+        // used to be able to lock the two stock rows against it.
+        let receipt = [
+            StockEntryInput {
+                location_id: to,
+                quantity: 1.0,
+            },
+            StockEntryInput {
+                location_id: from,
+                quantity: 1.0,
+            },
+        ];
+        let actor = Actor::NONE;
+        let context = StockContext::new(Reason::Receipt, &actor);
+        let move_one = movement(from, to, 1.0);
+        tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            for _ in 0..25 {
+                let (moved, received) = tokio::join!(
+                    transfer_stock(&pool, product, &move_one, &Actor::NONE),
+                    add_stock(&state, product, &receipt, &context)
+                );
+                assert_eq!(moved.unwrap(), TransferResult::Transferred);
+                received.unwrap();
+            }
+        })
+        .await
+        .unwrap();
+        assert_eq!(quantity(&pool, product, from).await, 10.0);
+        assert_eq!(quantity(&pool, product, to).await, 50.0);
     }
 
     #[sqlx::test]
