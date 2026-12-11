@@ -35,11 +35,44 @@ vi.mock('@/lib/auth', () => ({
   useAuth: () => ({ user: { roles: ['admin'] } }),
 }))
 vi.mock('@/lib/permissions', () => ({ canAccess: () => true }))
+const { defaultBranch } = vi.hoisted(() => ({
+  defaultBranch: vi.fn<() => { id: string; name: string } | null>(),
+}))
+vi.mock('@/features/locations/hooks/use-default-location', () => ({
+  useApplicableDefaultLocation: defaultBranch,
+}))
+// The branch picker searches the server; here it is a plain select over the
+// branches the dialog could start from or be switched to.
+vi.mock('@/components/form/async-combobox', () => ({
+  AsyncCombobox: ({
+    id,
+    value,
+    onValueChange,
+  }: {
+    id: string
+    value: string | null
+    onValueChange: (value: string | null) => void
+  }) => (
+    <select
+      id={id}
+      value={value ?? ''}
+      onChange={(event) => onValueChange(event.target.value || null)}
+    >
+      <option value="" />
+      <option value="branch-original">Original</option>
+      <option value="branch-desk">Desk</option>
+      <option value="branch-other">Other</option>
+    </select>
+  ),
+}))
 
 const order = {
   id: 'order-1',
   customerName: 'Test customer',
   material: 'Cotton',
+  collectionMethod: 'pickup',
+  receivingLocationId: 'branch-original',
+  receivingLocation: 'Original',
   measurement: {
     id: 'measurement-1',
     readableId: 'C-23-001',
@@ -54,6 +87,8 @@ afterEach(cleanup)
 beforeEach(() => {
   mutateAsync.mockReset()
   mutateAsync.mockResolvedValue({ invoiceId: '' })
+  defaultBranch.mockReset()
+  defaultBranch.mockReturnValue(null)
 })
 
 function enterReason() {
@@ -154,5 +189,50 @@ describe('LogRepairDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Log Repair' }))
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
     expect(onOpenChange).not.toHaveBeenCalled()
+  })
+
+  it('books the repair at the branch the order was collected from by default', async () => {
+    render(<LogRepairDialog order={order} onOpenChange={vi.fn()} />)
+    enterReason()
+    fireEvent.click(screen.getByRole('button', { name: 'Log Repair' }))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
+    expect(mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ branchId: 'branch-original' }),
+    )
+  })
+
+  it("starts from the staff member's own branch and can be changed", async () => {
+    defaultBranch.mockReturnValue({ id: 'branch-desk', name: 'Desk' })
+    render(<LogRepairDialog order={order} onOpenChange={vi.fn()} />)
+    const branch = screen.getByLabelText<HTMLSelectElement>('Repair branch')
+    expect(branch.value).toBe('branch-desk')
+    expect(
+      screen.getByText(/the order was collected from Original/),
+    ).toBeTruthy()
+    fireEvent.change(branch, { target: { value: 'branch-other' } })
+    enterReason()
+    fireEvent.click(screen.getByRole('button', { name: 'Log Repair' }))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
+    expect(mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ branchId: 'branch-other' }),
+    )
+  })
+
+  it('needs a branch before a delivered order can be booked in', () => {
+    render(
+      <LogRepairDialog
+        order={{ ...order, collectionMethod: 'delivery' }}
+        onOpenChange={vi.fn()}
+      />,
+    )
+    enterReason()
+    const submit = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Log Repair',
+    })
+    expect(submit.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText('Repair branch'), {
+      target: { value: 'branch-desk' },
+    })
+    expect(submit.disabled).toBe(false)
   })
 })

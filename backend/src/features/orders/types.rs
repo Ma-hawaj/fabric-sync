@@ -407,6 +407,12 @@ pub struct CreateRepairsInput {
     pub amount_paid: f64,
     #[serde(default)]
     pub payment_type: Option<PaymentType>,
+    /// The branch handling the repair: the repair invoice is issued there and
+    /// the customer collects there. A garment can come back to a different
+    /// branch from the one that sold it. Omitted, the invoice copies the
+    /// first garment's original sale.
+    #[serde(default)]
+    pub branch_id: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Serialize)]

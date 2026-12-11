@@ -19,6 +19,9 @@ const order = {
   material: 'Cotton',
   outcome: 'active',
   status: 'collected',
+  collectionMethod: 'pickup',
+  receivingLocationId: 'branch-1',
+  receivingLocation: 'Manama',
   measurement: {
     id: 'measurement-1',
     readableId: 'C-100-001',
@@ -61,6 +64,10 @@ function renderDialog(selectedOrder: OrderDetail = order, seedDetail = true) {
   if (seedDetail)
     client.setQueryData(['orders', selectedOrder.id], selectedOrder)
   client.setQueryData(['repairs', ''], { data: [] })
+  client.setQueryData(['default-location'], {
+    defaultLocationId: null,
+    defaultLocation: null,
+  })
   const onOpenChange = vi.fn()
   render(
     <QueryClientProvider client={client}>
@@ -137,6 +144,7 @@ describe('CreateRepairDialog', () => {
       ],
       amountPaid: 0,
       paymentType: undefined,
+      branchId: 'branch-1',
     })
     expect(client.getQueryState(['repairs', ''])?.isInvalidated).toBe(true)
     expect(client.getQueryState(['orders', order.id])?.isInvalidated).toBe(true)

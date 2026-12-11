@@ -17,6 +17,8 @@ interface CreateRepairsInput {
   /** Money taken now against the one repair invoice. */
   amountPaid?: number
   paymentType?: PaymentType
+  /** The branch handling the repair; its invoice is issued and collected there. */
+  branchId?: string
 }
 
 export interface CreatedRepairs {
