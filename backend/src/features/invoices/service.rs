@@ -2811,12 +2811,11 @@ pub struct RepairLineInput {
 
 /// Where a repair invoice is issued and collected (the branch handling the
 /// repair, or else copied from the sale it repairs), plus one line per garment
-/// brought back.
+/// brought back. A repair is always a pickup.
 pub struct RepairInvoiceInput<'a> {
     pub customer_id: Uuid,
     pub branch_id: Option<Uuid>,
     pub issuing_branch_id: Option<Uuid>,
-    pub collection_method: &'a str,
     pub lines: &'a [RepairLineInput],
     pub actor: &'a str,
 }
@@ -2891,7 +2890,8 @@ pub async fn create_repair_invoice(
             customer_id: Some(input.customer_id),
             gift_card_redeemed: 0.0,
             urgent_charge: 0.0,
-            collection_method: input.collection_method,
+            // Repairs are always collected in person; there is no delivery.
+            collection_method: "pickup",
             actor: input.actor,
             vat_rate,
             taxable_amount: totals.taxable,
