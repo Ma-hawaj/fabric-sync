@@ -460,6 +460,7 @@ fn assemble_order(
         collected_at: row.collected_at,
         ready_at: row.ready_at,
         ready_by: row.ready_by,
+        target_date: row.target_date,
         thobe_type: row.thobe_type,
         f_pocket: row.f_pocket,
         s_pocket: row.s_pocket,
