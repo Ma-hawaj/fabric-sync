@@ -16,6 +16,8 @@ import { useUpdateProduct } from './hooks/use-update-product'
 import type { Product } from './types/product'
 import { ReorderLevelsDialog } from '@/features/stock/components/reorder-levels-dialog'
 import type { ReorderItem } from '@/features/stock/components/reorder-levels-dialog'
+import { TransferStockDialog } from '@/features/stock/components/transfer-stock-dialog'
+import type { TransferItem } from '@/features/stock/components/transfer-stock-dialog'
 
 export function ProductsPage() {
   // Unfiltered on purpose: this facet lists where stock already sits, so a
@@ -46,6 +48,7 @@ export function ProductsPage() {
   )
 
   const [reorderItem, setReorderItem] = useState<ReorderItem | null>(null)
+  const [transferItem, setTransferItem] = useState<TransferItem | null>(null)
   const columns = React.useMemo(
     () =>
       getProductColumns(
@@ -54,6 +57,13 @@ export function ProductsPage() {
         locations,
         (product) =>
           setReorderItem({
+            kind: 'product',
+            id: product.id,
+            name: product.name,
+            locations: product.locations,
+          }),
+        (product) =>
+          setTransferItem({
             kind: 'product',
             id: product.id,
             name: product.name,
@@ -117,6 +127,11 @@ export function ProductsPage() {
       <ReorderLevelsDialog
         item={reorderItem}
         onOpenChange={(open) => !open && setReorderItem(null)}
+      />
+      <TransferStockDialog
+        item={transferItem}
+        locations={locations}
+        onOpenChange={(open) => !open && setTransferItem(null)}
       />
     </div>
   )

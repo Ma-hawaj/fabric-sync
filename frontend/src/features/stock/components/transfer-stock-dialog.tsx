@@ -23,32 +23,42 @@ import { stockLocations } from '@/features/locations/lib/location-filters'
 import type { Location } from '@/features/locations/types/location'
 import { useTransferStock } from '../hooks/use-transfer-stock'
 import { transferStockSchema } from '../lib/transfer-stock-schema'
-import type { Material } from '../types/inventory'
+import type { ItemKind } from '../types/stock'
+
+/** The item a move-stock dialog moves: a material colour or a product. */
+export interface TransferItem {
+  kind: ItemKind
+  id: string
+  name: string
+  /** Shown beside quantities; products have none. */
+  unit?: string | null
+  locations: { locationId: string; location: string; quantity: number }[]
+}
 
 export function TransferStockDialog({
-  material,
+  item,
   locations,
   onOpenChange,
 }: {
-  material: Material | null
+  item: TransferItem | null
   locations: Location[]
   onOpenChange: (open: boolean) => void
 }) {
   return (
     <Dialog
-      open={material !== null}
+      open={item !== null}
       onOpenChange={(open) => !open && onOpenChange(false)}
     >
       <DialogContent>
-        {material && (
+        {item && (
           <>
             <DialogHeader>
               <DialogTitle>Move Stock</DialogTitle>
-              <DialogDescription>{material.name}</DialogDescription>
+              <DialogDescription>{item.name}</DialogDescription>
             </DialogHeader>
             <TransferStockForm
-              key={material.id}
-              material={material}
+              key={`${item.kind}:${item.id}`}
+              item={item}
               locations={locations}
               onClose={() => onOpenChange(false)}
             />
@@ -60,16 +70,18 @@ export function TransferStockDialog({
 }
 
 function TransferStockForm({
-  material,
+  item,
   locations,
   onClose,
 }: {
-  material: Material
+  item: TransferItem
   locations: Location[]
   onClose: () => void
 }) {
   const mutation = useTransferStock()
-  const sources = material.locations.filter((stock) => stock.quantity > 0)
+  const withUnit = (quantity: number) =>
+    item.unit ? `${quantity} ${item.unit}` : `${quantity}`
+  const sources = item.locations.filter((stock) => stock.quantity > 0)
   const destinations = stockLocations(locations)
   const available = Object.fromEntries(
     sources.map((stock) => [stock.locationId, stock.quantity]),
@@ -88,7 +100,8 @@ function TransferStockForm({
     },
     onSubmit: async ({ value }) => {
       const pending = mutation.mutateAsync({
-        materialId: material.id,
+        itemKind: item.kind,
+        itemId: item.id,
         ...value,
         quantity: Number(value.quantity),
       })
@@ -118,7 +131,7 @@ function TransferStockForm({
       }}
     >
       <p className="text-sm text-muted-foreground">
-        Move stock between locations. The material’s total quantity stays the
+        Move stock between locations. The {item.kind}’s total quantity stays the
         same.
       </p>
       <form.Field name="fromLocationId">
@@ -128,7 +141,7 @@ function TransferStockForm({
             <Select
               items={sources.map((stock) => ({
                 value: stock.locationId,
-                label: `${stock.location} (${stock.quantity} ${material.unit})`,
+                label: `${stock.location} (${withUnit(stock.quantity)})`,
               }))}
               value={field.state.value}
               onValueChange={(value) => {
@@ -143,7 +156,7 @@ function TransferStockForm({
               <SelectContent>
                 {sources.map((stock) => (
                   <SelectItem key={stock.locationId} value={stock.locationId}>
-                    {stock.location} ({stock.quantity} {material.unit})
+                    {stock.location} ({withUnit(stock.quantity)})
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -187,7 +200,7 @@ function TransferStockForm({
               )}
             </form.Field>
             <p className="text-xs text-muted-foreground">
-              Available at source: {available[source] ?? 0} {material.unit}
+              Available at source: {withUnit(available[source] ?? 0)}
             </p>
             {!destinations.some((location) => location.id !== source) && (
               <p className="text-sm text-muted-foreground">
@@ -201,7 +214,7 @@ function TransferStockForm({
         form={form}
         name="quantity"
         label="Quantity to move"
-        unit={material.unit}
+        unit={item.unit ?? undefined}
       />
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>

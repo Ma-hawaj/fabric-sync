@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { TransferStockDialog } from './transfer-stock-dialog'
-import type { Material } from '../types/inventory'
+import type { TransferItem } from './transfer-stock-dialog'
+import type { Material } from '@/features/inventory/types/inventory'
 import type { Location } from '@/features/locations/types/location'
 
 const { post } = vi.hoisted(() => ({ post: vi.fn() }))
@@ -58,15 +59,22 @@ const locations: Location[] = [
     receivesOrders: true,
   },
 ]
-function renderDialog() {
-  post.mockReset().mockResolvedValue({ data: material })
+const materialItem: TransferItem = { kind: 'material', ...material }
+const productItem: TransferItem = {
+  kind: 'product',
+  id: 'p1',
+  name: 'Cufflinks',
+  locations: [{ locationId: 'a', location: 'Warehouse', quantity: 5 }],
+}
+function renderDialog(item: TransferItem = materialItem) {
+  post.mockReset().mockResolvedValue({ data: {} })
   const client = new QueryClient()
   const invalidate = vi.spyOn(client, 'invalidateQueries')
   const close = vi.fn()
   render(
     <QueryClientProvider client={client}>
       <TransferStockDialog
-        material={material}
+        item={item}
         locations={locations}
         onOpenChange={close}
       />
@@ -105,6 +113,27 @@ describe('move stock dialog', () => {
     await waitFor(() => expect(close).toHaveBeenCalledWith(false))
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['materials'] })
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['orders'] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['stock-movements'] })
+  })
+  it('moves product stock through the products endpoint', async () => {
+    const { close, invalidate } = renderDialog(productItem)
+    expect(
+      screen.getByRole('combobox', { name: 'From location' }).textContent,
+    ).toContain('Warehouse (5)')
+    await chooseDestination()
+    fireEvent.change(screen.getByLabelText('Quantity to move'), {
+      target: { value: '2' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Move Stock' }))
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith('/products/p1/stock/transfer', {
+        fromLocationId: 'a',
+        toLocationId: 'b',
+        quantity: 2,
+      }),
+    )
+    await waitFor(() => expect(close).toHaveBeenCalledWith(false))
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['products'] })
   })
   it('blocks an excessive quantity before sending the request', async () => {
     renderDialog()

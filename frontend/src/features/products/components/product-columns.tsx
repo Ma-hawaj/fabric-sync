@@ -1,6 +1,12 @@
 import { PermissionGuard } from '@/components/permission-guard'
 import { Link } from '@tanstack/react-router'
-import { BellRingIcon, HistoryIcon, PencilIcon, PowerIcon } from 'lucide-react'
+import {
+  ArrowRightLeftIcon,
+  BellRingIcon,
+  HistoryIcon,
+  PencilIcon,
+  PowerIcon,
+} from 'lucide-react'
 import { defineColumns } from '@/lib/define-columns'
 import { Badge } from '@/components/ui/badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
@@ -22,6 +28,7 @@ export const getProductColumns = (
   isToggling: boolean,
   locations: Location[],
   onReorderLevels: (product: Product) => void,
+  onTransfer: (product: Product) => void,
 ) =>
   defineColumns<Product>()([
     {
@@ -211,6 +218,17 @@ export const getProductColumns = (
                 },
                 icon: BellRingIcon,
                 onClick: () => onReorderLevels(product),
+              },
+              {
+                label: 'Move Stock',
+                permission: {
+                  method: 'POST',
+                  path: '/products/:id/stock/transfer',
+                },
+                icon: ArrowRightLeftIcon,
+                // Nothing to move until some location holds stock.
+                disabled: productTotalStock(product) <= 0,
+                onClick: () => onTransfer(product),
               },
               {
                 label: product.isActive ? 'Deactivate' : 'Activate',

@@ -14,7 +14,7 @@ use crate::{
 
 use super::{
     service,
-    types::{AddStockInput, CreateProductInput, Product, UpdateProductInput},
+    types::{AddStockInput, CreateProductInput, Product, TransferStockInput, UpdateProductInput},
 };
 
 pub async fn list_products(
@@ -62,5 +62,16 @@ pub async fn add_stock(
 ) -> Result<Json<Product>, AppError> {
     Ok(Json(
         service::add_stock(&state, product_id, input, &Actor::from_user(&user)).await?,
+    ))
+}
+
+pub async fn transfer_stock(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path(product_id): Path<Uuid>,
+    Json(input): Json<TransferStockInput>,
+) -> Result<Json<Product>, AppError> {
+    Ok(Json(
+        service::transfer_stock(&state, product_id, input, &Actor::from_user(&user)).await?,
     ))
 }

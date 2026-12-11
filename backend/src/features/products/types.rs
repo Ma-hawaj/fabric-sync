@@ -70,3 +70,14 @@ pub struct AddStockInput {
     #[serde(default)]
     pub note: Option<String>,
 }
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferStockInput {
+    pub from_location_id: Uuid,
+    pub to_location_id: Uuid,
+    pub quantity: f64,
+    /// Recorded on both legs of the transfer in the stock ledger.
+    #[serde(default)]
+    pub note: Option<String>,
+}
