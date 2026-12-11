@@ -56,7 +56,7 @@ export function GiftCardFormPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold leading-tight tracking-tight">
-          Issue Gift Card
+          Issue Free Gift Card
         </h1>
         <p className="text-muted-foreground">
           This is for free gift cards only: it issues complimentary credit with
