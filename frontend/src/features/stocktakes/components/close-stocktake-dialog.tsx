@@ -69,11 +69,14 @@ export function CloseStocktakeForm({
   // Checked fresh each time the dialog opens: staff confirm knowing what will
   // change, including stock that moved after it was counted.
   const preview = useStocktakePreview(stocktake.id, confirming)
+  // Only the answer to this opening counts: a cached one from an earlier
+  // opening may be out of date, so confirm waits for the fresh one, and a
+  // failed refresh blocks it too.
+  const current =
+    preview.isFetching || preview.isError ? undefined : preview.data
   const blocked =
     confirming &&
-    (!preview.data ||
-      preview.data.belowZeroItems > 0 ||
-      preview.data.tooLargeItems > 0)
+    (!current || current.belowZeroItems > 0 || current.tooLargeItems > 0)
 
   const form = useForm({
     defaultValues: { note: stocktake.note ?? '' },
@@ -123,8 +126,8 @@ export function CloseStocktakeForm({
       {confirming ? (
         <div className="space-y-3 text-sm">
           <ConfirmSummary
-            preview={preview.data}
-            isLoading={preview.isLoading}
+            preview={current}
+            isLoading={preview.isFetching}
             isError={preview.isError}
             onRetry={() => void preview.refetch()}
             onReviewMoved={
@@ -161,7 +164,7 @@ export function CloseStocktakeForm({
               variant={confirming ? 'default' : 'destructive'}
               disabled={submitting || blocked}
             >
-              {confirming ? applyLabel(preview.data) : 'Abandon'}
+              {confirming ? applyLabel(current) : 'Abandon'}
             </Button>
           )}
         </form.Subscribe>
@@ -254,12 +257,20 @@ export function ConfirmSummary({
         </div>
       )}
       {recount > 0 && (
-        <p role="alert" className="text-destructive">
-          {plural(recount, 'item needs', 'items need')} recounting first: more
-          was taken out after {recount === 1 ? 'it was' : 'they were'} counted
-          than the count found (or the result is too large to store). Filter the
-          sheet by “Moved since count” to find {recount === 1 ? 'it' : 'them'}.
-        </p>
+        <div role="alert" className="space-y-1 text-destructive">
+          <p>
+            {plural(recount, 'item needs', 'items need')} recounting first: more
+            was taken out after {recount === 1 ? 'it was' : 'they were'} counted
+            than the count found (or the result is too large to store).
+          </p>
+          {preview.recountItems.length > 0 && (
+            <p className="font-medium">
+              {preview.recountItems.join(', ')}
+              {recount > preview.recountItems.length &&
+                ` and ${(recount - preview.recountItems.length).toLocaleString()} more`}
+            </p>
+          )}
+        </div>
       )}
     </>
   )

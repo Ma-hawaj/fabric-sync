@@ -77,6 +77,8 @@ pub struct StocktakePreview {
     /// Items that must be recounted before confirm will go through.
     pub below_zero_items: i64,
     pub too_large_items: i64,
+    /// The first few of those, by name.
+    pub recount_items: Vec<String>,
     /// Sum of the changes confirm would make, per kind.
     pub material_change: f64,
     pub product_change: f64,

@@ -1,9 +1,23 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { StocktakePreview } from '../types/stocktake'
-import { ConfirmSummary, applyLabel } from './close-stocktake-dialog'
+import type { Stocktake, StocktakePreview } from '../types/stocktake'
+import {
+  CloseStocktakeDialog,
+  ConfirmSummary,
+  applyLabel,
+} from './close-stocktake-dialog'
+
+const previewState = vi.hoisted(() => ({
+  value: {},
+}))
 
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }))
+vi.mock('../hooks/use-stocktakes', () => ({
+  useStocktakePreview: () => previewState.value,
+}))
+vi.mock('../hooks/use-stocktake-mutations', () => ({
+  useCloseStocktake: () => ({ mutateAsync: vi.fn() }),
+}))
 
 afterEach(cleanup)
 
@@ -13,6 +27,7 @@ const PREVIEW: StocktakePreview = {
   movedItems: 3,
   belowZeroItems: 0,
   tooLargeItems: 0,
+  recountItems: [],
   materialChange: -4.5,
   productChange: 2,
 }
@@ -61,11 +76,15 @@ describe('ConfirmSummary', () => {
     expect(screen.queryByRole('status')).toBeNull()
   })
 
-  it('asks for a recount before confirming', () => {
-    summary({ ...PREVIEW, belowZeroItems: 2 })
-    expect(screen.getByRole('alert').textContent).toMatch(
-      /2 items need recounting first/,
-    )
+  it('asks for a recount before confirming, naming the items', () => {
+    summary({
+      ...PREVIEW,
+      belowZeroItems: 12,
+      recountItems: ['Linen 1', 'Silk 4'],
+    })
+    const alert = screen.getByRole('alert').textContent
+    expect(alert).toMatch(/12 items need recounting first/)
+    expect(alert).toMatch(/Linen 1, Silk 4 and 10 more/)
   })
 
   it('reports a failed check with a retry', () => {
@@ -84,5 +103,56 @@ describe('applyLabel', () => {
     expect(applyLabel({ ...PREVIEW, changingItems: 0 })).toBe(
       'Confirm, no changes',
     )
+  })
+})
+
+describe('CloseStocktakeDialog', () => {
+  const stocktake = {
+    id: 'st-1',
+    location: 'Main Store',
+    note: null,
+    sheetItems: 50,
+    countedItems: 40,
+  } as Stocktake
+
+  function confirmButton(state: Record<string, unknown>) {
+    previewState.value = {
+      data: PREVIEW,
+      isFetching: false,
+      isError: false,
+      refetch: vi.fn(),
+      ...state,
+    }
+    render(
+      <CloseStocktakeDialog
+        stocktake={stocktake}
+        action="confirm"
+        onOpenChange={vi.fn()}
+      />,
+    )
+    return screen.getByRole<HTMLButtonElement>('button', {
+      name: /^Apply|^Confirm/,
+    })
+  }
+
+  it('confirms with a fresh preview', () => {
+    expect(confirmButton({}).disabled).toBe(false)
+    expect(screen.getByRole('button', { name: 'Apply 6 changes' })).toBeTruthy()
+  })
+
+  it('waits while an earlier preview is being refreshed', () => {
+    const button = confirmButton({ isFetching: true })
+    expect(button.disabled).toBe(true)
+    expect(screen.getByText(/Checking what will change/)).toBeTruthy()
+  })
+
+  it('stays blocked when the refresh failed, even with an earlier answer', () => {
+    expect(confirmButton({ isError: true }).disabled).toBe(true)
+  })
+
+  it('stays blocked while items need recounting', () => {
+    expect(
+      confirmButton({ data: { ...PREVIEW, belowZeroItems: 1 } }).disabled,
+    ).toBe(true)
   })
 })

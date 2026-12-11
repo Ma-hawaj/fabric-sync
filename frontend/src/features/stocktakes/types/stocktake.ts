@@ -78,6 +78,8 @@ export interface StocktakePreview {
   /** Items that must be recounted before confirm will go through. */
   belowZeroItems: number
   tooLargeItems: number
+  /** The first few of the items to recount, by name. */
+  recountItems: string[]
   materialChange: number
   productChange: number
 }

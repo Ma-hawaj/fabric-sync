@@ -236,9 +236,16 @@ describe('CountCell', () => {
     rerender(<CountCell row={saved(3)} actions={handlers} readOnly={false} />)
     expect(input.value).toBe('4')
     expect(screen.queryByRole('status')).toBeNull()
-    // Enter now doesn't send 4 again, and never resends 3.
+    // Enter recounts what's on screen (4), never the earlier 3.
     fireEvent.keyDown(input, { key: 'Enter' })
-    expect(handlers.save).toHaveBeenCalledTimes(2)
+    expect(handlers.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ countedQuantity: 4 }),
+    )
+    expect(
+      handlers.save.mock.calls.filter(
+        ([sent]) => (sent as { countedQuantity: number }).countedQuantity === 3,
+      ),
+    ).toHaveLength(1)
     rerender(<CountCell row={saved(4)} actions={handlers} readOnly={false} />)
     expect(input.value).toBe('4')
   })
@@ -285,5 +292,98 @@ describe('CountCell', () => {
       await Promise.resolve()
     })
     expect(screen.queryByLabelText('Saving')).toBeNull()
+  })
+
+  it('keeps an edit typed after a save when that save comes back', async () => {
+    const handlers = actions()
+    const { rerender } = render(
+      <CountCell row={sheetRow()} actions={handlers} readOnly={false} />,
+    )
+    const input = screen.getByLabelText<HTMLInputElement>('Count for Linen')
+    fireEvent.change(input, { target: { value: '3' } })
+    fireEvent.blur(input)
+    await act(async () => {
+      await Promise.resolve()
+    })
+    fireEvent.change(input, { target: { value: '34' } })
+    rerender(
+      <CountCell
+        row={sheetRow({ countedQuantity: 3, countedAt: 't3' })}
+        actions={handlers}
+        readOnly={false}
+      />,
+    )
+    expect(input.value).toBe('34')
+    expect(screen.queryByRole('status')).toBeNull()
+    // And leaving the field saves the newer edit.
+    fireEvent.blur(input)
+    expect(handlers.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ countedQuantity: 34 }),
+    )
+  })
+
+  it("shows another counter's count that lands after ours", async () => {
+    const handlers = actions()
+    const { rerender } = render(
+      <CountCell row={sheetRow()} actions={handlers} readOnly={false} />,
+    )
+    const input = screen.getByLabelText<HTMLInputElement>('Count for Linen')
+    fireEvent.change(input, { target: { value: '3' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    // Our save is done, and the refetch brings Salim's 8, saved after it.
+    rerender(
+      <CountCell
+        row={sheetRow({
+          countedQuantity: 8,
+          countedAt: 't8',
+          countedByName: 'Salim',
+        })}
+        actions={handlers}
+        readOnly={false}
+      />,
+    )
+    expect(screen.getByRole('status').textContent).toMatch(/Salim saved 8/)
+    // Enter re-asserts ours.
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(handlers.save).toHaveBeenCalledTimes(2)
+  })
+
+  it('saves every recount of the same quantity on Enter', async () => {
+    const handlers = actions()
+    const row = sheetRow({ countedQuantity: 5, countedAt: 't1' })
+    const { rerender } = render(
+      <CountCell row={row} actions={handlers} readOnly={false} />,
+    )
+    const input = screen.getByLabelText('Count for Linen')
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await act(async () => {
+      await Promise.resolve()
+    })
+    rerender(
+      <CountCell
+        row={{ ...row, countedAt: 't2' }}
+        actions={handlers}
+        readOnly={false}
+      />,
+    )
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(handlers.save).toHaveBeenCalledTimes(2)
+  })
+
+  it('reports a failed save until it is discarded', async () => {
+    const reportUnsaved = vi.fn()
+    const handlers = { ...actions(), reportUnsaved }
+    handlers.save.mockRejectedValueOnce(new ApiError('busy', 500))
+    render(<CountCell row={sheetRow()} actions={handlers} readOnly={false} />)
+    const input = screen.getByLabelText('Count for Linen')
+    fireEvent.change(input, { target: { value: '3' } })
+    fireEvent.blur(input)
+    await screen.findByRole('alert')
+    expect(reportUnsaved).toHaveBeenLastCalledWith('material:mat-1', true)
+    fireEvent.keyDown(input, { key: 'Escape' })
+    expect(reportUnsaved).toHaveBeenLastCalledWith('material:mat-1', false)
   })
 })

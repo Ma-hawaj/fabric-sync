@@ -1,8 +1,9 @@
 import * as React from 'react'
 import { useState } from 'react'
 import { useIsMutating } from '@tanstack/react-query'
-import { parseAsInteger, parseAsString, useQueryStates } from 'nuqs'
-import { PAGE_KEY } from '@/lib/list-params'
+import { useQueryState } from 'nuqs'
+import { useTableFilters } from '@/hooks/use-table-filters'
+import { JOIN_OPERATOR_KEY } from '@/lib/list-params'
 import { Link } from '@tanstack/react-router'
 import { CheckIcon, HistoryIcon, Trash2Icon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -41,12 +42,19 @@ export function StocktakeSheetPage({ stocktakeId }: { stocktakeId: string }) {
   const saveCount = useSaveCount(stocktakeId)
   const clearCount = useClearCount(stocktakeId)
   const [closing, setClosing] = useState<CloseAction | null>(null)
-  // "Review them" in the confirm dialog: the sheet's own "Moved since count"
-  // filter key, so it shows as an ordinary filter chip.
-  const [, setReview] = useQueryStates({
-    movedSinceCount: parseAsString,
-    [PAGE_KEY]: parseAsInteger,
-  })
+  // Counts whose save failed and that haven't been saved or discarded
+  // since: confirming would leave them out, so it waits for them.
+  const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(() => new Set())
+  const reportUnsaved = React.useCallback((key: string, isUnsaved: boolean) => {
+    setUnsaved((previous) => {
+      if (previous.has(key) === isUnsaved) return previous
+      const next = new Set(previous)
+      if (isUnsaved) next.add(key)
+      else next.delete(key)
+      return next
+    })
+  }, [])
+  const [, setJoinOperator] = useQueryState(JOIN_OPERATOR_KEY)
 
   // Stable across renders, so memoised cells don't re-render on every
   // mutation state change.
@@ -56,8 +64,9 @@ export function StocktakeSheetPage({ stocktakeId }: { stocktakeId: string }) {
     () => ({
       save,
       clear: ({ itemKind, itemId }) => clear({ itemKind, itemId }),
+      reportUnsaved,
     }),
-    [save, clear],
+    [save, clear, reportUnsaved],
   )
   const readOnly = stocktake ? stocktake.status !== 'open' : true
   const confirmed = stocktake?.status === 'confirmed'
@@ -67,6 +76,24 @@ export function StocktakeSheetPage({ stocktakeId }: { stocktakeId: string }) {
   )
 
   const { searchParams } = useListParams({ columns })
+  const { setFilters } = useTableFilters(columns)
+  // "Review them" in the confirm dialog: a "Moved since count" rule added to
+  // the table's own filters (replacing any earlier one), joined with "all
+  // rules" so it narrows the sheet whatever else is filtered. Pagination
+  // resets through `setFilters`.
+  const reviewMoved = React.useCallback(() => {
+    void setJoinOperator(null)
+    void setFilters((previous) => [
+      ...previous.filter((rule) => rule.id !== 'movedSinceCount'),
+      {
+        id: 'movedSinceCount',
+        value: 'true',
+        variant: 'boolean',
+        operator: 'eq',
+        filterId: 'review-moved',
+      },
+    ])
+  }, [setFilters, setJoinOperator])
   const {
     data: rows,
     pageCount,
@@ -138,8 +165,16 @@ export function StocktakeSheetPage({ stocktakeId }: { stocktakeId: string }) {
             >
               <Button
                 onClick={() => setClosing('confirm')}
-                disabled={stocktake.countedItems === 0 || saving > 0}
-                title={saving > 0 ? 'Waiting for counts to save…' : undefined}
+                disabled={
+                  stocktake.countedItems === 0 || saving > 0 || unsaved.size > 0
+                }
+                title={
+                  saving > 0
+                    ? 'Waiting for counts to save…'
+                    : unsaved.size > 0
+                      ? 'A count did not save'
+                      : undefined
+                }
               >
                 <CheckIcon className="h-4 w-4" />
                 Confirm counts
@@ -206,22 +241,37 @@ export function StocktakeSheetPage({ stocktakeId }: { stocktakeId: string }) {
         </div>
       )}
 
-      <DataTable isLoading={isLoading} isFetching={isFetching} table={table}>
-        <DataTableAdvancedToolbar
-          table={table}
-          defaultSearchColumnId="name"
-          quickFilter={{ columnId: 'countStatus', allLabel: 'All items' }}
-        />
-      </DataTable>
+      {unsaved.size > 0 && (
+        <div
+          role="alert"
+          className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+        >
+          {unsaved.size === 1
+            ? '1 count did not save.'
+            : `${unsaved.size.toLocaleString()} counts did not save.`}{' '}
+          Press Enter in the field to try again, or Esc to discard it. Confirm
+          waits until then.
+        </div>
+      )}
+
+      {/* With nothing loaded, the table's "No results" would read as an
+          empty sheet under the error. */}
+      {!(sheetFailed && rows.length === 0) && (
+        <DataTable isLoading={isLoading} isFetching={isFetching} table={table}>
+          <DataTableAdvancedToolbar
+            table={table}
+            defaultSearchColumnId="name"
+            quickFilter={{ columnId: 'countStatus', allLabel: 'All items' }}
+          />
+        </DataTable>
+      )}
 
       {stocktake && (
         <CloseStocktakeDialog
           stocktake={stocktake}
           action={closing}
           onOpenChange={(open) => !open && setClosing(null)}
-          onReviewMoved={() =>
-            void setReview({ movedSinceCount: 'true', [PAGE_KEY]: null })
-          }
+          onReviewMoved={reviewMoved}
         />
       )}
     </div>

@@ -563,7 +563,14 @@ async fn a_count_overtaken_by_sales_must_be_recounted(pool: PgPool) {
         .unwrap();
     // Three sold after only one was counted: the count can't have been right.
     sell(&f, 0.0, 3.0).await;
-    assert!(matches!(confirm(&f, id).await, Err(AppError::Conflict(_))));
+    match confirm(&f, id).await {
+        Err(AppError::Conflict(message)) => {
+            assert!(message.starts_with("Recount Cufflinks:"), "{message}")
+        }
+        other => panic!("expected a recount conflict, got {other:?}"),
+    }
+    let preview = service::preview_stocktake(&f.state, id).await.unwrap();
+    assert_eq!(preview.recount_items, ["Cufflinks"]);
     // Nothing was written and the draft is still open.
     assert!(stocktake_movements(&pool, id).await.is_empty());
     assert_eq!(

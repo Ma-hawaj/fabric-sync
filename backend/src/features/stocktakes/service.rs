@@ -199,13 +199,74 @@ enum LineOutcome {
 fn line_outcome(line: &LineTarget) -> LineOutcome {
     if line.target < -EPSILON {
         LineOutcome::BelowZero
-    } else if line.target > MAX_QUANTITY + EPSILON {
+    } else if line.target > MAX_QUANTITY + EPSILON || line.change.abs() > MAX_QUANTITY + EPSILON {
+        // The target itself, or the movement that would record it (stock
+        // can already be negative), has to fit NUMERIC(10, 2).
         LineOutcome::TooLarge
     } else if line.change.abs() >= EPSILON {
         LineOutcome::Adjust
     } else {
         LineOutcome::Unchanged
     }
+}
+
+/// At most this many item names in a recount message or preview.
+const NAMED_ITEMS: usize = 10;
+
+/// "Linen 1, Linen 2 and 3 more".
+fn name_list(names: &[&str]) -> String {
+    let shown: Vec<&str> = names.iter().take(NAMED_ITEMS).copied().collect();
+    let more = names.len() - shown.len();
+    match (shown.as_slice(), more) {
+        ([only], 0) => (*only).to_owned(),
+        (shown, 0) => {
+            let (last, rest) = shown.split_last().expect("at least two names");
+            format!("{} and {last}", rest.join(", "))
+        }
+        (shown, more) => format!("{} and {more} more", shown.join(", ")),
+    }
+}
+
+/// The 409 confirm answers when counts can't be applied, naming the items
+/// to recount. `None` when every line can be applied.
+fn recount_message(lines: &[LineTarget]) -> Option<String> {
+    let named = |outcome: LineOutcome| -> Vec<&str> {
+        lines
+            .iter()
+            .filter(|line| line_outcome(line) == outcome)
+            .map(|line| line.name.as_str())
+            .collect()
+    };
+    let below_zero = named(LineOutcome::BelowZero);
+    let too_large = named(LineOutcome::TooLarge);
+    let mut parts = Vec::new();
+    if !below_zero.is_empty() {
+        parts.push(format!(
+            "recount {}: more was taken out after {} counted than the count found",
+            name_list(&below_zero),
+            if below_zero.len() == 1 {
+                "it was"
+            } else {
+                "they were"
+            },
+        ));
+    }
+    if !too_large.is_empty() {
+        parts.push(format!(
+            "recount {}: the stock or the change would be larger than {MAX_QUANTITY}",
+            name_list(&too_large),
+        ));
+    }
+    if parts.is_empty() {
+        return None;
+    }
+    let message = parts.join("; ");
+    let mut chars = message.chars();
+    let first = chars
+        .next()
+        .map(|c| c.to_uppercase().collect::<String>())
+        .unwrap_or_default();
+    Some(format!("{first}{}, then confirm again.", chars.as_str()))
 }
 
 /// Tallies what confirming would do right now, from the same resolution
@@ -229,13 +290,20 @@ fn tally(lines: &[LineTarget]) -> StocktakePreview {
         counted_items: lines.len() as i64,
         ..Default::default()
     };
+    let mut recount = Vec::new();
     for line in lines {
         if line.movements_after.abs() >= EPSILON {
             preview.moved_items += 1;
         }
         match line_outcome(line) {
-            LineOutcome::BelowZero => preview.below_zero_items += 1,
-            LineOutcome::TooLarge => preview.too_large_items += 1,
+            LineOutcome::BelowZero => {
+                preview.below_zero_items += 1;
+                recount.push(line.name.clone());
+            }
+            LineOutcome::TooLarge => {
+                preview.too_large_items += 1;
+                recount.push(line.name.clone());
+            }
             LineOutcome::Unchanged => {}
             LineOutcome::Adjust => {
                 preview.changing_items += 1;
@@ -246,6 +314,8 @@ fn tally(lines: &[LineTarget]) -> StocktakePreview {
             }
         }
     }
+    recount.truncate(NAMED_ITEMS);
+    preview.recount_items = recount;
     // Round the sums back to NUMERIC(10, 2) precision.
     preview.material_change = (preview.material_change * 100.0).round() / 100.0;
     preview.product_change = (preview.product_change * 100.0).round() / 100.0;
@@ -302,39 +372,8 @@ pub async fn confirm_stocktake(
     repository::lock_counted_stock(&mut tx, id, locked.location_id).await?;
     let lines = repository::line_targets(&mut tx, id, locked.location_id).await?;
 
-    let below_zero = lines
-        .iter()
-        .filter(|line| line_outcome(line) == LineOutcome::BelowZero)
-        .count();
-    if below_zero > 0 {
-        return Err(AppError::Conflict(format!(
-            "{below_zero} counted item{s} had more taken out after {they} counted than the count \
-             found — recount {them} and confirm again",
-            s = if below_zero == 1 { "" } else { "s" },
-            they = if below_zero == 1 {
-                "it was"
-            } else {
-                "they were"
-            },
-            them = if below_zero == 1 { "it" } else { "them" },
-        )));
-    }
-    let too_large = lines
-        .iter()
-        .filter(|line| line_outcome(line) == LineOutcome::TooLarge)
-        .count();
-    if too_large > 0 {
-        return Err(AppError::Conflict(format!(
-            "{too_large} counted item{s} would hold more than {MAX_QUANTITY} after what arrived \
-             since {they} counted — recount {them} and confirm again",
-            s = if too_large == 1 { "" } else { "s" },
-            they = if too_large == 1 {
-                "it was"
-            } else {
-                "they were"
-            },
-            them = if too_large == 1 { "it" } else { "them" },
-        )));
+    if let Some(message) = recount_message(&lines) {
+        return Err(AppError::Conflict(message));
     }
 
     let mut materials = (Vec::new(), Vec::new());
@@ -433,10 +472,43 @@ mod tests {
             line_id: Uuid::nil(),
             kind: ItemKind::Material,
             item_id: Uuid::nil(),
+            name: "Linen".into(),
             movements_after: 0.0,
             target,
             change,
         }
+    }
+
+    #[test]
+    fn a_change_too_large_to_record_needs_a_recount() {
+        // Negative stock: the target fits, but the movement wouldn't.
+        assert_eq!(
+            line_outcome(&line(MAX_QUANTITY, MAX_QUANTITY + 0.01)),
+            LineOutcome::TooLarge
+        );
+    }
+
+    #[test]
+    fn a_recount_message_names_the_items() {
+        let named = |name: &str, target: f64| LineTarget {
+            name: name.into(),
+            ..line(target, target - 5.0)
+        };
+        assert_eq!(recount_message(&[named("Linen", 5.0)]), None);
+        assert_eq!(
+            recount_message(&[named("Linen", -1.0), named("Cotton", 5.0)]).as_deref(),
+            Some(
+                "Recount Linen: more was taken out after it was counted than the count found, \
+                 then confirm again."
+            )
+        );
+        let many: Vec<LineTarget> = (1..=12)
+            .map(|i| named(&format!("Silk {i}"), -1.0))
+            .collect();
+        let message = recount_message(&many).unwrap();
+        assert!(message.starts_with("Recount Silk 1, Silk 2,"), "{message}");
+        assert!(message.contains("Silk 10 and 2 more:"), "{message}");
+        assert_eq!(name_list(&["A", "B"]), "A and B");
     }
 
     #[test]
@@ -468,6 +540,7 @@ mod tests {
                 moved_items: 1,
                 below_zero_items: 1,
                 too_large_items: 0,
+                recount_items: vec!["Linen".into()],
                 material_change: -2.0,
                 product_change: 1.5,
             }

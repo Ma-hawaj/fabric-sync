@@ -13,6 +13,12 @@ import type { SaveCountInput, SheetRow } from '../types/stocktake'
 export interface CountActions {
   save: (input: SaveCountInput) => Promise<unknown>
   clear: (row: Pick<SheetRow, 'itemKind' | 'itemId'>) => Promise<unknown>
+  /**
+   * Told when a count fails to save (`true`) and when that is resolved — a
+   * later save succeeds or the edit is discarded with Esc (`false`), so the
+   * sheet can hold confirmation back until nothing typed is left unsaved.
+   */
+  reportUnsaved?: (key: string, unsaved: boolean) => void
 }
 
 /** One count sent from this cell: the text as typed, and what was saved. */
@@ -60,34 +66,53 @@ export const CountCell = React.memo(function CountCell({
   const [draft, setDraft] = useState(saved)
   // The saved count the draft was last in step with.
   const [base, setBase] = useState(saved)
-  // The latest count sent to the server, until a refetch brings it back.
-  // Matched by value, so "12.50" sent is acknowledged by 12.5 saved.
+  // The latest count sent and not yet answered (in flight or queued).
   const [sent, setSent] = useState<Submission | null>(null)
+  // The latest count the server accepted, until a refetch brings it back.
+  // Matched by value, so "12.50" sent is acknowledged by 12.5 saved.
+  const [settled, setSettled] = useState<Submission | null>(null)
+  // Every value this cell has sent since its latest count was acknowledged:
+  // a late refetch of an earlier one of ours is stale, not someone else's.
+  const [mine, setMine] = useState<readonly number[]>([])
   // Someone else's count that arrived while this cell held an unsaved edit.
   const [conflict, setConflict] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const inFlight = React.useRef(false)
   const queued = React.useRef<Submission | null>(null)
+  // The submission `sent` holds, readable from a save's completion.
+  const latest = React.useRef<Submission | null>(null)
   const label = `Count for ${row.name}`
+  const key = `${row.itemKind}:${row.itemId}`
 
   // A new saved count from the server: follow it unless the draft holds an
   // edit that isn't it (adjusting state while rendering, not in an effect).
   if (saved !== base) {
     setBase(saved)
     const text = draft.trim()
-    if (sent !== null && row.countedQuantity === sent.input.countedQuantity) {
-      // Our latest count came back.
-      setDraft(saved)
-      setSent(null)
+    if (
+      settled !== null &&
+      row.countedQuantity === settled.input.countedQuantity
+    ) {
+      // Our accepted count came back. Normalise the draft only if it still
+      // holds that count; an edit typed since stays as it is.
+      setSettled(null)
+      setMine([])
+      if (text === settled.text) setDraft(saved)
       setConflict(null)
-    } else if (sent !== null) {
-      // An earlier result while a newer count is still on its way: keep the
-      // newer one on screen; its own refetch follows.
+    } else if (
+      sent !== null ||
+      (row.countedQuantity !== null && mine.includes(row.countedQuantity))
+    ) {
+      // A count of ours is still on its way, or this is a late result of an
+      // earlier one of ours: the latest one's refetch reconciles.
     } else if (text === base || text === saved) {
+      setSettled(null)
       setDraft(saved)
       setConflict(null)
     } else {
+      // Someone else's count, over an unsaved edit or over ours.
+      setSettled(null)
       setConflict(saved)
     }
   }
@@ -113,15 +138,29 @@ export const CountCell = React.memo(function CountCell({
     setPending(true)
     actions
       .save(submission.input)
-      // A later save that succeeds replaces an earlier one's error.
-      .then(() => setError(null))
+      .then(() => {
+        // A later save that succeeds replaces an earlier one's error.
+        setError(null)
+        actions.reportUnsaved?.(key, false)
+        // Only the latest submission settles: an earlier one finishing
+        // while a newer one is queued leaves that one outstanding.
+        if (latest.current === submission) {
+          latest.current = null
+          setSent(null)
+          setSettled(submission)
+        }
+      })
       .catch((e: unknown) => {
         // Forget only this submission: a newer one queued behind it still
         // counts as sent.
-        setSent((current) => (current === submission ? null : current))
+        if (latest.current === submission) {
+          latest.current = null
+          setSent(null)
+        }
         setError(
           e instanceof ApiError ? e.message : 'Could not save this count.',
         )
+        actions.reportUnsaved?.(key, true)
       })
       .finally(() => {
         inFlight.current = false
@@ -142,7 +181,10 @@ export const CountCell = React.memo(function CountCell({
     const text = draft.trim()
     // Untouched, or already on its way (Enter, then the blur that moving
     // focus causes).
-    if (text === sent?.text || (!explicit && text === base)) {
+    if (
+      text === sent?.text ||
+      (!explicit && (text === base || text === settled?.text))
+    ) {
       setError(null)
       return true
     }
@@ -166,7 +208,9 @@ export const CountCell = React.memo(function CountCell({
         countedQuantity: parsed.value,
       },
     }
+    latest.current = submission
     setSent(submission)
+    setMine((values) => [...values, parsed.value])
     setConflict(null)
     setError(null)
     send(submission)
@@ -212,9 +256,11 @@ export const CountCell = React.memo(function CountCell({
               e.preventDefault()
               if (commit(true)) focusNext(e.currentTarget)
             } else if (e.key === 'Escape') {
+              // Discard the edit, including one whose save failed.
               setDraft(base)
               setConflict(null)
               setError(null)
+              actions.reportUnsaved?.(key, false)
             }
           }}
           onBlur={() => commit(false)}

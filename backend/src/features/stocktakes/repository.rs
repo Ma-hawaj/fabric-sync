@@ -572,6 +572,8 @@ pub struct LineTarget {
     pub line_id: Uuid,
     pub kind: ItemKind,
     pub item_id: Uuid,
+    /// The item's name, for telling staff which items to recount.
+    pub name: String,
     pub movements_after: f64,
     pub target: f64,
     pub change: f64,
@@ -595,6 +597,7 @@ pub async fn line_targets(
                 l.material_id,
                 l.product_id,
                 l.counted_quantity,
+                COALESCE(m.name, p.name) AS name,
                 COALESCE(ms.quantity, ps.quantity, 0) AS live,
                 COALESCE((
                     SELECT sum(sm.quantity_change) FROM stock_movements sm
@@ -606,6 +609,8 @@ pub async fn line_targets(
                         AND sm.branch_id = $2 AND sm.created_at > l.counted_at
                 ), 0) AS movements_after
             FROM stocktake_lines l
+            LEFT JOIN materials m ON m.id = l.material_id
+            LEFT JOIN products p ON p.id = l.product_id
             LEFT JOIN material_stock ms ON ms.material_id = l.material_id AND ms.branch_id = $2
             LEFT JOIN product_stock ps ON ps.product_id = l.product_id AND ps.branch_id = $2
             WHERE l.stocktake_id = $1
@@ -614,6 +619,7 @@ pub async fn line_targets(
             id AS "line_id!",
             material_id,
             product_id,
+            name AS "name!",
             movements_after::float8 AS "movements_after!",
             (counted_quantity + movements_after)::float8 AS "target!",
             (counted_quantity + movements_after - live)::float8 AS "change!"
@@ -637,6 +643,7 @@ pub async fn line_targets(
                 line_id: row.line_id,
                 kind,
                 item_id,
+                name: row.name,
                 movements_after: row.movements_after,
                 target: row.target,
                 change: row.change,
