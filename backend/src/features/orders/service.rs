@@ -950,6 +950,7 @@ pub async fn create_repair(
             }],
             amount_paid: input.amount_paid,
             payment_type: input.payment_type,
+            branch_id: None,
         },
         actor,
     )
@@ -1015,7 +1016,11 @@ pub async fn create_repairs(
         }
     }
 
-    // The invoice is issued from where the first garment was sold.
+    // The invoice is issued and collected at the branch handling the repair
+    // when staff chose one; otherwise where the first garment was sold.
+    if let Some(branch_id) = input.branch_id {
+        crate::features::invoices::service::validate_repair_branch(&mut tx, branch_id).await?;
+    }
     let lines: Vec<RepairLineInput> = contexts
         .iter()
         .zip(&input.items)
@@ -1031,9 +1036,13 @@ pub async fn create_repairs(
         state,
         crate::features::invoices::service::RepairInvoiceInput {
             customer_id,
-            branch_id: first.branch_id,
-            issuing_branch_id: first.issuing_branch_id,
-            collection_method: &first.collection_method,
+            branch_id: input.branch_id.or(first.branch_id),
+            issuing_branch_id: input.branch_id.or(first.issuing_branch_id),
+            collection_method: if input.branch_id.is_some() {
+                "pickup"
+            } else {
+                &first.collection_method
+            },
             lines: &lines,
             actor,
         },
@@ -2769,6 +2778,59 @@ mod repair_invoice_tests {
         .await
         .unwrap();
         assert_eq!(queued, 1);
+    }
+
+    #[sqlx::test]
+    async fn a_repair_is_invoiced_at_the_branch_handling_it(db: PgPool) {
+        let (_, orders, _, _) = test_support::invoice(&db, 1, false).await;
+        let state = test_support::state(db.clone(), None, None).await;
+        test_support::collect(&db, orders[0]).await;
+        let repair_branch: Uuid =
+            sqlx::query_scalar("INSERT INTO branch(name) VALUES('Repair desk') RETURNING id")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        let retired: Uuid = sqlx::query_scalar(
+            "INSERT INTO branch(name,is_active) VALUES('Closed shop',false) RETURNING id",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        let stock_only: Uuid = sqlx::query_scalar(
+            "INSERT INTO branch(name,receives_orders) VALUES('Back store',false) RETURNING id",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        let body = |branch: Uuid| {
+            from_value(json!({
+                "items": [{ "orderId": orders[0], "reason": "Hem", "charge": 5.0 }],
+                "branchId": branch
+            }))
+            .unwrap()
+        };
+
+        for branch in [retired, stock_only] {
+            assert!(matches!(
+                create_repairs(&state, body(branch), "test").await,
+                Err(AppError::BadRequest(_))
+            ));
+        }
+
+        let created = create_repairs(&state, body(repair_branch), "test")
+            .await
+            .unwrap();
+        let (branch, issuing, issuing_name, method): (Uuid, Uuid, String, String) = sqlx::query_as(
+            "SELECT branch_id, issuing_branch_id, issuing_branch_name, collection_method
+                 FROM invoices WHERE id=$1",
+        )
+        .bind(created.invoice_id)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        assert_eq!((branch, issuing), (repair_branch, repair_branch));
+        assert_eq!(issuing_name, "Repair desk");
+        assert_eq!(method, "pickup");
     }
 
     #[sqlx::test]

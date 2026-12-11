@@ -2809,8 +2809,9 @@ pub struct RepairLineInput {
     pub charge: f64,
 }
 
-/// Where a repair invoice is issued and collected, copied from the sale it
-/// repairs, plus one line per garment brought back.
+/// Where a repair invoice is issued and collected (the branch handling the
+/// repair, or else copied from the sale it repairs), plus one line per garment
+/// brought back.
 pub struct RepairInvoiceInput<'a> {
     pub customer_id: Uuid,
     pub branch_id: Option<Uuid>,
@@ -2825,6 +2826,21 @@ pub struct CreatedRepairInvoice {
     pub invoice_number: i64,
     /// The new lines, in the order they were given.
     pub item_ids: Vec<Uuid>,
+}
+
+/// A branch chosen to handle a repair must be active and receive orders,
+/// the same rule as a newly chosen collection branch on a sale.
+pub async fn validate_repair_branch(
+    tx: &mut sqlx::PgTransaction<'_>,
+    branch_id: Uuid,
+) -> Result<(), AppError> {
+    if repository::invoice_location_usable(tx, branch_id, true, None).await? {
+        Ok(())
+    } else {
+        Err(AppError::BadRequest(
+            "choose an active branch that receives orders for the repair".into(),
+        ))
+    }
 }
 
 fn validate_repair_charge(charge: f64) -> Result<f64, AppError> {
