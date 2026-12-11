@@ -310,6 +310,12 @@ pub async fn lock_stocktake(
 /// The stock row is locked before the item, the order other stock writers
 /// take them in, so the two can't deadlock. `system_quantity` is read in the
 /// next statement, whose snapshot includes whatever committed meanwhile.
+///
+/// Two people saving the same item on the same stocktake are serialised
+/// first, by a transaction-scoped advisory lock on the pair. Without it, a
+/// first receipt committing between their lookups could send one down the
+/// stock-row branch and the other down the item branch, and their line
+/// inserts could deadlock on the unique key and the item lock.
 pub async fn upsert_line(
     tx: &mut sqlx::PgTransaction<'_>,
     stocktake_id: Uuid,
@@ -319,6 +325,13 @@ pub async fn upsert_line(
     counted_quantity: f64,
     actor: &Actor,
 ) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || ':' || $2::uuid::text, 0))",
+        stocktake_id,
+        item_id,
+    )
+    .fetch_one(&mut **tx)
+    .await?;
     match kind {
         ItemKind::Material => {
             let stocked = sqlx::query!(

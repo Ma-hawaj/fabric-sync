@@ -209,4 +209,79 @@ describe('CountCell', () => {
       countedQuantity: 4,
     })
   })
+
+  it('keeps a newer count on screen when an earlier one comes back', async () => {
+    let finish = () => {}
+    const handlers = actions()
+    handlers.save.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    )
+    const { rerender } = render(
+      <CountCell row={sheetRow()} actions={handlers} readOnly={false} />,
+    )
+    const input = screen.getByLabelText<HTMLInputElement>('Count for Linen')
+    fireEvent.change(input, { target: { value: '3' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.change(input, { target: { value: '4' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await act(async () => {
+      finish()
+      await Promise.resolve()
+    })
+    // The refetch after save 3 lands while save 4 is the latest sent.
+    const saved = (value: number) =>
+      sheetRow({ countedQuantity: value, countedAt: `t${value}` })
+    rerender(<CountCell row={saved(3)} actions={handlers} readOnly={false} />)
+    expect(input.value).toBe('4')
+    expect(screen.queryByRole('status')).toBeNull()
+    // Enter now doesn't send 4 again, and never resends 3.
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(handlers.save).toHaveBeenCalledTimes(2)
+    rerender(<CountCell row={saved(4)} actions={handlers} readOnly={false} />)
+    expect(input.value).toBe('4')
+  })
+
+  it('scopes a failed save to itself', async () => {
+    let fail = (_e: unknown) => {}
+    const handlers = actions()
+    handlers.save.mockImplementationOnce(
+      () => new Promise<void>((_, reject) => (fail = reject)),
+    )
+    render(<CountCell row={sheetRow()} actions={handlers} readOnly={false} />)
+    const input = screen.getByLabelText('Count for Linen')
+    fireEvent.change(input, { target: { value: '3' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.change(input, { target: { value: '4' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await act(async () => {
+      fail(new ApiError('busy', 500))
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    // Save 4 still counts as sent: leaving the field doesn't send it twice.
+    fireEvent.blur(input)
+    expect(handlers.save).toHaveBeenCalledTimes(2)
+    // And its success clears save 3's error.
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('stops showing progress once a clear finishes', async () => {
+    const handlers = actions()
+    render(
+      <CountCell
+        row={sheetRow({ countedQuantity: 4, countStatus: 'short' })}
+        actions={handlers}
+        readOnly={false}
+      />,
+    )
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText('Clear count for Linen'))
+      await Promise.resolve()
+    })
+    expect(screen.queryByLabelText('Saving')).toBeNull()
+  })
 })

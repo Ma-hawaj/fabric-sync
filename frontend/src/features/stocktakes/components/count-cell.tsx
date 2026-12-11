@@ -15,6 +15,12 @@ export interface CountActions {
   clear: (row: Pick<SheetRow, 'itemKind' | 'itemId'>) => Promise<unknown>
 }
 
+/** One count sent from this cell: the text as typed, and what was saved. */
+interface Submission {
+  text: string
+  input: SaveCountInput
+}
+
 interface CountCellProps {
   row: SheetRow
   actions: CountActions
@@ -54,14 +60,15 @@ export const CountCell = React.memo(function CountCell({
   const [draft, setDraft] = useState(saved)
   // The saved count the draft was last in step with.
   const [base, setBase] = useState(saved)
-  // The text last sent to the server, until a refetch brings it back.
-  const [sent, setSent] = useState<string | null>(null)
+  // The latest count sent to the server, until a refetch brings it back.
+  // Matched by value, so "12.50" sent is acknowledged by 12.5 saved.
+  const [sent, setSent] = useState<Submission | null>(null)
   // Someone else's count that arrived while this cell held an unsaved edit.
   const [conflict, setConflict] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState(false)
   const inFlight = React.useRef(false)
-  const queued = React.useRef<SaveCountInput | null>(null)
+  const queued = React.useRef<Submission | null>(null)
   const label = `Count for ${row.name}`
 
   // A new saved count from the server: follow it unless the draft holds an
@@ -69,9 +76,16 @@ export const CountCell = React.memo(function CountCell({
   if (saved !== base) {
     setBase(saved)
     const text = draft.trim()
-    if (text === base || text === saved || text === sent) {
+    if (sent !== null && row.countedQuantity === sent.input.countedQuantity) {
+      // Our latest count came back.
       setDraft(saved)
       setSent(null)
+      setConflict(null)
+    } else if (sent !== null) {
+      // An earlier result while a newer count is still on its way: keep the
+      // newer one on screen; its own refetch follows.
+    } else if (text === base || text === saved) {
+      setDraft(saved)
       setConflict(null)
     } else {
       setConflict(saved)
@@ -90,17 +104,21 @@ export const CountCell = React.memo(function CountCell({
     )
   }
 
-  const send = (input: SaveCountInput) => {
+  const send = (submission: Submission) => {
     if (inFlight.current) {
-      queued.current = input
+      queued.current = submission
       return
     }
     inFlight.current = true
     setPending(true)
     actions
-      .save(input)
+      .save(submission.input)
+      // A later save that succeeds replaces an earlier one's error.
+      .then(() => setError(null))
       .catch((e: unknown) => {
-        setSent(null)
+        // Forget only this submission: a newer one queued behind it still
+        // counts as sent.
+        setSent((current) => (current === submission ? null : current))
         setError(
           e instanceof ApiError ? e.message : 'Could not save this count.',
         )
@@ -124,7 +142,7 @@ export const CountCell = React.memo(function CountCell({
     const text = draft.trim()
     // Untouched, or already on its way (Enter, then the blur that moving
     // focus causes).
-    if (text === sent || (!explicit && text === base)) {
+    if (text === sent?.text || (!explicit && text === base)) {
       setError(null)
       return true
     }
@@ -140,14 +158,18 @@ export const CountCell = React.memo(function CountCell({
       setError(parsed.error)
       return false
     }
-    setSent(text)
+    const submission: Submission = {
+      text,
+      input: {
+        itemKind: row.itemKind,
+        itemId: row.itemId,
+        countedQuantity: parsed.value,
+      },
+    }
+    setSent(submission)
     setConflict(null)
     setError(null)
-    send({
-      itemKind: row.itemKind,
-      itemId: row.itemId,
-      countedQuantity: parsed.value,
-    })
+    send(submission)
     return true
   }
 
@@ -160,6 +182,8 @@ export const CountCell = React.memo(function CountCell({
       setError(
         e instanceof ApiError ? e.message : 'Could not clear this count.',
       )
+    } finally {
+      // The cell stays mounted across the refetch, so this must reset itself.
       setPending(false)
     }
   }
