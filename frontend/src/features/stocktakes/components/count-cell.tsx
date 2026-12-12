@@ -127,7 +127,12 @@ export const CountCell = React.memo(function CountCell({
       // still holds it; an edit typed since stays.
       if (text === state.lastText) setDraft(serverText)
       setConflict(null)
-    } else if (text === base || text === serverText) {
+    } else if (
+      text === serverText ||
+      // A draft holding a count that failed to save is unsaved even when it
+      // equals the old server count (a same-quantity recount).
+      (text === base && text !== state.failed?.text)
+    ) {
       // Someone else's later count (or clear), and nothing unsaved here.
       setDraft(serverText)
       setConflict(null)
