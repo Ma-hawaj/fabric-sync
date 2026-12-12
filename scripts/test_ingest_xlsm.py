@@ -482,7 +482,7 @@ class ReadWorkbookTests(unittest.TestCase):
         actual, _ = self.read()
         self.assertEqual(len(actual["measurements"]), 3)
         for measurement in actual["measurements"]:
-            self.assertEqual(measurement["values"]["bottom"], Decimal("29"))
+            self.assertEqual(measurement["values"]["bottom"], "29")
             self.assertEqual(
                 measurement["values"]["bottom_fold"], Decimal("3"))
             self.assertNotIn("button", measurement["values"])
@@ -494,10 +494,12 @@ class ReadWorkbookTests(unittest.TestCase):
             [8, self.date, "Customer", "33333333", "42 3/8", "29¾", "3⅞"],
         ]
         actual, _ = self.read(measurements=rows)
-        expected = [("42.5", "29.25", "3.125"), ("42.375", "29.75", "3.875")]
+        expected = [("42.5", "29 ¼", "3.125"), ("42.375", "29 ¾", "3.875")]
         for measurement, values in zip(actual["measurements"], expected, strict=True):
             for key, value in zip(["chest", "bottom", "bottom_fold"], values):
-                self.assertEqual(measurement["values"][key], Decimal(value))
+                # Bottom is free text, written the way the app shows it.
+                want = value if key == "bottom" else Decimal(value)
+                self.assertEqual(measurement["values"][key], want)
 
 
 @unittest.skipUnless(os.environ.get("TEST_DATABASE_URL"),

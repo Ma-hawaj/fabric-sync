@@ -891,7 +891,7 @@ fn measurement_changes(
     before: &CreateMeasurementInput,
     after: &CreateMeasurementInput,
 ) -> Vec<FieldChange> {
-    let fields: [(&str, &str, Option<String>, Option<String>); 32] = [
+    let fields: [(&str, &str, Option<String>, Option<String>); 31] = [
         (
             "date",
             "Date",
@@ -950,14 +950,8 @@ fn measurement_changes(
         (
             "sleeveLength",
             "Sleeve length",
-            opt_measure(&before.sleeve_length),
-            opt_measure(&after.sleeve_length),
-        ),
-        (
-            "sleeveLengthSecond",
-            "Sleeve length (second)",
-            opt_measure(&before.sleeve_length_second),
-            opt_measure(&after.sleeve_length_second),
+            opt_str(&before.sleeve_length),
+            opt_str(&after.sleeve_length),
         ),
         (
             "neckSize",
@@ -1017,8 +1011,8 @@ fn measurement_changes(
         (
             "bottom",
             "Bottom",
-            opt_measure(&before.bottom),
-            opt_measure(&after.bottom),
+            opt_str(&before.bottom),
+            opt_str(&after.bottom),
         ),
         (
             "bottomFold",
@@ -1035,8 +1029,8 @@ fn measurement_changes(
         (
             "sleeveHalf",
             "Sleeve half",
-            opt_measure(&before.sleeve_half),
-            opt_measure(&after.sleeve_half),
+            opt_str(&before.sleeve_half),
+            opt_str(&after.sleeve_half),
         ),
         (
             "openFold",

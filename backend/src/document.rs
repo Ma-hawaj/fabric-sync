@@ -54,10 +54,9 @@ pub(crate) fn format_measurement(value: f64) -> String {
     value.to_string()
 }
 
-/// A measurement the sheet may write as two numbers (armhole "22-33", sleeve
-/// length "26-26 ½"): one number, or two joined by a dash when the second was
-/// recorded. `None` when neither was measured.
-pub(crate) fn format_pair(first: Option<f64>, second: Option<f64>) -> Option<String> {
+/// Armhole as the sheet writes it: one number, or two joined by a dash when
+/// the second was recorded ("22-33"). `None` when neither was measured.
+pub(crate) fn format_armhole(first: Option<f64>, second: Option<f64>) -> Option<String> {
     match (first, second) {
         (Some(first), Some(second)) => Some(format!(
             "{}-{}",
@@ -123,10 +122,10 @@ pub(crate) fn template_environment(
 mod tests {
     #[test]
     fn armhole_prints_one_or_two_numbers() {
-        assert_eq!(format_pair(None, None), None);
-        assert_eq!(format_pair(Some(22.0), None).as_deref(), Some("22"));
+        assert_eq!(format_armhole(None, None), None);
+        assert_eq!(format_armhole(Some(22.0), None).as_deref(), Some("22"));
         assert_eq!(
-            format_pair(Some(22.0), Some(33.5)).as_deref(),
+            format_armhole(Some(22.0), Some(33.5)).as_deref(),
             Some("22-33 ½")
         );
     }

@@ -16,7 +16,7 @@ SQLx applies the files in version order:
    order charges. Numeric measurements use three decimal places to preserve
    eighth-inch fractions. Material SKUs are unique (blank SKUs
    are stored as NULL), as product SKUs are. Armhole has an optional second number
-   (`armhole_second`) for armholes recorded as two ("22-33"); sleeve length has the same (`sleeve_length_second`, left and right). `measurements.notes` holds free-form remarks. Fabric families
+   (`armhole_second`) for armholes recorded as two ("22-33"). Sleeve length, bottom and sleeve half are text, since the sheet writes them as pairs and sums ("26/26 ½", "30 + 5 ½", "7 - 17 ½"). `measurements.notes` holds free-form remarks. Fabric families
    (`material_families`, names unique ignoring case) own the junior/normal/large price their colours share;
    `materials.family_id` links a colour to its family, and a colour's own
    prices are an optional override (effective price `COALESCE(colour, family)`). Gift card recipient names and phone numbers are

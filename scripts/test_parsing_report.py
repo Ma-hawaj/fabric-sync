@@ -280,23 +280,22 @@ class ParsingReportTests(unittest.TestCase):
         self.assertEqual(clean_measurement_cell("Shoulder", "17 ¼ - 3")[:2], ("17 ¼", {"shoulder_down": "3"}))
         self.assertEqual(clean_measurement_cell("Shoulder", "18 * 3")[:2], ("18", {"shoulder_down": "3"}))
 
-    def test_two_sleeve_lengths_fill_both_columns_and_the_notes(self):
-        from ingest_xlsm import clean_measurement_cell
-        self.assertEqual(clean_measurement_cell("Sleeve Length", "26/26  ½"),
-                         (Decimal("26"), {"sleeve_length_second": Decimal("26.5")},
-                          ["Sleeve length as written: 26/26 ½"]))
-        # Labelled sides are stored left first, whatever order they were written in.
-        first, extra, _ = clean_measurement_cell("Sleeve Length", "R23/L26")
-        self.assertEqual((first, extra["sleeve_length_second"]), (Decimal("26"), Decimal("23")))
-        first, extra, _ = clean_measurement_cell("Sleeve Length", "L - 25 , R - 22")
-        self.assertEqual((first, extra["sleeve_length_second"]), (Decimal("25"), Decimal("22")))
-        # Too far apart to be two sleeves: left for the parser to reject.
-        self.assertEqual(clean_measurement_cell("Sleeve Length", "23 ½/34")[0], "23 ½/34")
-
-    def test_sleeve_half_keeps_the_second_number_and_the_original(self):
-        from ingest_xlsm import clean_measurement_cell
-        self.assertEqual(clean_measurement_cell("Sleeve Haff", "7 - 17  ½"),
-                         ("17 ½", {}, ["Sleeve half as written: 7 - 17 ½"]))
-        self.assertEqual(clean_measurement_cell("Sleeve Haff", "1O - 14")[0], "14")
-        self.assertEqual(clean_measurement_cell("Sleeve Haff", "10 = 14")[0], "14")
-        self.assertEqual(clean_measurement_cell("Sleeve Haff", "9")[0], "9")
+    def test_sums_pairs_and_ranges_are_kept_as_text(self):
+        """Bottom, sleeve length and sleeve half keep what the sheet wrote."""
+        del self.book["Measurments"]
+        sheet = self.book.create_sheet("Measurments")
+        sheet.append(["Measurement No", "Date", "Customer Name", "Customer Telephone",
+                      "Button", "Sleeve Length", "Sleeve Haff"])
+        sheet.append([1, self.date, "A", "33333333", "30 + 5  ½", "R23/L26", "7 - 17  ½"])
+        sheet.append([2, self.date, "B", "33333334", "LOSE", "26/26  ½", 8])
+        sheet.append([3, self.date, "C", "33333335", 29.25, 25, "FITTING"])
+        sheet.append([4, self.date, "D", "33333336", "FITTING", 25, 45918])
+        workbook, report = self.read()
+        v = {m["measurement_no"]: m["values"] for m in workbook["measurements"]}
+        self.assertEqual((v[1]["bottom"], v[1]["sleeve_length"], v[1]["sleeve_half"]),
+                         ("30 + 5 ½", "R23/L26", "7 - 17 ½"))
+        self.assertEqual((v[2]["bottom"], v[2]["sleeve_length"], v[2]["sleeve_half"]),
+                         ("LOSE", "26/26 ½", "8"))
+        self.assertEqual((v[3]["bottom"], v[3]["sleeve_length"]), ("29 ¼", "25"))
+        self.assertNotIn(4, v)  # an Excel date serial in Sleeve Haff discards the row
+        self.assertEqual(sorted(report.measurement_failures["fields"]), ["Sleeve Haff"])

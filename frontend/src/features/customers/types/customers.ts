@@ -17,8 +17,7 @@ export interface Measurement {
   hip?: number | null
   shoulder?: number | null
   shoulderDown?: number | null
-  sleeveLength?: number | null
-  sleeveLengthSecond?: number | null
+  sleeveLength?: string | null
   neckSize?: number | null
   openHand?: number | null
 
@@ -31,9 +30,9 @@ export interface Measurement {
   armholeSecond?: number | null
   foWidth?: number | null
   fo?: number | null
-  sleeveHalf?: number | null
+  sleeveHalf?: string | null
   openFold?: number | null
-  bottom?: number | null
+  bottom?: string | null
   bottomFold?: number | null
   fullBody?: number | null
   frontPocketLength?: number | null

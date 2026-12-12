@@ -186,9 +186,8 @@ CREATE TABLE measurements (
     hip NUMERIC(7, 3),
     shoulder NUMERIC(7, 3),
     shoulder_down NUMERIC(7, 3),
-    sleeve_length NUMERIC(7, 3),
-    -- Sleeves can differ (left and right): the optional second length.
-    sleeve_length_second NUMERIC(7, 3),
+    -- Free text: the sheet writes two sleeves ("26/26 ½") or notes.
+    sleeve_length TEXT,
     neck_size NUMERIC(7, 3),
     open_hand NUMERIC(7, 3),
     chest_up NUMERIC(7, 3),
@@ -201,10 +200,12 @@ CREATE TABLE measurements (
     armhole_second NUMERIC(7, 3),
     fo_width NUMERIC(7, 3),
     fo NUMERIC(7, 3),
-    bottom NUMERIC(7, 3),
+    -- Free text: bottom widths are often written as sums ("30 + 5 ½").
+    bottom TEXT,
     bottom_fold NUMERIC(7, 3),
     full_body NUMERIC(7, 3),
-    sleeve_half NUMERIC(7, 3),
+    -- Free text: written as a range ("7 - 17 ½").
+    sleeve_half TEXT,
     open_fold NUMERIC(7, 3),
     front_pocket_length NUMERIC(7, 3),
     front_pocket_length_by_width TEXT,

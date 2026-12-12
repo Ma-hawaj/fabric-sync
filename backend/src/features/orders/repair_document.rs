@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::{
     config::InvoiceBranding,
-    document::{format_datetime, format_measurement, format_pair},
+    document::{format_armhole, format_datetime, format_measurement},
     error::AppError,
     features::customers::types::Measurement,
     state::AppState,
@@ -117,7 +117,6 @@ fn measurement_changes(
         ),
         ("foWidth", "FO Width", before.fo_width, after.fo_width),
         ("fo", "Fo", before.fo, after.fo),
-        ("bottom", "Bottom", before.bottom, after.bottom),
         (
             "bottomFold",
             "Bottom Fold",
@@ -125,12 +124,6 @@ fn measurement_changes(
             after.bottom_fold,
         ),
         ("fullBody", "Full Body", before.full_body, after.full_body),
-        (
-            "sleeveHalf",
-            "Sleeve Half",
-            before.sleeve_half,
-            after.sleeve_half,
-        ),
         ("openFold", "Open Fold", before.open_fold, after.open_fold),
         (
             "frontPocketLength",
@@ -158,35 +151,33 @@ fn measurement_changes(
         }
     }
 
-    // Armhole and sleeve length can each be two numbers ("22-33"), so they are
-    // compared and printed as the pair: a change to either number lists the
-    // whole value once.
-    let pairs = [
+    // Armhole can be two numbers ("22-33"), so it is compared and printed as
+    // the pair: a change to either number lists the whole value once.
+    let armhole_before = format_armhole(before.armhole, before.armhole_second);
+    let armhole_after = format_armhole(after.armhole, after.armhole_second);
+    if armhole_before != armhole_after {
+        changes.push(MeasurementChange {
+            field: "armhole",
+            label: "Armhole",
+            before: display_text(&armhole_before),
+            after: display_text(&armhole_after),
+        });
+    }
+
+    let texts: [(&'static str, &'static str, &Option<String>, &Option<String>); 6] = [
         (
             "sleeveLength",
             "Sleeve Length",
-            format_pair(before.sleeve_length, before.sleeve_length_second),
-            format_pair(after.sleeve_length, after.sleeve_length_second),
+            &before.sleeve_length,
+            &after.sleeve_length,
         ),
+        ("bottom", "Bottom", &before.bottom, &after.bottom),
         (
-            "armhole",
-            "Armhole",
-            format_pair(before.armhole, before.armhole_second),
-            format_pair(after.armhole, after.armhole_second),
+            "sleeveHalf",
+            "Sleeve Half",
+            &before.sleeve_half,
+            &after.sleeve_half,
         ),
-    ];
-    for (field, label, pair_before, pair_after) in pairs {
-        if pair_before != pair_after {
-            changes.push(MeasurementChange {
-                field,
-                label,
-                before: display_text(&pair_before),
-                after: display_text(&pair_after),
-            });
-        }
-    }
-
-    let texts: [(&'static str, &'static str, &Option<String>, &Option<String>); 3] = [
         (
             "frontPocketLengthByWidth",
             "Front Pocket L×W",
@@ -295,7 +286,6 @@ mod tests {
             shoulder: None,
             shoulder_down: None,
             sleeve_length: None,
-            sleeve_length_second: None,
             neck_size: None,
             open_hand: None,
             chest_up: None,

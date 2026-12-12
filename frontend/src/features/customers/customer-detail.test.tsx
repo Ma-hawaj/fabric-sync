@@ -40,7 +40,7 @@ const CUSTOMER: Customer = {
       readableId: 'C-23-001',
       date: new Date('2026-07-01'),
       chest: 108,
-      sleeveLength: 62,
+      sleeveLength: '62',
       foWidth: 8,
     },
   ],

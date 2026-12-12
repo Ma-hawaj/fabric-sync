@@ -202,7 +202,6 @@ MEASUREMENT_NUMERIC = {
     "Waist": "waist",
     "Hips": "hip",
     "Shoulder": "shoulder",
-    "Sleeve Length": "sleeve_length",
     "Neck": "neck_size",
     "Open Hand": "open_hand",
     "Chest Up": "chest_up",
@@ -213,13 +212,19 @@ MEASUREMENT_NUMERIC = {
     "Fo Width": "fo_width",
     "Fo": "fo",
     "Full Body": "full_body",
-    "Sleeve Haff": "sleeve_half",
-    # The sheet headers misspell Bottom / Bottom Fold as Button / Button
-    # Fold; the values are hem widths, so they land on the bottom columns.
-    "Button": "bottom",
+    # The sheet headers misspell Bottom Fold as Button Fold; the values are
+    # hem folds, so they land on the bottom_fold column.
     "Button Fold": "bottom_fold",
     "Open Fold": "open_fold",
     "Frant Pocket Length": "front_pocket_length",
+}
+# Measurements the sheet writes as sums, pairs or ranges ('30 + 5 ½', '26/26 ½',
+# '7 - 17 ½'), kept as text exactly as written. The headers misspell Bottom as
+# Button; the values are hem widths.
+MEASUREMENT_FREE_TEXT = {
+    "Sleeve Length": "sleeve_length",
+    "Sleeve Haff": "sleeve_half",
+    "Button": "bottom",
 }
 MEASUREMENT_TEXT = {
     "Farnt Pocket Length / Width": "front_pocket_length_by_width",
@@ -632,6 +637,24 @@ class Report:
 # Historical ingest_choices.json decisions remain ignored.
 
 
+def text_measurement(raw: object) -> str | None:
+    """A free-text measurement: a lone number is written as the app shows it
+    ('29 ¼'), anything else ('30 + 5 ½', '26/26 ½') exactly as the sheet has
+    it, whitespace collapsed."""
+    text = norm_name(raw)
+    if text is None:
+        return None
+    parsed, ok = parse_measurement(text)
+    if not ok or parsed is None:
+        return text
+    whole, fraction = divmod(abs(parsed), 1)
+    sign = "-" if parsed < 0 else ""
+    symbol = {v: k for k, v in VULGAR.items()}.get(fraction)
+    if symbol is None:
+        return format(parsed.normalize(), "f")
+    return f"{sign}{symbol}" if whole == 0 else f"{sign}{whole} {symbol}"
+
+
 FITTING_NOTES = {"fitting", "fiting"}
 
 
@@ -646,13 +669,6 @@ def clean_measurement_cell(src: str, raw: object) -> tuple[object, dict, list[st
       is ignored and kept as the note 'Neck down'.
     * Cuffling: '9 ½*3' is cuff size * cuff width.
     * Shoulder: '18 (3)', '18 - 3', '18 * 3' are shoulder (shoulder drop).
-    * Sleeve Length: two lengths for the left and right sleeve ('26/26 ½',
-      'R23/L26', 'L - 25 , R - 22') fill sleeve_length and
-      sleeve_length_second (left first when labelled, else as written), and
-      the cell as written goes to the ``notes`` text. Lengths more than 3
-      apart are a typo, not two sleeves, and stay unparseable.
-    * Sleeve Haff: '7 - 17 ½' keeps only the second number; the cell as
-      written goes to ``notes``.
     * Aram Hole: a letter O typed for a zero ('1O ¾', '2o - 24') is a zero.
     """
     if not isinstance(raw, str):
@@ -680,24 +696,6 @@ def clean_measurement_cell(src: str, raw: object) -> tuple[object, dict, list[st
              or re.fullmatch(r"(.+?)\s*[-*_]\s*(\d.*)", s))
         if m:
             return m.group(1), {"shoulder_down": m.group(2)}, []
-    if src == "Sleeve Length":
-        sides = re.findall(r"([LR])\s*-?\s*([^LR,/&]+)", s, re.I)
-        if len(sides) == 2 and {k.upper() for k, _ in sides} == {"L", "R"}:
-            sides.sort(key=lambda side: side[0].upper())  # left first
-            parts = [v for _, v in sides]
-        else:
-            parts = re.split(r"\s*[/&]\s*", s)
-        if len(parts) == 2:
-            a, a_ok = parse_measurement(parts[0].strip(" ,"))
-            b, b_ok = parse_measurement(parts[1].strip(" ,"))
-            if (a_ok and b_ok and a is not None and b is not None
-                    and abs(a - b) <= 3):
-                return a, {"sleeve_length_second": b}, [f"Sleeve length as written: {s}"]
-    if src == "Sleeve Haff":
-        fixed = re.sub(r"(?<=\d)[Oo]", "0", s)
-        m = re.fullmatch(r"(.+?)\s*[-=]\s*(.+)", fixed)
-        if m and parse_measurement(m.group(1))[1] and parse_measurement(m.group(2))[1]:
-            return m.group(2), {}, [f"Sleeve half as written: {s}"]
     if src == "Aram Hole":
         fixed = re.sub(r"(?<=\d)[Oo]", "0", s).rstrip(". ")
         if fixed != s:
@@ -837,7 +835,6 @@ def read_workbook(path: Path, report: Report) -> dict:
         values = {}
         values["armhole_second"] = None
         values["shoulder_down"] = None
-        values["sleeve_length_second"] = None
         values["notes"] = None
         extras: dict[str, Decimal] = {}
         row_notes: list[str] = []
@@ -889,6 +886,18 @@ def read_workbook(path: Path, report: Report) -> dict:
                 report.count(f"Measurments: {dst} taken from a combined cell")
             elif values[dst] != extra:
                 report.count(f"Measurments: {dst} cell kept over combined value")
+        for src, dst in MEASUREMENT_FREE_TEXT.items():
+            raw, _, _ = clean_measurement_cell(src, get(r, idx, src))
+            if isinstance(raw, dt.datetime) or (
+                    isinstance(raw, (int, float, Decimal)) and not isinstance(raw, bool)
+                    and abs(raw) >= 10000):
+                # Excel turned something like '9-18' into a date or a serial.
+                report.anomaly(f"Measurments: unparseable {src}", get(r, idx, src))
+                issue("Measurments", row_number, r, idx, src, "Date or out-of-range number", "Measurement discarded")
+                row_failures.append(src)
+                values[dst] = None
+            else:
+                values[dst] = text_measurement(raw)
         for src, dst in MEASUREMENT_TEXT.items():
             raw = get(r, idx, src)
             values[dst] = norm_name(raw) if raw is not None else None
@@ -1038,12 +1047,14 @@ MEASUREMENT_VALUE_COLS = (
     "mobile_pocket_length_by_width",
     "side_pocket_length_by_width",
     "armhole_second",
-    "sleeve_length_second",
     "shoulder_down",
 )
 
 
 MEASUREMENT_TEXT_COLS = frozenset({
+    "sleeve_length",
+    "sleeve_half",
+    "bottom",
     "front_pocket_length_by_width",
     "mobile_pocket_length_by_width",
     "side_pocket_length_by_width",
@@ -1120,7 +1131,7 @@ def load_db_state(conn) -> dict:
                 front_pocket_length_by_width,
                 mobile_pocket_length_by_width,
                 side_pocket_length_by_width,
-                armhole_second, sleeve_length_second,
+                armhole_second,
                 shoulder_down, side_pocket, type, fit
             FROM measurements
             ORDER BY customer_id, measurement_number, id
@@ -1266,11 +1277,11 @@ MEASUREMENT_COLUMNS = """(
                 front_pocket_length_by_width,
                 mobile_pocket_length_by_width,
                 side_pocket_length_by_width,
-                armhole_second, sleeve_length_second, shoulder_down, notes
+                armhole_second, shoulder_down, notes
             )"""
 MEASUREMENT_PLACEHOLDERS = """(
                 %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
             )"""
 
 
@@ -1306,7 +1317,6 @@ def measurement_params(customer_id: str, m: dict) -> tuple:
         v["mobile_pocket_length_by_width"],
         v["side_pocket_length_by_width"],
         v.get("armhole_second"),
-        v.get("sleeve_length_second"),
         v.get("shoulder_down"),
         v.get("notes"),
     )
