@@ -269,3 +269,13 @@ class ParsingReportTests(unittest.TestCase):
         self.assertEqual(v[2]["cuff_width"], Decimal("4"))  # the sheet's own cell wins
         self.assertEqual(report.measurement_failures["discarded"], 0)
 
+
+    def test_armhole_and_shoulder_variants(self):
+        from ingest_xlsm import clean_measurement_cell, parse_measurement_pair
+        arm = lambda v: parse_measurement_pair(clean_measurement_cell("Aram Hole", v)[0])
+        self.assertEqual(arm("18  ½*21  ½"), (Decimal("18.5"), Decimal("21.5"), True))
+        self.assertEqual(arm("19 = 22"), (Decimal("19"), Decimal("22"), True))
+        self.assertEqual(arm("9  ¾ - 1O  ¾"), (Decimal("9.75"), Decimal("10.75"), True))
+        self.assertEqual(arm("2o - 24"), (Decimal("20"), Decimal("24"), True))
+        self.assertEqual(clean_measurement_cell("Shoulder", "17 ¼ - 3")[:2], ("17 ¼", {"shoulder_down": "3"}))
+        self.assertEqual(clean_measurement_cell("Shoulder", "18 * 3")[:2], ("18", {"shoulder_down": "3"}))

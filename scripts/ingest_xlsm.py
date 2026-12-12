@@ -312,14 +312,14 @@ def parse_measurement_pair(value: object) -> tuple[Decimal | None, Decimal | Non
 
     Returns (first, second, ok). A single measurement parses exactly as
     parse_measurement does, with second=None. Two parseable numbers joined by
-    a dash ('22-33', '22 ½ - 33', '22–33') give both. Anything else is
+    a dash, '*' or '=' ('22-33', '22 ½ * 33', '22–33') give both. Anything else is
     (None, None, False), reported like any unparseable cell.
     """
     parsed, ok = parse_measurement(value)
     if ok:
         return parsed, None, True
     if isinstance(value, str):
-        m = re.fullmatch(r"\s*(.+?)\s*[-–—]\s*(.+?)\s*", value)
+        m = re.fullmatch(r"\s*(.+?)\s*[-–—*=]\s*(.+?)\s*", value)
         if m:
             first, first_ok = parse_measurement(m.group(1))
             second, second_ok = parse_measurement(m.group(2))
@@ -639,7 +639,8 @@ def clean_measurement_cell(src: str, raw: object) -> tuple[object, dict, list[st
     * Neck Width: '1 in' / '1 INCH' parse as the number; 'DOWN' / 'NECK DOWN'
       is ignored and kept as the note 'Neck down'.
     * Cuffling: '9 ½*3' is cuff size * cuff width.
-    * Shoulder: '18 (3)' is shoulder (shoulder drop).
+    * Shoulder: '18 (3)', '18 - 3', '18 * 3' are shoulder (shoulder drop).
+    * Aram Hole: a letter O typed for a zero ('1O ¾', '2o - 24') is a zero.
     """
     if not isinstance(raw, str):
         return raw, {}, []
@@ -662,9 +663,14 @@ def clean_measurement_cell(src: str, raw: object) -> tuple[object, dict, list[st
         if m:
             return m.group(1), {"cuff_width": m.group(2)}, []
     if src == "Shoulder":
-        m = re.fullmatch(r"(.+?)\s*\((.+)\)", s)
+        m = (re.fullmatch(r"(.+?)\s*\((.+)\)", s)
+             or re.fullmatch(r"(.+?)\s*[-*_]\s*(\d.*)", s))
         if m:
             return m.group(1), {"shoulder_down": m.group(2)}, []
+    if src == "Aram Hole":
+        fixed = re.sub(r"(?<=\d)[Oo]", "0", s).rstrip(". ")
+        if fixed != s:
+            return fixed, {}, []
     return raw, {}, []
 
 
