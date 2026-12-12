@@ -5,7 +5,7 @@ import type * as ApiModule from '@/lib/api'
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { apiClient } from '@/lib/api'
+import { ApiError, apiClient } from '@/lib/api'
 import { pickerResponse } from '@/lib/list-fixtures'
 import { StocktakeSheetPage } from './stocktake-sheet'
 import type { SheetRow, Stocktake } from './types/stocktake'
@@ -149,6 +149,23 @@ describe('StocktakeSheetPage', () => {
           .mocked(apiClient.get)
           .mock.calls.filter(([url]) => url === '/stocktakes/st-1'),
       ).toHaveLength(2),
+    )
+  })
+
+  it('names a count that did not save and holds confirm back', async () => {
+    renderSheet()
+    vi.mocked(apiClient.put).mockRejectedValueOnce(
+      new ApiError('Could not save', 500),
+    )
+    const first = await screen.findByLabelText('Count for Colour 0')
+    fireEvent.change(first, { target: { value: '5' } })
+    fireEvent.blur(first)
+    const alert = await screen.findByText(/A count did not save/)
+    expect(alert.textContent).toMatch(/Colour 0 \(5\)/)
+    // Esc in the field discards it, and the alert goes.
+    fireEvent.keyDown(first, { key: 'Escape' })
+    await waitFor(() =>
+      expect(screen.queryByText(/A count did not save/)).toBeNull(),
     )
   })
 })

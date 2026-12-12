@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ApiError } from '@/lib/api'
-import type { SheetRow } from '../types/stocktake'
+import type { SaveCountInput, SheetRow } from '../types/stocktake'
 import { CountCell } from './count-cell'
 import type { CountActions } from './count-cell'
 
@@ -37,7 +37,11 @@ function actions(): CountActions & {
   clear: ReturnType<typeof vi.fn>
 } {
   return {
-    save: vi.fn().mockResolvedValue({}),
+    // Like the real save: resolves with the saved row, whose `countedAt`
+    // the fixtures below spell `t<quantity>`.
+    save: vi.fn((input: SaveCountInput) =>
+      Promise.resolve({ countedAt: `t${input.countedQuantity}` }),
+    ),
     clear: vi.fn().mockResolvedValue({}),
   }
 }
@@ -191,7 +195,10 @@ describe('CountCell', () => {
     let finish = () => {}
     const handlers = actions()
     handlers.save.mockImplementationOnce(
-      () => new Promise<void>((resolve) => (finish = resolve)),
+      () =>
+        new Promise<{ countedAt: string }>(
+          (resolve) => (finish = () => resolve({ countedAt: 't3' })),
+        ),
     )
     render(<CountCell row={sheetRow()} actions={handlers} readOnly={false} />)
     const input = screen.getByLabelText('Count for Linen')
@@ -216,7 +223,10 @@ describe('CountCell', () => {
     let finish = () => {}
     const handlers = actions()
     handlers.save.mockImplementationOnce(
-      () => new Promise<void>((resolve) => (finish = resolve)),
+      () =>
+        new Promise<{ countedAt: string }>(
+          (resolve) => (finish = () => resolve({ countedAt: 't3' })),
+        ),
     )
     const { rerender } = render(
       <CountCell row={sheetRow()} actions={handlers} readOnly={false} />,
@@ -382,8 +392,147 @@ describe('CountCell', () => {
     fireEvent.change(input, { target: { value: '3' } })
     fireEvent.blur(input)
     await screen.findByRole('alert')
-    expect(reportUnsaved).toHaveBeenLastCalledWith('material:mat-1', true)
+    expect(reportUnsaved).toHaveBeenLastCalledWith('material:mat-1', {
+      name: 'Linen',
+      text: '3',
+    })
     fireEvent.keyDown(input, { key: 'Escape' })
-    expect(reportUnsaved).toHaveBeenLastCalledWith('material:mat-1', false)
+    expect(reportUnsaved).toHaveBeenLastCalledWith('material:mat-1', null)
+  })
+
+  it('sends one save when Enter moves focus and blurs the field', async () => {
+    const handlers = actions()
+    render(
+      <>
+        <CountCell row={sheetRow()} actions={handlers} readOnly={false} />
+        <CountCell
+          row={sheetRow({ itemId: 'mat-2', name: 'Cotton' })}
+          actions={handlers}
+          readOnly={false}
+        />
+      </>,
+    )
+    const input = screen.getByLabelText('Count for Linen')
+    input.focus()
+    fireEvent.change(input, { target: { value: '9' } })
+    // The real key handler: focus moves to Cotton, which blurs Linen before
+    // React has re-rendered.
+    fireEvent.keyDown(input, { key: 'Enter' })
+    expect(document.activeElement).toBe(
+      screen.getByLabelText('Count for Cotton'),
+    )
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(handlers.save).toHaveBeenCalledTimes(1)
+  })
+
+  it('reconciles a count that arrived while its own save was in flight', async () => {
+    let finish = () => {}
+    const handlers = actions()
+    handlers.save.mockImplementationOnce(
+      () =>
+        new Promise<{ countedAt: string }>(
+          (resolve) =>
+            (finish = () => resolve({ countedAt: '2026-12-12T10:00:00Z' })),
+        ),
+    )
+    const { rerender } = render(
+      <CountCell row={sheetRow()} actions={handlers} readOnly={false} />,
+    )
+    const input = screen.getByLabelText<HTMLInputElement>('Count for Linen')
+    fireEvent.change(input, { target: { value: '3' } })
+    fireEvent.blur(input)
+    // Salim's 8, saved after ours, arrives before our save answers.
+    rerender(
+      <CountCell
+        row={sheetRow({
+          countedQuantity: 8,
+          countedAt: '2026-12-12T10:00:05Z',
+          countedByName: 'Salim',
+        })}
+        actions={handlers}
+        readOnly={false}
+      />,
+    )
+    expect(screen.queryByRole('status')).toBeNull()
+    await act(async () => {
+      finish()
+      await Promise.resolve()
+    })
+    expect(screen.getByRole('status').textContent).toMatch(/Salim saved 8/)
+  })
+
+  it("tells another counter's later save of the same value from ours", async () => {
+    const handlers = actions()
+    handlers.save
+      .mockResolvedValueOnce({ countedAt: '2026-12-12T10:00:00Z' })
+      .mockResolvedValueOnce({ countedAt: '2026-12-12T10:00:01Z' })
+    const { rerender } = render(
+      <CountCell row={sheetRow()} actions={handlers} readOnly={false} />,
+    )
+    const input = screen.getByLabelText<HTMLInputElement>('Count for Linen')
+    fireEvent.change(input, { target: { value: '3' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    fireEvent.change(input, { target: { value: '4' } })
+    fireEvent.keyDown(input, { key: 'Enter' })
+    await act(async () => {
+      await Promise.resolve()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    // Salim then saves 3 — the value we sent first — after our 4.
+    rerender(
+      <CountCell
+        row={sheetRow({
+          countedQuantity: 3,
+          countedAt: '2026-12-12T10:00:09Z',
+          countedByName: 'Salim',
+        })}
+        actions={handlers}
+        readOnly={false}
+      />,
+    )
+    expect(input.value).toBe('4')
+    expect(screen.getByRole('status').textContent).toMatch(/Salim saved 3/)
+  })
+
+  it('settles a failed count when it is cleared', async () => {
+    const reportUnsaved = vi.fn()
+    const handlers = { ...actions(), reportUnsaved }
+    handlers.save.mockRejectedValueOnce(new ApiError('busy', 500))
+    render(
+      <CountCell
+        row={sheetRow({ countedQuantity: 4, countedAt: 't4' })}
+        actions={handlers}
+        readOnly={false}
+      />,
+    )
+    const input = screen.getByLabelText<HTMLInputElement>('Count for Linen')
+    fireEvent.change(input, { target: { value: '6' } })
+    fireEvent.blur(input)
+    await screen.findByRole('alert')
+    await act(async () => {
+      fireEvent.click(screen.getByLabelText('Clear count for Linen'))
+      await Promise.resolve()
+    })
+    expect(reportUnsaved).toHaveBeenLastCalledWith('material:mat-1', null)
+    expect(input.value).toBe('')
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('restores a failed count the sheet kept while the row was away', () => {
+    render(
+      <CountCell
+        row={sheetRow({ countedQuantity: 4, countedAt: 't4' })}
+        actions={{ ...actions(), unsavedDraft: () => '7' }}
+        readOnly={false}
+      />,
+    )
+    expect(
+      screen.getByLabelText<HTMLInputElement>('Count for Linen').value,
+    ).toBe('7')
+    expect(screen.getByRole('alert').textContent).toMatch(/did not save/)
   })
 })

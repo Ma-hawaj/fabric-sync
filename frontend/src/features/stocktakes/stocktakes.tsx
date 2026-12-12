@@ -82,17 +82,20 @@ export function StocktakesPage() {
         </div>
       )}
 
-      {/* With nothing loaded, the table's "No results" would read as no
-          stocktakes under the error. */}
-      {!(isError && stocktakes.length === 0) && (
-        <DataTable isLoading={isLoading} isFetching={isFetching} table={table}>
-          <DataTableAdvancedToolbar
-            table={table}
-            defaultSearchColumnId="location"
-            quickFilter={{ columnId: 'status', allLabel: 'All statuses' }}
-          />
-        </DataTable>
-      )}
+      {/* The toolbar stays usable after a failed load (so filters can still
+          be removed); only the body says the load failed. */}
+      <DataTable
+        isLoading={isLoading}
+        isFetching={isFetching}
+        table={table}
+        emptyMessage={isError ? 'Could not load the stocktakes.' : undefined}
+      >
+        <DataTableAdvancedToolbar
+          table={table}
+          defaultSearchColumnId="location"
+          quickFilter={{ columnId: 'status', allLabel: 'All statuses' }}
+        />
+      </DataTable>
 
       <StartStocktakeDialog open={starting} onOpenChange={setStarting} />
     </div>

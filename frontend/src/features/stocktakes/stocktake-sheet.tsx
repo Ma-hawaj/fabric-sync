@@ -15,7 +15,7 @@ import { stocktakeHistorySearch } from '@/features/stock/lib/stock-history'
 import { useDataTable } from '@/hooks/use-data-table'
 import { useListParams } from '@/hooks/use-list-params'
 import { CloseStocktakeDialog } from './components/close-stocktake-dialog'
-import type { CountActions } from './components/count-cell'
+import type { CountActions, UnsavedCount } from './components/count-cell'
 import { getSheetColumns } from './components/sheet-columns'
 import { useStocktake, useStocktakeSheet } from './hooks/use-stocktakes'
 import {
@@ -42,18 +42,34 @@ export function StocktakeSheetPage({ stocktakeId }: { stocktakeId: string }) {
   const saveCount = useSaveCount(stocktakeId)
   const clearCount = useClearCount(stocktakeId)
   const [closing, setClosing] = useState<CloseAction | null>(null)
-  // Counts whose save failed and that haven't been saved or discarded
-  // since: confirming would leave them out, so it waits for them.
-  const [unsaved, setUnsaved] = useState<ReadonlySet<string>>(() => new Set())
-  const reportUnsaved = React.useCallback((key: string, isUnsaved: boolean) => {
-    setUnsaved((previous) => {
-      if (previous.has(key) === isUnsaved) return previous
-      const next = new Set(previous)
-      if (isUnsaved) next.add(key)
-      else next.delete(key)
-      return next
-    })
-  }, [])
+  // Counts whose save failed and that haven't been saved, discarded or
+  // cleared since, with what was typed: confirming would leave them out, so
+  // it waits for them, and a row that leaves the page (paging, filtering)
+  // gets its typed value back when it returns.
+  const [unsaved, setUnsaved] = useState<ReadonlyMap<string, UnsavedCount>>(
+    () => new Map(),
+  )
+  const unsavedRef = React.useRef(unsaved)
+  React.useEffect(() => {
+    unsavedRef.current = unsaved
+  }, [unsaved])
+  const reportUnsaved = React.useCallback(
+    (key: string, count: UnsavedCount | null) => {
+      setUnsaved((previous) => {
+        if (count === null && !previous.has(key)) return previous
+        const next = new Map(previous)
+        if (count === null) next.delete(key)
+        else next.set(key, count)
+        unsavedRef.current = next
+        return next
+      })
+    },
+    [],
+  )
+  const unsavedDraft = React.useCallback(
+    (key: string) => unsavedRef.current.get(key)?.text,
+    [],
+  )
   const [, setJoinOperator] = useQueryState(JOIN_OPERATOR_KEY)
 
   // Stable across renders, so memoised cells don't re-render on every
@@ -65,8 +81,9 @@ export function StocktakeSheetPage({ stocktakeId }: { stocktakeId: string }) {
       save,
       clear: ({ itemKind, itemId }) => clear({ itemKind, itemId }),
       reportUnsaved,
+      unsavedDraft,
     }),
-    [save, clear, reportUnsaved],
+    [save, clear, reportUnsaved, unsavedDraft],
   )
   const readOnly = stocktake ? stocktake.status !== 'open' : true
   const confirmed = stocktake?.status === 'confirmed'
@@ -247,24 +264,34 @@ export function StocktakeSheetPage({ stocktakeId }: { stocktakeId: string }) {
           className="rounded-md border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
         >
           {unsaved.size === 1
-            ? '1 count did not save.'
-            : `${unsaved.size.toLocaleString()} counts did not save.`}{' '}
-          Press Enter in the field to try again, or Esc to discard it. Confirm
+            ? 'A count did not save: '
+            : `${unsaved.size.toLocaleString()} counts did not save: `}
+          <span className="font-medium">
+            {[...unsaved.values()]
+              .map((count) => `${count.name} (${count.text})`)
+              .join(', ')}
+          </span>
+          . Press Enter in the field to try again, or Esc to discard it. Confirm
           waits until then.
         </div>
       )}
 
-      {/* With nothing loaded, the table's "No results" would read as an
-          empty sheet under the error. */}
-      {!(sheetFailed && rows.length === 0) && (
-        <DataTable isLoading={isLoading} isFetching={isFetching} table={table}>
-          <DataTableAdvancedToolbar
-            table={table}
-            defaultSearchColumnId="name"
-            quickFilter={{ columnId: 'countStatus', allLabel: 'All items' }}
-          />
-        </DataTable>
-      )}
+      {/* The toolbar stays usable after a failed load (so filters can still
+          be removed); only the body says the load failed. */}
+      <DataTable
+        isLoading={isLoading}
+        isFetching={isFetching}
+        table={table}
+        emptyMessage={
+          sheetFailed ? 'Could not load the items to count.' : undefined
+        }
+      >
+        <DataTableAdvancedToolbar
+          table={table}
+          defaultSearchColumnId="name"
+          quickFilter={{ columnId: 'countStatus', allLabel: 'All items' }}
+        />
+      </DataTable>
 
       {stocktake && (
         <CloseStocktakeDialog

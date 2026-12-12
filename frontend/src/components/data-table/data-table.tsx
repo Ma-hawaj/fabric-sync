@@ -23,6 +23,8 @@ interface DataTableProps<TData> extends React.ComponentProps<'div'> {
   renderExpandedRow?: (row: Row<TData>) => React.ReactNode
   isLoading?: boolean
   isFetching?: boolean
+  /** What the body says with no rows; a page whose load failed says so. */
+  emptyMessage?: React.ReactNode
 }
 
 export function DataTable<TData>({
@@ -33,6 +35,7 @@ export function DataTable<TData>({
   className,
   isLoading = false,
   isFetching = false,
+  emptyMessage = 'No results.',
   ...props
 }: DataTableProps<TData>) {
   const tableRef = useRef<HTMLTableElement>(null)
@@ -217,7 +220,7 @@ export function DataTable<TData>({
                   colSpan={table.getAllColumns().length}
                   className="h-24 text-center"
                 >
-                  No results.
+                  {emptyMessage}
                 </TableCell>
               </TableRow>
             )}
