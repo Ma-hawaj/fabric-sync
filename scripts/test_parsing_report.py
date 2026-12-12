@@ -99,7 +99,7 @@ class ParsingReportTests(unittest.TestCase):
         self.assertEqual(workbook["invoices"], [])
         self.assertEqual(workbook["measurements"], [])
         self.assertEqual({(r["sheet"], r["cell"]) for r in report.parsing_issues},
-                         {("New", "A2"), ("New", "B3"), ("New", "A4"), ("Measurments", "A2")})
+                         {("NEW", "A2"), ("NEW", "B3"), ("NEW", "A4"), ("Measurments", "A2")})
         self.assertTrue(all(r["action"] == "Row skipped" for r in report.parsing_issues))
         self.assertEqual(report.parsing_issues[0]["invoice_number"], "bad-invoice")
 
@@ -152,7 +152,7 @@ class ParsingReportTests(unittest.TestCase):
         self.assertEqual(workbook["invoices"][0]["meas_nos"], [])
         self.assertEqual(workbook["repairs"][0]["meas_nos"], [])
         self.assertEqual({(r["sheet"], r["cell"]) for r in report.parsing_issues},
-                         {("New", "E2"), ("Reparing", "B2")})
+                         {("NEW", "E2"), ("Reparing", "B2")})
 
     def test_valid_fractions_and_optional_blanks_are_not_issues(self):
         self.book["Measurments"].append([7, None, "Sheet", "33333333", "42 1/2", "55⅜"])

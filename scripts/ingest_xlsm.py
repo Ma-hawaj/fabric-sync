@@ -4,7 +4,7 @@
 Reads three sheets of the workbook (read-only, no macros executed) and loads
 their data into the Postgres schema defined by ``backend/migrations/``:
 
-  New          -> invoices + orders linked to shared measurement records
+  NEW          -> invoices + orders linked to shared measurement records
   Measurments  -> distinct measurement value sets + standalone customer history
   Repairing    -> order_repairs + a repair invoice each (rows dated 2026 only)
 
@@ -18,7 +18,7 @@ Mapping decisions worth knowing:
    to the workbook's receipt number (identity allows explicit values; the
    sequence is advanced past the max afterwards). Orders have no number of
    their own in the source; they are identified by their invoice number.
- * Customer names come from ``Measurments`` before the ``New`` receipts.
+ * Customer names come from ``Measurments`` before the ``NEW`` receipts.
    The last retained measurement-sheet row for a customer supplies its name,
    including when saved same-person decisions combine name variations.
    A receipt referencing exactly one identifiable measurement customer uses
@@ -516,8 +516,10 @@ def split_price(total: Decimal, count: int) -> list[Decimal]:
 
 def load_sheet_rows(wb, name: str):
     """Read sheet data with original Excel row numbers and a normalized header index."""
+    # Sheet names differ in letter case between copies of the workbook.
+    matches = [title for title in wb.sheetnames if title.casefold() == name.casefold()]
     try:
-        ws = wb[name]
+        ws = wb[matches[0] if matches else name]
     except KeyError:
         raise SystemExit(
             f"Sheet {name!r} not found in the workbook. "
@@ -723,30 +725,30 @@ def read_workbook(path: Path, report: Report) -> dict:
                   "No measurement numbers found", "No measurement references imported")
         return numbers
 
-    # ---- New: invoices + orders ---------------------------------------------
-    rows, idx = load_sheet_rows(wb, "New")
+    # ---- NEW: invoices + orders ---------------------------------------------
+    rows, idx = load_sheet_rows(wb, "NEW")
     invoices = []
     for row_number, r in rows:
         date = get(r, idx, "Invoice Date")
         if not isinstance(date, dt.datetime):
-            report.anomaly("New: undated row skipped (shell)", r[0])
-            issue("New", row_number, r, idx, "Invoice Date", "Missing or unparseable invoice date", "Row skipped")
+            report.anomaly("NEW: undated row skipped (shell)", r[0])
+            issue("NEW", row_number, r, idx, "Invoice Date", "Missing or unparseable invoice date", "Row skipped")
             continue
         status = str(get(r, idx, "Status") or "").strip().lower()
         if status == "cancel":
-            report.count("New: cancelled rows skipped")
+            report.count("NEW: cancelled rows skipped")
             continue
         invoice = {
             "invoice_number": get(r, idx, "Invoice"),
             "invoice_date": date.date(),
             "name": norm_name(get(r, idx, "Name")),
             "phone": norm_phone(get(r, idx, "Telephone")),
-            "discount": money("New", row_number, r, idx, "Discount", "Discount defaults to 0") or Decimal("0"),
-            "final": money("New", row_number, r, idx, "Final Amount", "Use INCL. VAT AMT, or 0 if unavailable"),
-            "advance": money("New", row_number, r, idx, "Adavance", "Advance defaults to 0") or Decimal("0"),
+            "discount": money("NEW", row_number, r, idx, "Discount", "Discount defaults to 0") or Decimal("0"),
+            "final": money("NEW", row_number, r, idx, "Final Amount", "Use INCL. VAT AMT, or 0 if unavailable"),
+            "advance": money("NEW", row_number, r, idx, "Adavance", "Advance defaults to 0") or Decimal("0"),
             "pay1": norm_payment_type(get(r, idx, "Payment Type")),
             "pay2": norm_payment_type(get(r, idx, "Payment Type 2")),
-            "meas_nos": measurement_numbers("New", row_number, r, idx),
+            "meas_nos": measurement_numbers("NEW", row_number, r, idx),
             "thobs": get(r, idx, "Thobs No"),
             # The receipt's embroidery choice, kept verbatim (case included):
             # combos like '6,TV' are legacy free text, like any uncatalogued
@@ -754,28 +756,28 @@ def read_workbook(path: Path, report: Report) -> dict:
             "emd": norm_name(get(r, idx, "EMD")),
             # Sheet material names are ignored entirely (see module
             # docstring): fabric is unknown unless a placeholder is requested.
-            "delivery": optional_date("New", row_number, r, idx, "Delivery Date", "Value ignored as a date"),
-            "approval": optional_date("New", row_number, r, idx, "Approval By Mess Date", "Value ignored as a date"),
+            "delivery": optional_date("NEW", row_number, r, idx, "Delivery Date", "Value ignored as a date"),
+            "approval": optional_date("NEW", row_number, r, idx, "Approval By Mess Date", "Value ignored as a date"),
             "status": status,
             "cutting_by": norm_name(get(r, idx, "Cutting By")),
             "tailor_by": norm_name(get(r, idx, "Tailor By")),
             "finishing_by": norm_name(get(r, idx, "Finising By")),
         }
         if invoice["invoice_number"] is None:
-            report.anomaly("New: dated row without invoice number", r[0])
-            issue("New", row_number, r, idx, "Invoice", "Missing invoice number", "Row skipped")
+            report.anomaly("NEW: dated row without invoice number", r[0])
+            issue("NEW", row_number, r, idx, "Invoice", "Missing invoice number", "Row skipped")
             continue
         try:
             invoice["invoice_number"] = int(invoice["invoice_number"])
         except (TypeError, ValueError, OverflowError):
-            report.anomaly("New: invalid invoice number skipped",
+            report.anomaly("NEW: invalid invoice number skipped",
                            invoice["invoice_number"])
-            issue("New", row_number, r, idx, "Invoice", "Invalid invoice number", "Row skipped")
+            issue("NEW", row_number, r, idx, "Invoice", "Invalid invoice number", "Row skipped")
             continue
         if invoice["final"] is None:
-            invoice["final"] = money("New", row_number, r, idx, "INCL. VAT AMT", "Final amount defaults to 0") or Decimal("0")
+            invoice["final"] = money("NEW", row_number, r, idx, "INCL. VAT AMT", "Final amount defaults to 0") or Decimal("0")
         invoices.append(invoice)
-    report.count("New: dated rows -> invoices", len(invoices))
+    report.count("NEW: dated rows -> invoices", len(invoices))
 
     # Measurement numbers referenced by 2026 receipts also serve as lookup
     # keys: order measurements take their

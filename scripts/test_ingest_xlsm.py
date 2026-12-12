@@ -277,8 +277,8 @@ class ReadWorkbookTests(unittest.TestCase):
         self.assertEqual([inv["invoice_number"] for inv in actual["invoices"]],
                          [101, 102, 103])
         # Empty Excel strings load as None, retaining the existing anomaly.
-        self.assertEqual(report.numeric["New: dated row without invoice number"], 2)
-        self.assertEqual(report.numeric["New: invalid invoice number skipped"], 3)
+        self.assertEqual(report.numeric["NEW: dated row without invoice number"], 2)
+        self.assertEqual(report.numeric["NEW: invalid invoice number skipped"], 3)
         self.assertIn("not-a-number", report.summary("workbook"))
 
     def test_invalid_measurement_numbers_are_reported_and_valid_rows_unchanged(self):
