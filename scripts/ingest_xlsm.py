@@ -626,6 +626,48 @@ class Report:
 # Historical ingest_choices.json decisions remain ignored.
 
 
+FITTING_NOTES = {"fitting", "fiting"}
+
+
+def clean_measurement_cell(src: str, raw: object) -> tuple[object, dict, list[str]]:
+    """Resolve the sheet's known non-numeric conventions for one cell.
+
+    Returns (raw to parse, {column: raw} for a second value the cell also
+    carries, notes for the record's ``fit`` text):
+    * Button / Aram Hole: a 'fitting' remark means no value yet -> ignored.
+    * Button Fold / Open Fold: a trailing 'D' ('3 ½D') is dropped.
+    * Neck Width: '1 in' / '1 INCH' parse as the number; 'DOWN' / 'NECK DOWN'
+      is ignored and kept as the note 'Neck down'.
+    * Cuffling: '9 ½*3' is cuff size * cuff width.
+    * Shoulder: '18 (3)' is shoulder (shoulder drop).
+    """
+    if not isinstance(raw, str):
+        return raw, {}, []
+    s = re.sub(r"\s+", " ", raw.strip())
+    low = s.casefold()
+    if src in ("Button", "Aram Hole") and low in FITTING_NOTES:
+        return None, {}, []
+    if src in ("Button Fold", "Open Fold"):
+        m = re.fullmatch(r"(.*\S)\s*d", low)
+        if m:
+            return s[:len(m.group(1))], {}, []
+    if src == "Neck Width":
+        if re.fullmatch(r"(?:neck )?down", low):
+            return None, {}, ["Neck down"]
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:in|inch|inches)", low)
+        if m:
+            return m.group(1), {}, []
+    if src == "Cuffling":
+        m = re.fullmatch(r"(.+?)\s*\*\s*(.+)", s)
+        if m:
+            return m.group(1), {"cuff_width": m.group(2)}, []
+    if src == "Shoulder":
+        m = re.fullmatch(r"(.+?)\s*\((.+)\)", s)
+        if m:
+            return m.group(1), {"shoulder_down": m.group(2)}, []
+    return raw, {}, []
+
+
 def read_workbook(path: Path, report: Report) -> dict:
     """Parse source sheets, recording invalid cells and retaining the chosen source rows."""
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
@@ -757,13 +799,22 @@ def read_workbook(path: Path, report: Report) -> dict:
         phone = norm_phone(get(r, idx, "Customer Telephone"))
         values = {}
         values["armhole_second"] = None
+        values["shoulder_down"] = None
+        values["fit"] = None
+        extras: dict[str, Decimal] = {}
         for src, dst in MEASUREMENT_NUMERIC.items():
+            cell = get(r, idx, src)
+            cell, second_raw, notes = clean_measurement_cell(src, cell)
+            if cell is not get(r, idx, src):
+                report.count(f"Measurments: {src} cleaned by a known convention")
+            if notes:
+                values["fit"] = "; ".join(dict.fromkeys(notes))
             if dst in PAIRED_MEASUREMENTS:
                 # Armhole is sometimes written as two numbers ('22-33'); the
                 # second lands in its own column.
-                parsed, second, ok = parse_measurement_pair(get(r, idx, src))
+                parsed, second, ok = parse_measurement_pair(cell)
             else:
-                parsed, ok = parse_measurement(get(r, idx, src))
+                parsed, ok = parse_measurement(cell)
                 second = None
             if not ok:
                 report.anomaly(f"Measurments: unparseable {src}", get(r, idx, src))
@@ -782,6 +833,22 @@ def read_workbook(path: Path, report: Report) -> dict:
                 if second is not None:
                     report.count(f"Measurments: two-number {src} imported")
                 values[PAIRED_MEASUREMENTS[dst]] = second
+            for extra_dst, extra_raw in second_raw.items():
+                extra, extra_ok = parse_measurement(extra_raw)
+                if not extra_ok or (extra is not None and abs(extra) >= 10000):
+                    report.anomaly(f"Measurments: unparseable {src} (second value)", get(r, idx, src))
+                    issue("Measurments", row_number, r, idx, src, "Unparseable measurement", "Measurement discarded")
+                    row_failures.append(src)
+                else:
+                    extras[extra_dst] = extra
+        # A second value fills its column only when the sheet's own column for
+        # it is empty; the sheet's explicit cell wins a disagreement.
+        for dst, extra in extras.items():
+            if values.get(dst) is None:
+                values[dst] = extra
+                report.count(f"Measurments: {dst} taken from a combined cell")
+            elif values[dst] != extra:
+                report.count(f"Measurments: {dst} cell kept over combined value")
         for src, dst in MEASUREMENT_TEXT.items():
             raw = get(r, idx, src)
             values[dst] = norm_name(raw) if raw is not None else None
@@ -931,10 +998,13 @@ MEASUREMENT_VALUE_COLS = (
     "mobile_pocket_length_by_width",
     "side_pocket_length_by_width",
     "armhole_second",
+    "shoulder_down",
+    "fit",
 )
 
 
 MEASUREMENT_TEXT_COLS = frozenset({
+    "fit",
     "front_pocket_length_by_width",
     "mobile_pocket_length_by_width",
     "side_pocket_length_by_width",
@@ -942,7 +1012,7 @@ MEASUREMENT_TEXT_COLS = frozenset({
 
 # Include fields absent from the legacy workbook so app-created measurements
 # with extra body details, type or fit are never mistaken for an exact match.
-MEASUREMENT_MATCH_COLS = (*MEASUREMENT_VALUE_COLS, "shoulder_down", "side_pocket", "type", "fit")
+MEASUREMENT_MATCH_COLS = (*MEASUREMENT_VALUE_COLS, "side_pocket", "type")
 MEASUREMENT_MATCH_TEXT_COLS = MEASUREMENT_TEXT_COLS | {"type", "fit"}
 
 
@@ -1157,11 +1227,11 @@ MEASUREMENT_COLUMNS = """(
                 front_pocket_length_by_width,
                 mobile_pocket_length_by_width,
                 side_pocket_length_by_width,
-                armhole_second
+                armhole_second, shoulder_down, fit
             )"""
 MEASUREMENT_PLACEHOLDERS = """(
                 %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
             )"""
 
 
@@ -1197,6 +1267,8 @@ def measurement_params(customer_id: str, m: dict) -> tuple:
         v["mobile_pocket_length_by_width"],
         v["side_pocket_length_by_width"],
         v.get("armhole_second"),
+        v.get("shoulder_down"),
+        v.get("fit"),
     )
 
 

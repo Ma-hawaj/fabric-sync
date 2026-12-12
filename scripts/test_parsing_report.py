@@ -239,3 +239,33 @@ class ParsingReportTests(unittest.TestCase):
         for value in (float("nan"), float("inf"), Decimal("Infinity"), "NaN", "bad", True):
             with self.subTest(value=value):
                 self.assertIsNone(parse_money(value))
+
+    def test_known_sheet_conventions_are_imported_not_discarded(self):
+        """Cuffling '9 ½*3', shoulder '18 (3)', 'FITTING', trailing D and inches."""
+        from ingest_xlsm import clean_measurement_cell
+        self.assertEqual(clean_measurement_cell("Cuffling", "9 ½*3"), ("9 ½", {"cuff_width": "3"}, []))
+        self.assertEqual(clean_measurement_cell("Shoulder", "18 (2 ¾)"), ("18", {"shoulder_down": "2 ¾"}, []))
+        self.assertEqual(clean_measurement_cell("Button", "Fiting"), (None, {}, []))
+        self.assertEqual(clean_measurement_cell("Aram Hole", "FITTING"), (None, {}, []))
+        self.assertEqual(clean_measurement_cell("Open Fold", "3 ½ D")[0], "3 ½")
+        self.assertEqual(clean_measurement_cell("Button Fold", "3D")[0], "3")
+        self.assertEqual(clean_measurement_cell("Neck Width", "1 INCH")[0], "1")
+        self.assertEqual(clean_measurement_cell("Neck Width", "NECK DOWN"), (None, {}, ["Neck down"]))
+        # Not extended beyond the agreed fields.
+        self.assertEqual(clean_measurement_cell("Chest", "FITTING")[0], "FITTING")
+
+    def test_combined_cells_fill_their_columns(self):
+        del self.book["Measurments"]
+        sheet = self.book.create_sheet("Measurments")
+        sheet.append(["Measurement No", "Date", "Customer Name", "Customer Telephone",
+                      "Cuffling", "Shoulder", "Neck Width", "Button", "Cuff Width"])
+        sheet.append([1, self.date, "A", "33333333", "9 ½*3", "18 (3)", "DOWN", "FITTING", None])
+        sheet.append([2, self.date, "B", "33333334", "9*3", 18, 1, 40, 4])
+        workbook, report = self.read()
+        v = {m["measurement_no"]: m["values"] for m in workbook["measurements"]}
+        self.assertEqual((v[1]["cuff_size"], v[1]["cuff_width"]), (Decimal("9.5"), Decimal("3")))
+        self.assertEqual((v[1]["shoulder"], v[1]["shoulder_down"]), (Decimal("18"), Decimal("3")))
+        self.assertEqual((v[1]["neck_width"], v[1]["bottom"], v[1]["fit"]), (None, None, "Neck down"))
+        self.assertEqual(v[2]["cuff_width"], Decimal("4"))  # the sheet's own cell wins
+        self.assertEqual(report.measurement_failures["discarded"], 0)
+
