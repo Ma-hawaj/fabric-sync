@@ -93,6 +93,21 @@ export const CountCell = React.memo(function CountCell({
   // A count that can't be sent (invalid) or a clear that failed.
   const [localError, setLocalError] = useState<string | null>(null)
   const label = `Count for ${row.name}`
+  // The text that was on its way while the saves were running, so that when
+  // they settle a field still showing it can fall back to a failure the
+  // store kept: a remounted cell shows a pending clear as '', and if that
+  // clear fails the failed count it would have settled is still owed.
+  const [settling, setSettling] = useState<string | null>(
+    state.saving ? state.pendingText : null,
+  )
+  if (state.saving && state.pendingText !== settling) {
+    setSettling(state.pendingText)
+  } else if (!state.saving && settling !== null) {
+    setSettling(null)
+    // Anything newer that succeeded would have resolved the failure, so one
+    // still here is the latest word, unless the field was edited since.
+    if (state.failed && draft.trim() === settling) setDraft(state.failed.text)
+  }
 
   // A server count this cell hasn't dealt with (adjusting state while
   // rendering, not in an effect), looked at once the saves settle.

@@ -496,4 +496,32 @@ describe('CountCell', () => {
     fireEvent.keyDown(input(), { key: 'Escape' })
     expect(input().value).toBe('7')
   })
+
+  it('restores a failed count when a clear fails after a remount', async () => {
+    const { saves, save, clear } = setup()
+    save.mockRejectedValueOnce(new ApiError('Could not save', 500))
+    const clearing = deferred<CountWritten>()
+    clear.mockReturnValueOnce(clearing.promise)
+    const view = render(
+      <CountCell row={counted(4, 1)} saves={saves} readOnly={false} />,
+    )
+    fireEvent.change(input(), { target: { value: '3' } })
+    fireEvent.keyDown(input(), { key: 'Enter' })
+    await flush()
+    fireEvent.click(screen.getByLabelText('Clear count for Linen'))
+    view.unmount()
+    render(<CountCell row={counted(4, 1)} saves={saves} readOnly={false} />)
+    expect(input().value).toBe('')
+    await act(async () => clearing.reject(new ApiError('Could not clear', 500)))
+    await flush()
+    expect(input().value).toBe('3')
+    expect(saves.getUnsaved().size).toBe(1)
+    // Enter retries the failed count.
+    fireEvent.keyDown(input(), { key: 'Enter' })
+    await flush()
+    expect(save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ countedQuantity: 3 }),
+    )
+    expect(saves.getUnsaved().size).toBe(0)
+  })
 })
