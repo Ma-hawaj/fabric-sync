@@ -304,6 +304,38 @@ class ParsingReportTests(unittest.TestCase):
         apply_customer_identity(workbook, identity)
         self.assertEqual(identity.name_questions, [])
 
+    def test_discarded_measurement_still_owns_its_receipt_and_number(self):
+        """An anonymous receipt and the legacy customer number survive a discard."""
+        from ingest_xlsm import (Report, identity_map, invoice_customer_key,
+                                 legacy_customer_numbers)
+        del self.book["Measurments"]
+        sheet = self.book.create_sheet("Measurments")
+        sheet.append(["Measurement No", "Date", "Customer Name", "Customer Telephone",
+                      "Chest", "Hips"])
+        sheet.append([9000, self.date, "Ali", "33333333", 42, "SHIRT"])  # discarded
+        self.book["New"].append([101, self.date, None, None, "9000", 30, 0, 0, 30, None, None])
+        workbook, _ = self.read()
+        numbers, reserved = legacy_customer_numbers(workbook, Report())
+        invoice = workbook["invoices"][0]
+        owner = invoice_customer_key(workbook, invoice, identity_map(workbook))
+        self.assertIsNotNone(owner)
+        self.assertEqual(numbers[owner], 9000)
+        self.assertEqual(reserved, 9000)
+        self.assertEqual(workbook["measurements"], [])
+
+    def test_range_check_rounds_and_counts_a_field_once(self):
+        """9999.9999 would overflow NUMERIC(7,3) after rounding; one cell counts once."""
+        del self.book["Measurments"]
+        sheet = self.book.create_sheet("Measurments")
+        sheet.append(["Measurement No", "Date", "Customer Name", "Customer Telephone",
+                      "Chest", "Cuffling"])
+        sheet.append([1, self.date, "A", "33333331", "9999.9999", None])
+        sheet.append([2, self.date, "B", "33333332", 40, "9*9999.9999"])
+        sheet.append([3, self.date, "C", "33333333", 40, "bad*bad"])
+        workbook, report = self.read()
+        self.assertEqual(workbook["measurements"], [])
+        self.assertEqual(report.measurement_failures["fields"], {"Chest": 1, "Cuffling": 2})
+
 
 class MergeNotesTests(unittest.TestCase):
     def test_remarks_from_shared_snapshots_are_kept_once(self):

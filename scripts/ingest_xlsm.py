@@ -321,6 +321,12 @@ def identity_sources(workbook: dict) -> list[dict]:
     return workbook["measurements"] + workbook.get("discarded_measurements", [])
 
 
+def identity_map(workbook: dict) -> dict:
+    """Measurement No -> row, for deciding who owns a receipt. Never for
+    storing: it includes the discarded rows."""
+    return {m["measurement_no"]: m for m in identity_sources(workbook)}
+
+
 def measured(measurement: dict) -> dict:
     """A measurement's values without the free-text notes, which say nothing
     about whose measurement it is or whether it holds any."""
@@ -842,7 +848,7 @@ def read_workbook(path: Path, report: Report) -> dict:
                 row_failures.append(src)
             # NUMERIC(7, 3) tops out below 10 000; a larger figure is a
             # data-entry slip (e.g. hips 45436), not a real measurement.
-            if parsed is not None and abs(parsed) >= 10000:
+            if parsed is not None and abs(round(parsed, 3)) >= 10000:
                 report.anomaly(f"Measurments: out of NUMERIC(7,3) range {src}",
                                get(r, idx, src))
                 issue("Measurments", row_number, r, idx, src, "Outside NUMERIC(7,3) range", "Measurement discarded")
@@ -851,7 +857,7 @@ def read_workbook(path: Path, report: Report) -> dict:
             values[dst] = parsed
             for extra_dst, extra_raw in second_raw.items():
                 extra, extra_ok = parse_measurement(extra_raw)
-                if not extra_ok or (extra is not None and abs(extra) >= 10000):
+                if not extra_ok or (extra is not None and abs(round(extra, 3)) >= 10000):
                     report.anomaly(f"Measurments: unparseable {src} (second value)", get(r, idx, src))
                     issue("Measurments", row_number, r, idx, src, "Unparseable measurement", "Measurement discarded")
                     row_failures.append(src)
@@ -894,7 +900,7 @@ def read_workbook(path: Path, report: Report) -> dict:
             # A measurement with a bad field is not stored half-filled: a
             # garment cut to a partly blank record is worse than none.
             failed_numbers.append(no)
-            failed_fields.update(row_failures)
+            failed_fields.update(set(row_failures))
         date = get(r, idx, "Date")
         if not isinstance(date, dt.datetime):
             optional_date("Measurments", row_number, r, idx, "Date", "Use placeholder date 2026-01-01")
@@ -1365,12 +1371,13 @@ def report_measurement_consolidation(workbook, report):
         if not measurement["referenced"] and has_stored_values(measurement):
             include(measurement["key"], measurement)
     sources = {m["measurement_no"]: m for m in workbook["measurements"]}
+    owners = identity_map(workbook)
     invoices_seen = set()
     for invoice in workbook["invoices"]:
         if invoice["invoice_number"] in invoices_seen:
             continue
         invoices_seen.add(invoice["invoice_number"])
-        owner = invoice_customer_key(workbook, invoice, sources)
+        owner = invoice_customer_key(workbook, invoice, owners)
         if not owner:
             continue
         for number in invoice["meas_nos"]:
@@ -1389,7 +1396,7 @@ def legacy_customer_numbers(workbook: dict, report: Report) -> tuple[dict, int]:
     """
     if "customer_identity" not in workbook:
         apply_customer_identity(workbook, CustomerIdentity([], canon_key))
-    sources = {m["measurement_no"]: m for m in workbook["measurements"]}
+    sources = identity_map(workbook)
     receipt_owners: dict[int, set[tuple[str, str]]] = collections.defaultdict(set)
     reserved = set()
     for inv in workbook["invoices"]:
@@ -1401,7 +1408,7 @@ def legacy_customer_numbers(workbook: dict, report: Report) -> tuple[dict, int]:
                     receipt_owners[no].add(key)
 
     candidates: dict[tuple[str, str], set[int]] = collections.defaultdict(set)
-    for measurement in workbook["measurements"]:
+    for measurement in identity_sources(workbook):
         no = measurement["measurement_no"]
         if not 0 < no < 9223372036854775807:
             report.anomaly("customers: invalid legacy number (automatic ID used)", no)
@@ -1497,7 +1504,8 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
 
         # Measurement-sheet names take precedence over linked receipt names.
         source_by_no = {m["measurement_no"]: m for m in workbook["measurements"]}
-        display, measurement_keys = customer_display(workbook, source_by_no)
+        owner_sources = identity_map(workbook)
+        display, measurement_keys = customer_display(workbook, owner_sources)
         db_customers: dict[tuple[str, str], str] = {}
         for name, mobile, id_ in state["customer_rows"]:
             key = existing_customer_key(workbook, name, mobile)
@@ -1737,7 +1745,7 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
             if inv["invoice_number"] in state["invoice_numbers"]:
                 report.count("invoices already present (skipped)")
                 continue
-            inv_key = invoice_customer_key(workbook, inv, source_by_no)
+            inv_key = invoice_customer_key(workbook, inv, owner_sources)
             if inv_key is None or inv_key not in customer_ids:
                 report.anomaly("invoices skipped (no identifiable customer)",
                                inv["invoice_number"])
@@ -2010,8 +2018,7 @@ def main() -> int:
     print(f"Parsing report: {Path(args.parsing_report).resolve()} "
           f"({len(report.parsing_issues)} issues in {len(affected_rows)} rows)")
     apply_customer_identity(workbook, identity)
-    sources = {m["measurement_no"]: m for m in workbook["measurements"]}
-    identities = list(customer_display(workbook, sources)[0].values())
+    identities = list(customer_display(workbook, identity_map(workbook))[0].values())
     if args.dry_run:
         save_review(decisions_path, identity, identities)
     digest = hashlib.sha256(decisions_path.read_bytes()).hexdigest()
