@@ -524,4 +524,36 @@ describe('CountCell', () => {
     )
     expect(saves.getUnsaved().size).toBe(0)
   })
+
+  it("keeps a restored failed count over another counter's clear that landed meanwhile", async () => {
+    const { saves, save, clear } = setup()
+    save.mockRejectedValueOnce(new ApiError('Could not save', 500))
+    const clearing = deferred<CountWritten>()
+    clear.mockReturnValueOnce(clearing.promise)
+    const view = render(
+      <CountCell row={counted(4, 1)} saves={saves} readOnly={false} />,
+    )
+    fireEvent.change(input(), { target: { value: '3' } })
+    fireEvent.keyDown(input(), { key: 'Enter' })
+    await flush()
+    fireEvent.click(screen.getByLabelText('Clear count for Linen'))
+    view.unmount()
+    const { rerender } = render(
+      <CountCell row={counted(4, 1)} saves={saves} readOnly={false} />,
+    )
+    // Salim clears it while our clear is still pending.
+    rerender(
+      <CountCell row={counted(null, 5)} saves={saves} readOnly={false} />,
+    )
+    await act(async () => clearing.reject(new ApiError('Could not clear', 500)))
+    await flush()
+    expect(input().value).toBe('3')
+    expect(screen.getByRole('status').textContent).toMatch(/saved no count/)
+    fireEvent.keyDown(input(), { key: 'Enter' })
+    await flush()
+    expect(save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ countedQuantity: 3 }),
+    )
+    expect(saves.getUnsaved().size).toBe(0)
+  })
 })

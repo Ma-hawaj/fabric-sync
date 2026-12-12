@@ -100,19 +100,26 @@ export const CountCell = React.memo(function CountCell({
   const [settling, setSettling] = useState<string | null>(
     state.saving ? state.pendingText : null,
   )
+  // The draft as this render leaves it: a restored failure below must be
+  // what the server-count reconciliation after it compares against, or a
+  // row that landed while the saves ran would overwrite it.
+  let current = draft
   if (state.saving && state.pendingText !== settling) {
     setSettling(state.pendingText)
   } else if (!state.saving && settling !== null) {
     setSettling(null)
     // Anything newer that succeeded would have resolved the failure, so one
     // still here is the latest word, unless the field was edited since.
-    if (state.failed && draft.trim() === settling) setDraft(state.failed.text)
+    if (state.failed && draft.trim() === settling) {
+      current = state.failed.text
+      setDraft(current)
+    }
   }
 
   // A server count this cell hasn't dealt with (adjusting state while
   // rendering, not in an effect), looked at once the saves settle.
   if (serverMark !== seen && !state.saving) {
-    const text = draft.trim()
+    const text = current.trim()
     setSeen(serverMark)
     setBase(serverText)
     if (ours) {
