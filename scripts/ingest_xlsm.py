@@ -313,6 +313,14 @@ def parse_measurement(value: object) -> tuple[Decimal | None, bool]:
     return None, False
 
 
+def identity_sources(workbook: dict) -> list[dict]:
+    """Every measurement row that says who a customer is: the stored ones plus
+    those discarded for a failed field. A discarded measurement is not
+    imported, but its owner was measured, and customer choices (same person,
+    preferred name) have to keep matching that person."""
+    return workbook["measurements"] + workbook.get("discarded_measurements", [])
+
+
 def measured(measurement: dict) -> dict:
     """A measurement's values without the free-text notes, which say nothing
     about whose measurement it is or whether it holds any."""
@@ -347,12 +355,13 @@ def apply_customer_identity(workbook, identity, state=None):
     workbook["customer_contact_keys"] = set()
     if "invoices" not in workbook or "measurements" not in workbook:
         return
-    for measurement in workbook["measurements"]:
+    identity_measurements = identity_sources(workbook)
+    for measurement in identity_measurements:
         measurement["key"] = identity.base_key(measurement["name"], measurement["phone"])
-    sources = {m["measurement_no"]: m for m in workbook["measurements"]}
+    sources = {m["measurement_no"]: m for m in identity_measurements}
     display, _ = customer_display(workbook, sources)
     workbook["customer_contact_keys"] = set(display) | {
-        key for row in workbook["measurements"] + workbook["invoices"]
+        key for row in identity_measurements + workbook["invoices"]
         if (key := identity.base_key(row["name"], row["phone"])) is not None}
     records = []
     seen = set()
@@ -368,7 +377,7 @@ def apply_customer_identity(workbook, identity, state=None):
                         "date": date.isoformat() if hasattr(date, "isoformat") else str(date or ""),
                         "values": {k: str(v) for k, v in measured(measurement).items() if v is not None}})
 
-    for measurement in workbook["measurements"]:
+    for measurement in identity_measurements:
         if any(v is not None for k, v in measured(measurement).items() if k != "notes"):
             add_record(measurement, measurement["key"])
     for invoice in workbook["invoices"]:
@@ -406,7 +415,7 @@ def apply_customer_identity(workbook, identity, state=None):
     reference_links = {contact: next(iter(owners)) for contact, owners in referenced_owners.items()
                        if len(owners) == 1 and contact not in unresolved_contacts}
     identity.configure_phones(list(display.values()), records, reference_links)
-    for measurement in workbook["measurements"]:
+    for measurement in identity_measurements:
         measurement["key"] = identity.key(measurement["name"], measurement["phone"])
 
 
@@ -439,7 +448,7 @@ def customer_display(workbook, sources):
         for no in invoice["meas_nos"]:
             linked[no].append(invoice)
     source_order = {no: index for index, no in enumerate(workbook.get("measurement_source_order", []))}
-    measurements = sorted(workbook["measurements"],
+    measurements = sorted(identity_sources(workbook),
                           key=lambda m: source_order.get(m["measurement_no"], len(source_order)))
     for measurement in measurements:
         if measurement["key"]:
@@ -808,6 +817,7 @@ def read_workbook(path: Path, report: Report) -> dict:
     measurements = []
     failed_fields = collections.Counter()
     failed_numbers: list[int] = []
+    discarded: list[dict] = []
     for no, (row_number, r) in kept.items():
         row_failures: list[str] = []
         name = norm_name(get(r, idx, "Customer Name"))
@@ -883,12 +893,11 @@ def read_workbook(path: Path, report: Report) -> dict:
             # garment cut to a partly blank record is worse than none.
             failed_numbers.append(no)
             failed_fields.update(row_failures)
-            continue
         date = get(r, idx, "Date")
         if not isinstance(date, dt.datetime):
             optional_date("Measurments", row_number, r, idx, "Date", "Use placeholder date 2026-01-01")
             date = PLACEHOLDER_DATE
-        measurements.append({
+        entry = {
             "measurement_no": no,  # Also supplies the readable customer number.
             "name": name,
             "phone": phone,
@@ -904,7 +913,11 @@ def read_workbook(path: Path, report: Report) -> dict:
                 "patti": norm_name(get(r, idx, "Patti - 1")),
                 "more_details": norm_name(get(r, idx, "More Details - 1")),
             },
-        })
+        }
+        # A discarded measurement is never stored, but the person was still
+        # measured: it keeps counting for who is who (see apply_customer_identity),
+        # so a saved name choice does not stop matching because one cell failed.
+        (discarded if row_failures else measurements).append(entry)
     report.measurement_failures = {
         "total": len(kept),
         "discarded": len(failed_numbers),
@@ -992,6 +1005,7 @@ def read_workbook(path: Path, report: Report) -> dict:
     return {
         "invoices": invoices,
         "measurements": measurements,
+        "discarded_measurements": discarded,
         # Naming follows retained Excel row positions without reordering history.
         "measurement_source_order": [no for no, _ in sorted(kept.items(), key=lambda item: item[1][0])],
         "repairs": repairs,

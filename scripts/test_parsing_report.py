@@ -280,3 +280,26 @@ class ParsingReportTests(unittest.TestCase):
         self.assertEqual((v[3]["bottom"], v[3]["sleeve_length"]), ("29 ¼", "25"))
         self.assertNotIn(4, v)  # an Excel date serial in Sleeve Haff discards the row
         self.assertEqual(sorted(report.measurement_failures["fields"]), ["Sleeve Haff"])
+
+    def test_discarded_measurement_still_counts_for_a_saved_name_choice(self):
+        """A person whose only measurement is discarded keeps matching saved choices."""
+        from customer_identity import CustomerIdentity, canon_key
+        from ingest_xlsm import apply_customer_identity, Report, read_workbook
+        del self.book["Measurments"]
+        sheet = self.book.create_sheet("Measurments")
+        sheet.append(["Measurement No", "Date", "Customer Name", "Customer Telephone",
+                      "Chest", "Hips"])
+        sheet.append([1, self.date, "Emad Hassan", "33333333", 41, "SHIRT"])  # discarded
+        sheet.append([2, self.date, "Mahmood", "33333333", 30, 32])
+        sheet.append([3, self.date, "Sayed Habib", "33333333", 26, 28])
+        # Emad also appears as the contact on a receipt.
+        self.book["New"].append([100, self.date, "Emad Hassan", "33333333", "1",
+                                 100, 0, 0, 100, None, None])
+        workbook, report = self.read()
+        self.assertEqual({m["name"] for m in workbook["measurements"]}, {"Mahmood", "Sayed Habib"})
+        self.assertEqual([m["name"] for m in workbook["discarded_measurements"]], ["Emad Hassan"])
+        saved = [{"phone": "+97333333333", "names": ["Emad Hassan"], "decision": "name",
+                  "name": "Emad Hassan"}]
+        identity = CustomerIdentity(saved, canon_key)
+        apply_customer_identity(workbook, identity)
+        self.assertEqual(identity.name_questions, [])
