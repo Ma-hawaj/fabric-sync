@@ -422,4 +422,78 @@ describe('CountCell', () => {
     expect(input().value).toBe('3')
     expect(screen.getByRole('alert').textContent).toMatch(/Could not save/)
   })
+
+  it('restores the pending retry, not the older failure, on remount', async () => {
+    const { saves, save } = setup()
+    save.mockRejectedValueOnce(new ApiError('Could not save', 500))
+    const retry = deferred<CountWritten>()
+    save.mockReturnValueOnce(retry.promise)
+    const view = render(
+      <CountCell row={sheetRow()} saves={saves} readOnly={false} />,
+    )
+    fireEvent.change(input(), { target: { value: '3' } })
+    fireEvent.keyDown(input(), { key: 'Enter' })
+    await flush()
+    fireEvent.change(input(), { target: { value: '4' } })
+    fireEvent.keyDown(input(), { key: 'Enter' })
+    view.unmount()
+    render(<CountCell row={sheetRow()} saves={saves} readOnly={false} />)
+    expect(input().value).toBe('4')
+    // Leaving the field doesn't queue the older count behind the retry.
+    fireEvent.blur(input())
+    await act(async () => retry.resolve({ lineVersion: 1 }))
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(saves.getUnsaved().size).toBe(0)
+  })
+
+  it('sends a return to the old count typed while another is pending', async () => {
+    const { saves, save } = setup()
+    const first = deferred<CountWritten>()
+    save.mockReturnValueOnce(first.promise)
+    render(<CountCell row={counted(2, 0)} saves={saves} readOnly={false} />)
+    fireEvent.change(input(), { target: { value: '5' } })
+    fireEvent.keyDown(input(), { key: 'Enter' })
+    fireEvent.change(input(), { target: { value: '2' } })
+    fireEvent.blur(input())
+    await act(async () => first.resolve({ lineVersion: 1 }))
+    await flush()
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(save.mock.calls[1][0].countedQuantity).toBe(2)
+  })
+
+  it('keeps a failed count when clearing fails too', async () => {
+    const { saves, save, clear } = setup()
+    save.mockRejectedValueOnce(new ApiError('Could not save', 500))
+    clear.mockRejectedValueOnce(new ApiError('Could not clear', 500))
+    render(<CountCell row={counted(4, 1)} saves={saves} readOnly={false} />)
+    fireEvent.change(input(), { target: { value: '3' } })
+    fireEvent.keyDown(input(), { key: 'Enter' })
+    await flush()
+    fireEvent.click(screen.getByLabelText('Clear count for Linen'))
+    await flush()
+    expect(saves.getUnsaved().size).toBe(1)
+    expect(input().value).toBe('3')
+  })
+
+  it("doesn't fall back to our older count after seeing a newer one", async () => {
+    const { saves } = setup()
+    const { rerender } = render(
+      <CountCell row={sheetRow()} saves={saves} readOnly={false} />,
+    )
+    fireEvent.change(input(), { target: { value: '5' } })
+    fireEvent.keyDown(input(), { key: 'Enter' })
+    await flush()
+    rerender(
+      <CountCell row={counted(7, 9, 'Ali')} saves={saves} readOnly={false} />,
+    )
+    await flush()
+    expect(input().value).toBe('7')
+    // A cached row with our own, older save.
+    rerender(<CountCell row={counted(5, 1)} saves={saves} readOnly={false} />)
+    await flush()
+    expect(input().value).toBe('7')
+    fireEvent.change(input(), { target: { value: '6' } })
+    fireEvent.keyDown(input(), { key: 'Escape' })
+    expect(input().value).toBe('7')
+  })
 })

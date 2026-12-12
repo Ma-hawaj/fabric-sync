@@ -42,11 +42,13 @@ function countText(quantity: number | null) {
  * - Leaving an untouched cell saves nothing, nor does the blur that Enter's
  *   own focus move fires; Enter always saves, so a recount that finds the
  *   same quantity still restamps when it was counted.
- * - Each refetched row is placed by its line version against the newest one
- *   this sheet's saves were answered with: older is a stale read (ignored),
- *   equal is ours, newer is someone else's — which replaces the draft only
- *   when it holds no unsaved edit, and is otherwise shown beside it. A row
- *   arriving while a save is in flight waits until the saves settle.
+ * - Each refetched row is placed by its line version against the newest
+ *   version the sheet has seen for the item — from its own saves' answers
+ *   and from rows already shown: older is a stale read (ignored, so neither
+ *   the field nor Esc can fall back to it), and otherwise it is our own save
+ *   or someone else's later count, which replaces the draft only when it
+ *   holds no unsaved edit and is otherwise shown beside it. A row arriving
+ *   while a save is in flight waits until the saves settle.
  * - Esc discards the edit, back to what is being saved if anything is, else
  *   to the server's count, and forgets a failed save.
  */
@@ -64,19 +66,24 @@ export const CountCell = React.memo(function CountCell({
     () => saves.get(key),
   )
   const version = row.lineVersion
-  // Our latest answer is at least as new as the row: the row is either our
-  // own count or a stale read, and our text is the server's count.
-  const ours =
-    state.lastVersion !== null &&
-    (version === null || version <= state.lastVersion)
+  const known = state.known
+  // The row is at least as new as anything this sheet has seen for the item
+  // (our saves' answers, rows shown before). An older one is a stale read,
+  // whoever wrote it, and the newest known count stands.
+  const fresh = version !== null && (known === null || version >= known.version)
   const serverText =
-    ours && version !== state.lastVersion
-      ? (state.lastText ?? '')
-      : countText(row.countedQuantity)
-  const serverMark = `${ours ? state.lastVersion : version}|${serverText}`
+    fresh || known === null ? countText(row.countedQuantity) : known.text
+  const serverVersion = fresh ? version : (known?.version ?? null)
+  // The newest count is one of our own saves.
+  const ours = serverVersion !== null && serverVersion === state.lastVersion
+  const serverMark = `${serverVersion}|${serverText}`
+  React.useEffect(() => {
+    if (fresh) saves.observe(key, version, serverText)
+  }, [saves, key, fresh, version, serverText])
 
+  // What is on its way wins over an older failure: it is newer.
   const [draft, setDraft] = useState(
-    () => state.failed?.text ?? state.pendingText ?? serverText,
+    () => state.pendingText ?? state.failed?.text ?? serverText,
   )
   // The server's count the draft was last in step with.
   const [base, setBase] = useState(serverText)
@@ -133,9 +140,13 @@ export const CountCell = React.memo(function CountCell({
     // move fires comes before React has re-rendered.
     const now = saves.get(key)
     if (!explicit) {
-      // Already on its way (the blur after Enter), or untouched.
-      if (now.saving && text === now.pendingText) return true
-      if (now.failed === null && text === base) return true
+      // While a count is on its way, only that count is "unchanged" (the
+      // blur after Enter); a return to the old count must still be sent.
+      if (now.saving) {
+        if (text === now.pendingText) return true
+      } else if (now.failed === null && text === base) {
+        return true
+      }
     }
     // Emptying a counted cell is not a count of zero: put it back.
     if (text === '' && base !== '') {
@@ -160,18 +171,20 @@ export const CountCell = React.memo(function CountCell({
 
   const clear = async () => {
     setLocalError(null)
-    const text = draft.trim()
-    // Clearing settles a failed count too; an edit typed since stays.
+    const before = draft
+    const text = before.trim()
+    // An edit typed since stays. A failed count is settled by the clear
+    // succeeding (the store resolves it then), not before: if the clear
+    // fails too, the failed count is still there and still holds confirm.
     const unedited = text === base || text === state.failed?.text
     if (unedited) setDraft('')
-    saves.discard(key)
     try {
       await saves.clear(key, row.name, {
         itemKind: row.itemKind,
         itemId: row.itemId,
       })
     } catch (e) {
-      if (unedited) setDraft(base)
+      if (unedited) setDraft(before)
       setLocalError(
         e instanceof ApiError ? e.message : 'Could not clear this count.',
       )

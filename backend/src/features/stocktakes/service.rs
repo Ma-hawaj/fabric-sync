@@ -109,7 +109,7 @@ pub async fn list_sheet(
 }
 
 async fn sheet_row(
-    state: &AppState,
+    tx: &mut sqlx::PgTransaction<'_>,
     id: Uuid,
     kind: ItemKind,
     item_id: Uuid,
@@ -118,7 +118,7 @@ async fn sheet_row(
         .scoped_eq("stocktakeId", id.to_string())
         .scoped_eq("itemKind", kind.as_str())
         .scoped_eq("itemId", item_id.to_string());
-    repository::list_sheet(state.db(), &params)
+    repository::list_sheet_in(tx, &params)
         .await?
         .data
         .into_iter()
@@ -159,12 +159,13 @@ pub async fn save_count(
         actor,
     )
     .await?;
-    let version = repository::bump_version(&mut tx, id, input.item_kind, input.item_id).await?;
+    repository::bump_version(&mut tx, id, input.item_kind, input.item_id).await?;
+    // Read back before committing, while `lock_item` still holds the pair: a
+    // clear by someone else straight after the commit can't turn a saved
+    // count into a 404 (a retired product leaves the sheet once uncounted),
+    // and the row carries exactly this save's version.
+    let row = sheet_row(&mut tx, id, input.item_kind, input.item_id).await?;
     tx.commit().await?;
-    let mut row = sheet_row(state, id, input.item_kind, input.item_id).await?;
-    // The version this save took, even if someone else's landed between the
-    // commit and the read above: it is what the client matches refetches to.
-    row.line_version = Some(version);
     Ok(row)
 }
 

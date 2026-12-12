@@ -245,6 +245,14 @@ pub async fn list_sheet(
     list::fetch_page(db, &SHEET, params).await
 }
 
+/// `list_sheet` inside the caller's transaction.
+pub async fn list_sheet_in(
+    tx: &mut sqlx::PgTransaction<'_>,
+    params: &ListParams,
+) -> Result<Page<SheetRow>, AppError> {
+    list::fetch_page_on(&mut **tx, &SHEET, params).await
+}
+
 /// An active location that holds stock, share-locked so it can't be retired
 /// or lose the capability while the caller works on it.
 pub async fn lock_stock_location(

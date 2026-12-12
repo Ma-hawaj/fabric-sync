@@ -35,6 +35,12 @@ export interface CountSaveState {
    */
   lastVersion: number | null
   lastText: string | null
+  /**
+   * The newest server count this sheet has seen for the item, from an answer
+   * to one of its saves or a row a cell was shown. A row older than this is
+   * a stale read, whoever wrote it.
+   */
+  known: { version: number; text: string } | null
   /** The latest count that failed to save, and why. */
   failed: { text: string; message: string } | null
 }
@@ -44,6 +50,7 @@ const IDLE: CountSaveState = {
   pendingText: null,
   lastVersion: null,
   lastText: null,
+  known: null,
   failed: null,
 }
 
@@ -137,6 +144,24 @@ export class CountSaves {
     })
   }
 
+  /**
+   * Records a row a cell was shown, if it is at least as new as anything
+   * seen for the item (an equal version may carry the server's spelling of
+   * our own count, "5.5" for "5.50").
+   */
+  observe(key: string, version: number, text: string) {
+    const known = this.get(key).known
+    if (
+      known &&
+      (version < known.version ||
+        (version === known.version && text === known.text))
+    )
+      return
+    this.update(key, this.item(key, this.items.get(key)?.name ?? ''), {
+      known: { version, text },
+    })
+  }
+
   /** Forgets a failed count (Esc): it will not be saved. */
   discard(key: string) {
     const item = this.items.get(key)
@@ -194,6 +219,8 @@ export class CountSaves {
         ) {
           patch.lastVersion = version
           patch.lastText = text
+          const known = item.state.known
+          if (!known || version > known.version) patch.known = { version, text }
         }
         item.succeeded = Math.max(item.succeeded, op.seq)
         if (item.state.failed && item.failedSeq < op.seq) {

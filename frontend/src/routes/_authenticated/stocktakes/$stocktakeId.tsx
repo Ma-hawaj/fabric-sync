@@ -10,5 +10,8 @@ export const Route = createFileRoute('/_authenticated/stocktakes/$stocktakeId')(
 
 function StocktakeSheetRoute() {
   const { stocktakeId } = Route.useParams()
-  return <StocktakeSheetPage stocktakeId={stocktakeId} />
+  // Keyed by stocktake: the page keeps every count's saves for its whole
+  // life, and a parameter-only navigation would otherwise carry one
+  // stocktake's counts into another.
+  return <StocktakeSheetPage key={stocktakeId} stocktakeId={stocktakeId} />
 }
