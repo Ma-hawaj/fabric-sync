@@ -1,4 +1,3 @@
-import { formatMeasurement } from '../lib/format-measurement'
 import type { MeasurementDraft } from '../types/measurement-form'
 
 /** Every measurement a form can capture — the bookkeeping fields aside. */
@@ -9,9 +8,6 @@ export type MeasurementFieldName = Exclude<
 
 export type MeasurementInput =
   | { kind: 'number' }
-  // Two numbers entered side by side and shown as one value, "22-33". The
-  // second is optional and lives in its own draft field, named here.
-  | { kind: 'pair'; second: MeasurementFieldName }
   | { kind: 'text' }
   | { kind: 'select'; options: readonly string[] }
 
@@ -59,7 +55,7 @@ export const MEASUREMENT_FIELDS: MeasurementField[] = [
   { name: 'chestUp', label: 'Chest (Upper)', group: 'body', input: NUMBER },
   { name: 'waist', label: 'Waist', group: 'body', input: NUMBER },
   { name: 'hip', label: 'Hip', group: 'body', input: NUMBER },
-  { name: 'bottom', label: 'Bottom', group: 'body', input: NUMBER },
+  { name: 'bottom', label: 'Bottom', group: 'body', input: TEXT },
   { name: 'bottomFold', label: 'Bottom Fold', group: 'body', input: NUMBER },
   { name: 'fullBody', label: 'Full Body', group: 'body', input: NUMBER },
   { name: 'neckSize', label: 'Neck Size', group: 'body', input: NUMBER },
@@ -68,15 +64,15 @@ export const MEASUREMENT_FIELDS: MeasurementField[] = [
     name: 'armhole',
     label: 'Armhole',
     group: 'body',
-    input: { kind: 'pair', second: 'armholeSecond' },
+    input: TEXT,
   },
   {
     name: 'sleeveLength',
     label: 'Sleeve Length',
     group: 'body',
-    input: NUMBER,
+    input: TEXT,
   },
-  { name: 'sleeveHalf', label: 'Sleeve Half', group: 'body', input: NUMBER },
+  { name: 'sleeveHalf', label: 'Sleeve Half', group: 'body', input: TEXT },
   { name: 'openHand', label: 'Open Hand', group: 'body', input: NUMBER },
   { name: 'cuffWidth', label: 'Cuff Width', group: 'body', input: NUMBER },
   { name: 'cuffSize', label: 'Cuff Size', group: 'body', input: NUMBER },
@@ -112,49 +108,16 @@ export const MEASUREMENT_FIELDS: MeasurementField[] = [
   { name: 'fo', label: 'Fo', group: 'style', input: NUMBER },
 ]
 
-/** Draft fields entered as the second half of a pair, not listed on their own. */
-export const PAIRED_FIELD_NAMES: MeasurementFieldName[] =
-  MEASUREMENT_FIELDS.flatMap((field) =>
-    field.input.kind === 'pair' ? [field.input.second] : [],
-  )
-
 type MeasurementRecord = Partial<
   Record<MeasurementFieldName, string | number | null | undefined>
 >
 
-function isBlank(value: unknown): value is null | undefined | '' {
-  return value === undefined || value === null || value === ''
-}
-
-/**
- * A field's value as it is shown: the stored value, or for a pair both
- * numbers joined by a dash ("22-33"). A pair with only one number shows that
- * number alone.
- */
+/** A field's value as it is shown: whatever is stored for it. */
 export function measurementValue(
   values: MeasurementRecord,
   field: MeasurementField,
 ): string | number | null | undefined {
-  const first = values[field.name]
-  if (field.input.kind !== 'pair') return first
-  const second = values[field.input.second]
-  if (isBlank(second)) return first
-  if (isBlank(first)) return second
-  return `${formatMeasurement(first)}-${formatMeasurement(second)}`
-}
-
-/**
- * The same record with every pair folded into its first field, for the
- * thobe sheet, whose slots read one key each.
- */
-export function withPairedValues<T extends MeasurementRecord>(values: T): T {
-  const folded: MeasurementRecord = { ...values }
-  for (const field of MEASUREMENT_FIELDS) {
-    if (field.input.kind === 'pair') {
-      folded[field.name] = measurementValue(values, field)
-    }
-  }
-  return folded as T
+  return values[field.name]
 }
 
 const FIELDS_BY_NAME = new Map(MEASUREMENT_FIELDS.map((f) => [f.name, f]))

@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::{
     config::InvoiceBranding,
-    document::{format_armhole, format_datetime, format_measurement},
+    document::{format_datetime, format_measurement},
     error::AppError,
     features::customers::types::Measurement,
     state::AppState,
@@ -100,12 +100,6 @@ fn measurement_changes(
         ("chestUp", "Chest (Upper)", before.chest_up, after.chest_up),
         ("waist", "Waist", before.waist, after.waist),
         ("hip", "Hip", before.hip, after.hip),
-        (
-            "sleeveLength",
-            "Sleeve Length",
-            before.sleeve_length,
-            after.sleeve_length,
-        ),
         ("neckSize", "Neck Size", before.neck_size, after.neck_size),
         ("openHand", "Open Hand", before.open_hand, after.open_hand),
         (
@@ -123,7 +117,6 @@ fn measurement_changes(
         ),
         ("foWidth", "FO Width", before.fo_width, after.fo_width),
         ("fo", "Fo", before.fo, after.fo),
-        ("bottom", "Bottom", before.bottom, after.bottom),
         (
             "bottomFold",
             "Bottom Fold",
@@ -131,12 +124,6 @@ fn measurement_changes(
             after.bottom_fold,
         ),
         ("fullBody", "Full Body", before.full_body, after.full_body),
-        (
-            "sleeveHalf",
-            "Sleeve Half",
-            before.sleeve_half,
-            after.sleeve_half,
-        ),
         ("openFold", "Open Fold", before.open_fold, after.open_fold),
         (
             "frontPocketLength",
@@ -164,20 +151,21 @@ fn measurement_changes(
         }
     }
 
-    // Armhole can be two numbers ("22-33"), so it is compared and printed as
-    // the pair: a change to either number lists the whole value once.
-    let armhole_before = format_armhole(before.armhole, before.armhole_second);
-    let armhole_after = format_armhole(after.armhole, after.armhole_second);
-    if armhole_before != armhole_after {
-        changes.push(MeasurementChange {
-            field: "armhole",
-            label: "Armhole",
-            before: display_text(&armhole_before),
-            after: display_text(&armhole_after),
-        });
-    }
-
-    let texts: [(&'static str, &'static str, &Option<String>, &Option<String>); 3] = [
+    let texts: [(&'static str, &'static str, &Option<String>, &Option<String>); 7] = [
+        ("armhole", "Armhole", &before.armhole, &after.armhole),
+        (
+            "sleeveLength",
+            "Sleeve Length",
+            &before.sleeve_length,
+            &after.sleeve_length,
+        ),
+        ("bottom", "Bottom", &before.bottom, &after.bottom),
+        (
+            "sleeveHalf",
+            "Sleeve Half",
+            &before.sleeve_half,
+            &after.sleeve_half,
+        ),
         (
             "frontPocketLengthByWidth",
             "Front Pocket L×W",
@@ -293,7 +281,6 @@ mod tests {
             cuff_size: None,
             neck_width: None,
             armhole: None,
-            armhole_second: None,
             fo_width: None,
             fo: None,
             bottom: None,

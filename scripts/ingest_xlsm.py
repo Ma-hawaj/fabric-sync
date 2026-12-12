@@ -4,7 +4,7 @@
 Reads three sheets of the workbook (read-only, no macros executed) and loads
 their data into the Postgres schema defined by ``backend/migrations/``:
 
-  New          -> invoices + orders linked to shared measurement records
+  NEW          -> invoices + orders linked to shared measurement records
   Measurments  -> distinct measurement value sets + standalone customer history
   Repairing    -> order_repairs + a repair invoice each (rows dated 2026 only)
 
@@ -18,7 +18,7 @@ Mapping decisions worth knowing:
    to the workbook's receipt number (identity allows explicit values; the
    sequence is advanced past the max afterwards). Orders have no number of
    their own in the source; they are identified by their invoice number.
- * Customer names come from ``Measurments`` before the ``New`` receipts.
+ * Customer names come from ``Measurments`` before the ``NEW`` receipts.
    The last retained measurement-sheet row for a customer supplies its name,
    including when saved same-person decisions combine name variations.
    A receipt referencing exactly one identifiable measurement customer uses
@@ -111,9 +111,10 @@ Mapping decisions worth knowing:
  * Measurement values are text in the workbook ('55 ½', '17  ¾'). Halves,
    quarters, and eighths (symbols or slash fractions) are parsed to NUMERIC
    with three decimal places; unparseable values
-   (ranges, 'CANCEL', 'SHIRT', ...) become NULL and are counted in the report.
-   The exception is Aram Hole, which may be written as two numbers ('22-33'):
-   the first goes to armhole and the second to armhole_second.
+   (ranges, 'CANCEL', 'SHIRT', ...) discard the measurement and are counted in
+   the report. The exceptions are Aram Hole, Sleeve Length, Sleeve Haff and
+   Button (bottom), which the sheet writes as pairs, sums and ranges
+   ('22-33', '26/26 ½', '7 - 17 ½', '30 + 5 ½'): they are kept as text.
     Every measurement column has a schema home; a column that ever loses
     its mapping lands in DROPPED_MEASUREMENT and is counted instead. Two
     headers are misspelled in the sheet — Button / Button Fold hold Bottom /
@@ -202,24 +203,29 @@ MEASUREMENT_NUMERIC = {
     "Waist": "waist",
     "Hips": "hip",
     "Shoulder": "shoulder",
-    "Sleeve Length": "sleeve_length",
     "Neck": "neck_size",
     "Open Hand": "open_hand",
     "Chest Up": "chest_up",
     "Cuff Width": "cuff_width",
     "Cuffling": "cuff_size",
     "Neck Width": "neck_width",
-    "Aram Hole": "armhole",
     "Fo Width": "fo_width",
     "Fo": "fo",
     "Full Body": "full_body",
-    "Sleeve Haff": "sleeve_half",
-    # The sheet headers misspell Bottom / Bottom Fold as Button / Button
-    # Fold; the values are hem widths, so they land on the bottom columns.
-    "Button": "bottom",
+    # The sheet headers misspell Bottom Fold as Button Fold; the values are
+    # hem folds, so they land on the bottom_fold column.
     "Button Fold": "bottom_fold",
     "Open Fold": "open_fold",
     "Frant Pocket Length": "front_pocket_length",
+}
+# Measurements the sheet writes as sums, pairs or ranges ('30 + 5 ½', '26/26 ½',
+# '7 - 17 ½'), kept as text exactly as written. The headers misspell Bottom as
+# Button; the values are hem widths.
+MEASUREMENT_FREE_TEXT = {
+    "Aram Hole": "armhole",
+    "Sleeve Length": "sleeve_length",
+    "Sleeve Haff": "sleeve_half",
+    "Button": "bottom",
 }
 MEASUREMENT_TEXT = {
     "Farnt Pocket Length / Width": "front_pocket_length_by_width",
@@ -307,25 +313,24 @@ def parse_measurement(value: object) -> tuple[Decimal | None, bool]:
     return None, False
 
 
-def parse_measurement_pair(value: object) -> tuple[Decimal | None, Decimal | None, bool]:
-    """Parse a measurement that may be written as two numbers: '22-33'.
+def identity_sources(workbook: dict) -> list[dict]:
+    """Every measurement row that says who a customer is: the stored ones plus
+    those discarded for a failed field. A discarded measurement is not
+    imported, but its owner was measured, and customer choices (same person,
+    preferred name) have to keep matching that person."""
+    return workbook["measurements"] + workbook.get("discarded_measurements", [])
 
-    Returns (first, second, ok). A single measurement parses exactly as
-    parse_measurement does, with second=None. Two parseable numbers joined by
-    a dash ('22-33', '22 ½ - 33', '22–33') give both. Anything else is
-    (None, None, False), reported like any unparseable cell.
-    """
-    parsed, ok = parse_measurement(value)
-    if ok:
-        return parsed, None, True
-    if isinstance(value, str):
-        m = re.fullmatch(r"\s*(.+?)\s*[-–—]\s*(.+?)\s*", value)
-        if m:
-            first, first_ok = parse_measurement(m.group(1))
-            second, second_ok = parse_measurement(m.group(2))
-            if first_ok and second_ok and first is not None and second is not None:
-                return first, second, True
-    return None, None, False
+
+def identity_map(workbook: dict) -> dict:
+    """Measurement No -> row, for deciding who owns a receipt. Never for
+    storing: it includes the discarded rows."""
+    return {m["measurement_no"]: m for m in identity_sources(workbook)}
+
+
+def measured(measurement: dict) -> dict:
+    """A measurement's values without the free-text notes, which say nothing
+    about whose measurement it is or whether it holds any."""
+    return {k: v for k, v in measurement.get("values", {}).items() if k != "notes"}
 
 
 def customer_key(workbook, name, phone):
@@ -356,12 +361,13 @@ def apply_customer_identity(workbook, identity, state=None):
     workbook["customer_contact_keys"] = set()
     if "invoices" not in workbook or "measurements" not in workbook:
         return
-    for measurement in workbook["measurements"]:
+    identity_measurements = identity_sources(workbook)
+    for measurement in identity_measurements:
         measurement["key"] = identity.base_key(measurement["name"], measurement["phone"])
-    sources = {m["measurement_no"]: m for m in workbook["measurements"]}
+    sources = {m["measurement_no"]: m for m in identity_measurements}
     display, _ = customer_display(workbook, sources)
     workbook["customer_contact_keys"] = set(display) | {
-        key for row in workbook["measurements"] + workbook["invoices"]
+        key for row in identity_measurements + workbook["invoices"]
         if (key := identity.base_key(row["name"], row["phone"])) is not None}
     records = []
     seen = set()
@@ -375,15 +381,15 @@ def apply_customer_identity(workbook, identity, state=None):
         records.append({"name": display.get(key, (key[0], key[1]))[0], "phone": key[1],
                         "measurementNo": measurement["measurement_no"],
                         "date": date.isoformat() if hasattr(date, "isoformat") else str(date or ""),
-                        "values": {k: str(v) for k, v in measurement.get("values", {}).items() if v is not None}})
+                        "values": {k: str(v) for k, v in measured(measurement).items() if v is not None}})
 
-    for measurement in workbook["measurements"]:
-        if any(v is not None for v in measurement.get("values", {}).values()):
+    for measurement in identity_measurements:
+        if any(v is not None for k, v in measured(measurement).items() if k != "notes"):
             add_record(measurement, measurement["key"])
     for invoice in workbook["invoices"]:
         for no in invoice["meas_nos"]:
             measurement = sources.get(no)
-            if measurement and any(v is not None for v in measurement.get("values", {}).values()):
+            if measurement and any(v is not None for k, v in measured(measurement).items() if k != "notes"):
                 key = measurement_customer_key(workbook, measurement, invoice)
                 add_record(measurement, key or invoice_customer_key(workbook, invoice, sources))
     # A measured person already in the database also protects a shared phone.
@@ -406,7 +412,7 @@ def apply_customer_identity(workbook, identity, state=None):
             continue
         for no in invoice["meas_nos"]:
             measurement = sources.get(no)
-            if measurement and any(v is not None for v in measurement.get("values", {}).values()):
+            if measurement and any(v is not None for k, v in measured(measurement).items() if k != "notes"):
                 owner = measurement_customer_key(workbook, measurement, invoice)
                 if owner:
                     referenced_owners[contact].add(owner)
@@ -415,7 +421,7 @@ def apply_customer_identity(workbook, identity, state=None):
     reference_links = {contact: next(iter(owners)) for contact, owners in referenced_owners.items()
                        if len(owners) == 1 and contact not in unresolved_contacts}
     identity.configure_phones(list(display.values()), records, reference_links)
-    for measurement in workbook["measurements"]:
+    for measurement in identity_measurements:
         measurement["key"] = identity.key(measurement["name"], measurement["phone"])
 
 
@@ -432,7 +438,7 @@ def measurement_customer_key(workbook, measurement, invoice=None):
 def invoice_customer_key(workbook, invoice, sources):
     """Use the sole referenced measurement owner, or resolve the receipt contact."""
     owners = {key for no in invoice["meas_nos"] if no in sources
-              if any(v is not None for v in sources[no].get("values", {}).values())
+              if any(v is not None for v in measured(sources[no]).values())
               if (key := measurement_customer_key(workbook, sources[no], invoice)) is not None}
     if len(owners) == 1:
         return next(iter(owners))
@@ -448,7 +454,7 @@ def customer_display(workbook, sources):
         for no in invoice["meas_nos"]:
             linked[no].append(invoice)
     source_order = {no: index for index, no in enumerate(workbook.get("measurement_source_order", []))}
-    measurements = sorted(workbook["measurements"],
+    measurements = sorted(identity_sources(workbook),
                           key=lambda m: source_order.get(m["measurement_no"], len(source_order)))
     for measurement in measurements:
         if measurement["key"]:
@@ -516,8 +522,10 @@ def split_price(total: Decimal, count: int) -> list[Decimal]:
 
 def load_sheet_rows(wb, name: str):
     """Read sheet data with original Excel row numbers and a normalized header index."""
+    # Sheet names differ in letter case between copies of the workbook.
+    matches = [title for title in wb.sheetnames if title.casefold() == name.casefold()]
     try:
-        ws = wb[name]
+        ws = wb[matches[0] if matches else name]
     except KeyError:
         raise SystemExit(
             f"Sheet {name!r} not found in the workbook. "
@@ -551,6 +559,23 @@ class Report:
         self.numeric = collections.Counter()
         self.samples = collections.Counter()
         self.parsing_issues = []
+        self.measurement_failures = None
+
+    def measurement_failure_summary(self) -> str:
+        """Discarded measurements against the total, and which fields failed."""
+        f = self.measurement_failures
+        if f is None:
+            return ""
+        total, bad = f["total"], f["discarded"]
+        pct = (100 * bad / total) if total else 0
+        lines = ["== discarded measurements ==",
+                 f"{bad} of {total} measurement rows discarded ({pct:.1f}%)",
+                 f"  of which referenced by a 2026 receipt: {f['referenced']}"]
+        if f["fields"]:
+            lines.append("failed fields (a row can fail on several):")
+            for field, n in f["fields"].most_common():
+                lines.append(f"  {field:28} {n}")
+        return "\n".join(lines)
 
     def count(self, key: str, n: int = 1) -> None:
         self.numeric[key] += n
@@ -609,6 +634,72 @@ class Report:
 # Historical ingest_choices.json decisions remain ignored.
 
 
+def text_measurement(raw: object) -> str | None:
+    """A free-text measurement: a lone number is written as the app shows it
+    ('29 ¼'), anything else ('30 + 5 ½', '26/26 ½') exactly as the sheet has
+    it, whitespace collapsed."""
+    text = norm_name(raw)
+    if text is None:
+        return None
+    parsed, ok = parse_measurement(text)
+    if not ok or parsed is None:
+        return text
+    whole, fraction = divmod(abs(parsed), 1)
+    sign = "-" if parsed < 0 else ""
+    symbol = {v: k for k, v in VULGAR.items()}.get(fraction)
+    if symbol is None:
+        return format(parsed.normalize(), "f")
+    return f"{sign}{symbol}" if whole == 0 else f"{sign}{whole} {symbol}"
+
+
+FITTING_NOTES = {"fitting", "fiting"}
+
+
+def clean_measurement_cell(src: str, raw: object) -> tuple[object, dict, list[str]]:
+    """Resolve the sheet's known non-numeric conventions for one cell.
+
+    Returns (raw to parse, {column: raw} for a second value the cell also
+    carries, notes for the record's ``fit`` text):
+    * Button / Aram Hole: a 'fitting' remark means no value yet -> ignored.
+    * Button Fold / Open Fold: a trailing 'D' ('3 ½D') is dropped.
+    * Neck Width: '1 in' / '1 INCH' parse as the number; 'DOWN' / 'NECK DOWN'
+      is ignored and kept as the note 'Neck down'.
+    * Cuffling: '9 ½*3' is cuff size * cuff width.
+    * Shoulder: '18 (3)', '18 - 3', '18 * 3' are shoulder (shoulder drop).
+    * Aram Hole: a letter O typed for a zero ('1O ¾', '2o - 24') is a zero.
+    """
+    if not isinstance(raw, str):
+        return raw, {}, []
+    s = re.sub(r"\s+", " ", raw.strip())
+    low = s.casefold()
+    if src in ("Button", "Aram Hole") and low in FITTING_NOTES:
+        return None, {}, []
+    if src in ("Button Fold", "Open Fold"):
+        m = re.fullmatch(r"(.*\S)\s*d", low)
+        if m:
+            return s[:len(m.group(1))], {}, []
+    if src == "Neck Width":
+        if re.fullmatch(r"(?:neck )?down", low):
+            return None, {}, ["Neck down"]
+        m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:in|inch|inches)", low)
+        if m:
+            return m.group(1), {}, []
+    if src == "Cuffling":
+        m = re.fullmatch(r"(.+?)\s*\*\s*(.+)", s)
+        if m:
+            return m.group(1), {"cuff_width": m.group(2)}, []
+    if src == "Shoulder":
+        m = (re.fullmatch(r"(.+?)\s*\((.+)\)", s)
+             or re.fullmatch(r"(.+?)\s*[-*_]\s*(\d.*)", s))
+        if m:
+            return m.group(1), {"shoulder_down": m.group(2)}, []
+    if src == "Aram Hole":
+        fixed = re.sub(r"(?<=\d)[Oo]", "0", s).rstrip(". ")
+        if fixed != s:
+            return fixed, {}, []
+    return raw, {}, []
+
+
 def read_workbook(path: Path, report: Report) -> dict:
     """Parse source sheets, recording invalid cells and retaining the chosen source rows."""
     wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
@@ -640,30 +731,30 @@ def read_workbook(path: Path, report: Report) -> dict:
                   "No measurement numbers found", "No measurement references imported")
         return numbers
 
-    # ---- New: invoices + orders ---------------------------------------------
-    rows, idx = load_sheet_rows(wb, "New")
+    # ---- NEW: invoices + orders ---------------------------------------------
+    rows, idx = load_sheet_rows(wb, "NEW")
     invoices = []
     for row_number, r in rows:
         date = get(r, idx, "Invoice Date")
         if not isinstance(date, dt.datetime):
-            report.anomaly("New: undated row skipped (shell)", r[0])
-            issue("New", row_number, r, idx, "Invoice Date", "Missing or unparseable invoice date", "Row skipped")
+            report.anomaly("NEW: undated row skipped (shell)", r[0])
+            issue("NEW", row_number, r, idx, "Invoice Date", "Missing or unparseable invoice date", "Row skipped")
             continue
         status = str(get(r, idx, "Status") or "").strip().lower()
         if status == "cancel":
-            report.count("New: cancelled rows skipped")
+            report.count("NEW: cancelled rows skipped")
             continue
         invoice = {
             "invoice_number": get(r, idx, "Invoice"),
             "invoice_date": date.date(),
             "name": norm_name(get(r, idx, "Name")),
             "phone": norm_phone(get(r, idx, "Telephone")),
-            "discount": money("New", row_number, r, idx, "Discount", "Discount defaults to 0") or Decimal("0"),
-            "final": money("New", row_number, r, idx, "Final Amount", "Use INCL. VAT AMT, or 0 if unavailable"),
-            "advance": money("New", row_number, r, idx, "Adavance", "Advance defaults to 0") or Decimal("0"),
+            "discount": money("NEW", row_number, r, idx, "Discount", "Discount defaults to 0") or Decimal("0"),
+            "final": money("NEW", row_number, r, idx, "Final Amount", "Use INCL. VAT AMT, or 0 if unavailable"),
+            "advance": money("NEW", row_number, r, idx, "Adavance", "Advance defaults to 0") or Decimal("0"),
             "pay1": norm_payment_type(get(r, idx, "Payment Type")),
             "pay2": norm_payment_type(get(r, idx, "Payment Type 2")),
-            "meas_nos": measurement_numbers("New", row_number, r, idx),
+            "meas_nos": measurement_numbers("NEW", row_number, r, idx),
             "thobs": get(r, idx, "Thobs No"),
             # The receipt's embroidery choice, kept verbatim (case included):
             # combos like '6,TV' are legacy free text, like any uncatalogued
@@ -671,28 +762,28 @@ def read_workbook(path: Path, report: Report) -> dict:
             "emd": norm_name(get(r, idx, "EMD")),
             # Sheet material names are ignored entirely (see module
             # docstring): fabric is unknown unless a placeholder is requested.
-            "delivery": optional_date("New", row_number, r, idx, "Delivery Date", "Value ignored as a date"),
-            "approval": optional_date("New", row_number, r, idx, "Approval By Mess Date", "Value ignored as a date"),
+            "delivery": optional_date("NEW", row_number, r, idx, "Delivery Date", "Value ignored as a date"),
+            "approval": optional_date("NEW", row_number, r, idx, "Approval By Mess Date", "Value ignored as a date"),
             "status": status,
             "cutting_by": norm_name(get(r, idx, "Cutting By")),
             "tailor_by": norm_name(get(r, idx, "Tailor By")),
             "finishing_by": norm_name(get(r, idx, "Finising By")),
         }
         if invoice["invoice_number"] is None:
-            report.anomaly("New: dated row without invoice number", r[0])
-            issue("New", row_number, r, idx, "Invoice", "Missing invoice number", "Row skipped")
+            report.anomaly("NEW: dated row without invoice number", r[0])
+            issue("NEW", row_number, r, idx, "Invoice", "Missing invoice number", "Row skipped")
             continue
         try:
             invoice["invoice_number"] = int(invoice["invoice_number"])
         except (TypeError, ValueError, OverflowError):
-            report.anomaly("New: invalid invoice number skipped",
+            report.anomaly("NEW: invalid invoice number skipped",
                            invoice["invoice_number"])
-            issue("New", row_number, r, idx, "Invoice", "Invalid invoice number", "Row skipped")
+            issue("NEW", row_number, r, idx, "Invoice", "Invalid invoice number", "Row skipped")
             continue
         if invoice["final"] is None:
-            invoice["final"] = money("New", row_number, r, idx, "INCL. VAT AMT", "Final amount defaults to 0") or Decimal("0")
+            invoice["final"] = money("NEW", row_number, r, idx, "INCL. VAT AMT", "Final amount defaults to 0") or Decimal("0")
         invoices.append(invoice)
-    report.count("New: dated rows -> invoices", len(invoices))
+    report.count("NEW: dated rows -> invoices", len(invoices))
 
     # Measurement numbers referenced by 2026 receipts also serve as lookup
     # keys: order measurements take their
@@ -732,34 +823,68 @@ def read_workbook(path: Path, report: Report) -> dict:
     report.count("Measurments: kept measurement rows", len(kept))
 
     measurements = []
+    failed_fields = collections.Counter()
+    failed_numbers: list[int] = []
+    discarded: list[dict] = []
     for no, (row_number, r) in kept.items():
+        row_failures: list[str] = []
         name = norm_name(get(r, idx, "Customer Name"))
         phone = norm_phone(get(r, idx, "Customer Telephone"))
         values = {}
-        values["armhole_second"] = None
+        values["shoulder_down"] = None
+        values["notes"] = None
+        extras: dict[str, Decimal] = {}
+        row_notes: list[str] = []
         for src, dst in MEASUREMENT_NUMERIC.items():
-            if dst in PAIRED_MEASUREMENTS:
-                # Armhole is sometimes written as two numbers ('22-33'); the
-                # second lands in its own column.
-                parsed, second, ok = parse_measurement_pair(get(r, idx, src))
-            else:
-                parsed, ok = parse_measurement(get(r, idx, src))
-                second = None
+            cell = get(r, idx, src)
+            cell, second_raw, notes = clean_measurement_cell(src, cell)
+            if cell is not get(r, idx, src):
+                report.count(f"Measurments: {src} cleaned by a known convention")
+            row_notes.extend(notes)
+            parsed, ok = parse_measurement(cell)
             if not ok:
                 report.anomaly(f"Measurments: unparseable {src}", get(r, idx, src))
-                issue("Measurments", row_number, r, idx, src, "Unparseable measurement", "Value imported as NULL")
+                issue("Measurments", row_number, r, idx, src, "Unparseable measurement", "Measurement discarded")
+                row_failures.append(src)
             # NUMERIC(7, 3) tops out below 10 000; a larger figure is a
             # data-entry slip (e.g. hips 45436), not a real measurement.
-            if any(v is not None and abs(v) >= 10000 for v in (parsed, second)):
+            if parsed is not None and abs(round(parsed, 3)) >= 10000:
                 report.anomaly(f"Measurments: out of NUMERIC(7,3) range {src}",
                                get(r, idx, src))
-                issue("Measurments", row_number, r, idx, src, "Outside NUMERIC(7,3) range", "Value imported as NULL")
-                parsed = second = None
+                issue("Measurments", row_number, r, idx, src, "Outside NUMERIC(7,3) range", "Measurement discarded")
+                row_failures.append(src)
+                parsed = None
             values[dst] = parsed
-            if dst in PAIRED_MEASUREMENTS:
-                if second is not None:
-                    report.count(f"Measurments: two-number {src} imported")
-                values[PAIRED_MEASUREMENTS[dst]] = second
+            for extra_dst, extra_raw in second_raw.items():
+                extra, extra_ok = parse_measurement(extra_raw)
+                if not extra_ok or (extra is not None and abs(round(extra, 3)) >= 10000):
+                    report.anomaly(f"Measurments: unparseable {src} (second value)", get(r, idx, src))
+                    issue("Measurments", row_number, r, idx, src, "Unparseable measurement", "Measurement discarded")
+                    row_failures.append(src)
+                else:
+                    extras[extra_dst] = extra
+        if row_notes:
+            values["notes"] = "; ".join(dict.fromkeys(row_notes))
+        # A second value fills its column only when the sheet's own column for
+        # it is empty; the sheet's explicit cell wins a disagreement.
+        for dst, extra in extras.items():
+            if values.get(dst) is None:
+                values[dst] = extra
+                report.count(f"Measurments: {dst} taken from a combined cell")
+            elif values[dst] != extra:
+                report.count(f"Measurments: {dst} cell kept over combined value")
+        for src, dst in MEASUREMENT_FREE_TEXT.items():
+            raw, _, _ = clean_measurement_cell(src, get(r, idx, src))
+            if isinstance(raw, dt.datetime) or (
+                    isinstance(raw, (int, float, Decimal)) and not isinstance(raw, bool)
+                    and abs(raw) >= 10000):
+                # Excel turned something like '9-18' into a date or a serial.
+                report.anomaly(f"Measurments: unparseable {src}", get(r, idx, src))
+                issue("Measurments", row_number, r, idx, src, "Date or out-of-range number", "Measurement discarded")
+                row_failures.append(src)
+                values[dst] = None
+            else:
+                values[dst] = text_measurement(raw)
         for src, dst in MEASUREMENT_TEXT.items():
             raw = get(r, idx, src)
             values[dst] = norm_name(raw) if raw is not None else None
@@ -771,11 +896,16 @@ def read_workbook(path: Path, report: Report) -> dict:
                         "More Details"):
                 if get(r, idx, f"{src} - {suffix}") not in (None, ""):
                     report.count(f"Measurments: ignored '- {suffix}' design variant")
+        if row_failures:
+            # A measurement with a bad field is not stored half-filled: a
+            # garment cut to a partly blank record is worse than none.
+            failed_numbers.append(no)
+            failed_fields.update(set(row_failures))
         date = get(r, idx, "Date")
         if not isinstance(date, dt.datetime):
             optional_date("Measurments", row_number, r, idx, "Date", "Use placeholder date 2026-01-01")
             date = PLACEHOLDER_DATE
-        measurements.append({
+        entry = {
             "measurement_no": no,  # Also supplies the readable customer number.
             "name": name,
             "phone": phone,
@@ -791,7 +921,17 @@ def read_workbook(path: Path, report: Report) -> dict:
                 "patti": norm_name(get(r, idx, "Patti - 1")),
                 "more_details": norm_name(get(r, idx, "More Details - 1")),
             },
-        })
+        }
+        # A discarded measurement is never stored, but the person was still
+        # measured: it keeps counting for who is who (see apply_customer_identity),
+        # so a saved name choice does not stop matching because one cell failed.
+        (discarded if row_failures else measurements).append(entry)
+    report.measurement_failures = {
+        "total": len(kept),
+        "discarded": len(failed_numbers),
+        "referenced": sum(1 for n in failed_numbers if n in referenced_numbers),
+        "fields": failed_fields,
+    }
     report.count("Measurments: storable measurement rows", len(measurements))
     report.count("Measurments: referenced by a 2026 receipt",
                  sum(1 for m in measurements if m["referenced"]))
@@ -873,6 +1013,7 @@ def read_workbook(path: Path, report: Report) -> dict:
     return {
         "invoices": invoices,
         "measurements": measurements,
+        "discarded_measurements": discarded,
         # Naming follows retained Excel row positions without reordering history.
         "measurement_source_order": [no for no, _ in sorted(kept.items(), key=lambda item: item[1][0])],
         "repairs": repairs,
@@ -880,11 +1021,6 @@ def read_workbook(path: Path, report: Report) -> dict:
         # numbers listing it. Orders and repairs resolve through it.
         "meas_to_invoices": meas_to_invoices,
     }
-
-
-# Measurements that may be written as two numbers ('22-33'): the first stays
-# in its own column, the second goes to the column named here.
-PAIRED_MEASUREMENTS = {"armhole": "armhole_second"}
 
 
 MEASUREMENT_VALUE_COLS = (
@@ -896,11 +1032,15 @@ MEASUREMENT_VALUE_COLS = (
     "front_pocket_length_by_width",
     "mobile_pocket_length_by_width",
     "side_pocket_length_by_width",
-    "armhole_second",
+    "shoulder_down",
 )
 
 
 MEASUREMENT_TEXT_COLS = frozenset({
+    "armhole",
+    "sleeve_length",
+    "sleeve_half",
+    "bottom",
     "front_pocket_length_by_width",
     "mobile_pocket_length_by_width",
     "side_pocket_length_by_width",
@@ -908,7 +1048,7 @@ MEASUREMENT_TEXT_COLS = frozenset({
 
 # Include fields absent from the legacy workbook so app-created measurements
 # with extra body details, type or fit are never mistaken for an exact match.
-MEASUREMENT_MATCH_COLS = (*MEASUREMENT_VALUE_COLS, "shoulder_down", "side_pocket", "type", "fit")
+MEASUREMENT_MATCH_COLS = (*MEASUREMENT_VALUE_COLS, "side_pocket", "type", "fit")
 MEASUREMENT_MATCH_TEXT_COLS = MEASUREMENT_TEXT_COLS | {"type", "fit"}
 
 
@@ -977,7 +1117,6 @@ def load_db_state(conn) -> dict:
                 front_pocket_length_by_width,
                 mobile_pocket_length_by_width,
                 side_pocket_length_by_width,
-                armhole_second,
                 shoulder_down, side_pocket, type, fit
             FROM measurements
             ORDER BY customer_id, measurement_number, id
@@ -1038,18 +1177,26 @@ def consolidate_existing_measurements(cur, state, report):
     # Refuse a stale comparison instead of deleting a measurement edited meanwhile.
     rows = execute_values(cur, f"""
         SELECT target.id, target.customer_id, target.measurement_date,
-               {', '.join('target.' + column for column in MEASUREMENT_MATCH_COLS)}
+               {', '.join('target.' + column for column in MEASUREMENT_MATCH_COLS)},
+               target.notes
         FROM measurements AS target JOIN (VALUES %s) AS wanted(id) ON target.id = wanted.id
         ORDER BY target.id FOR UPDATE OF target
     """, ids, template="(%s::uuid)", page_size=1000, fetch=True)
     if {str(row[0]) for row in rows} != {mid for (mid,) in ids}:
         raise ValueError("Measurements changed during consolidation; rerun the import")
+    notes_by_id = {str(row[0]): row[-1] for row in rows}
     for row in rows:
         mid, cid, date = str(row[0]), str(row[1]), row[2]
-        key = measurement_values_signature(cid, dict(zip(MEASUREMENT_MATCH_COLS, row[3:])))
+        key = measurement_values_signature(cid, dict(zip(MEASUREMENT_MATCH_COLS, row[3:-1])))
         if key != expected[mid]:
             raise ValueError("Measurements changed during consolidation; rerun the import")
         note_measurement_date(state, key, state["measurement_ids"][key], date)
+    # The duplicates are about to be deleted: their remarks go to the keeper.
+    for duplicate, keeper in duplicates:
+        merged = merge_notes(notes_by_id.get(keeper), notes_by_id.get(duplicate))
+        if merged != notes_by_id.get(keeper):
+            cur.execute("UPDATE measurements SET notes = %s WHERE id = %s", (merged, keeper))
+            notes_by_id[keeper] = merged
     for table, column in (("orders", "measurement_id"),
                           ("order_repairs", "fixed_measurement_id")):
         execute_values(cur, f"""
@@ -1066,12 +1213,36 @@ def consolidate_existing_measurements(cur, state, report):
     report.count("measurements existing duplicates consolidated", len(deleted))
 
 
+def merge_notes(*notes: str | None) -> str | None:
+    """Join remarks without repeating one that is already there."""
+    parts: list[str] = []
+    for note in notes:
+        for part in (note or "").split("; "):
+            part = part.strip()
+            if part and part not in parts:
+                parts.append(part)
+    return "; ".join(parts) or None
+
+
+def keep_notes(cur, measurement_id, measurement) -> None:
+    """A reused snapshot keeps the remarks of every row that shares it."""
+    notes = measurement["values"].get("notes")
+    if not notes:
+        return
+    cur.execute("SELECT notes FROM measurements WHERE id = %s", (measurement_id,))
+    stored = cur.fetchone()[0]
+    merged = merge_notes(stored, notes)
+    if merged != stored:
+        cur.execute("UPDATE measurements SET notes = %s WHERE id = %s", (merged, measurement_id))
+
+
 def reuse_or_insert_measurement(cur, customer_id, measurement, state, report):
     """Reuse an exact customer snapshot or insert it, tracking its latest source date."""
     key = measurement_values_signature(customer_id, measurement["values"])
     measurement_ids = state.setdefault("measurement_ids", {})
     if key in measurement_ids:
         note_measurement_date(state, key, measurement_ids[key], measurement["measurement_date"])
+        keep_notes(cur, measurement_ids[key], measurement)
         report.count("measurements identical reused")
         return measurement_ids[key]
     cur.execute(f"INSERT INTO measurements {MEASUREMENT_COLUMNS} "
@@ -1123,11 +1294,11 @@ MEASUREMENT_COLUMNS = """(
                 front_pocket_length_by_width,
                 mobile_pocket_length_by_width,
                 side_pocket_length_by_width,
-                armhole_second
+                shoulder_down, notes
             )"""
 MEASUREMENT_PLACEHOLDERS = """(
                 %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
             )"""
 
 
@@ -1162,13 +1333,14 @@ def measurement_params(customer_id: str, m: dict) -> tuple:
         v["front_pocket_length_by_width"],
         v["mobile_pocket_length_by_width"],
         v["side_pocket_length_by_width"],
-        v.get("armhole_second"),
+        v.get("shoulder_down"),
+        v.get("notes"),
     )
 
 
 def has_usable_values(m: dict) -> bool:
     """Whether a sheet row contributes a measurement or design to an order."""
-    if any(v is not None for v in m["values"].values()):
+    if any(v is not None for k, v in m["values"].items() if k != "notes"):
         return True
     return any(v is not None for v in m["design"].values())
 
@@ -1180,7 +1352,7 @@ def has_stored_values(m: dict) -> bool:
     on orders, which a standalone row never gets, so importing one would
     store a customer + date with every value NULL.
     """
-    return any(v is not None for v in m["values"].values())
+    return any(v is not None for k, v in m["values"].items() if k != "notes")
 
 
 def report_measurement_consolidation(workbook, report):
@@ -1199,12 +1371,13 @@ def report_measurement_consolidation(workbook, report):
         if not measurement["referenced"] and has_stored_values(measurement):
             include(measurement["key"], measurement)
     sources = {m["measurement_no"]: m for m in workbook["measurements"]}
+    owners = identity_map(workbook)
     invoices_seen = set()
     for invoice in workbook["invoices"]:
         if invoice["invoice_number"] in invoices_seen:
             continue
         invoices_seen.add(invoice["invoice_number"])
-        owner = invoice_customer_key(workbook, invoice, sources)
+        owner = invoice_customer_key(workbook, invoice, owners)
         if not owner:
             continue
         for number in invoice["meas_nos"]:
@@ -1223,7 +1396,7 @@ def legacy_customer_numbers(workbook: dict, report: Report) -> tuple[dict, int]:
     """
     if "customer_identity" not in workbook:
         apply_customer_identity(workbook, CustomerIdentity([], canon_key))
-    sources = {m["measurement_no"]: m for m in workbook["measurements"]}
+    sources = identity_map(workbook)
     receipt_owners: dict[int, set[tuple[str, str]]] = collections.defaultdict(set)
     reserved = set()
     for inv in workbook["invoices"]:
@@ -1235,7 +1408,7 @@ def legacy_customer_numbers(workbook: dict, report: Report) -> tuple[dict, int]:
                     receipt_owners[no].add(key)
 
     candidates: dict[tuple[str, str], set[int]] = collections.defaultdict(set)
-    for measurement in workbook["measurements"]:
+    for measurement in identity_sources(workbook):
         no = measurement["measurement_no"]
         if not 0 < no < 9223372036854775807:
             report.anomaly("customers: invalid legacy number (automatic ID used)", no)
@@ -1331,7 +1504,8 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
 
         # Measurement-sheet names take precedence over linked receipt names.
         source_by_no = {m["measurement_no"]: m for m in workbook["measurements"]}
-        display, measurement_keys = customer_display(workbook, source_by_no)
+        owner_sources = identity_map(workbook)
+        display, measurement_keys = customer_display(workbook, owner_sources)
         db_customers: dict[tuple[str, str], str] = {}
         for name, mobile, id_ in state["customer_rows"]:
             key = existing_customer_key(workbook, name, mobile)
@@ -1418,13 +1592,16 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
             key = measurement_values_signature(customer_ids[akey], m["values"])
             if key in measurement_ids:
                 note_measurement_date(state, key, measurement_ids[key], m["measurement_date"])
+                keep_notes(cur, measurement_ids[key], m)
                 report.count("measurements identical reused")
                 continue
             parameters = measurement_params(customer_ids[akey], m)
             if key in standalone_to_add:
                 report.count("measurements identical reused")
+                merged = merge_notes(standalone_to_add[key][-1], parameters[-1])
                 if parameters[1] > standalone_to_add[key][1]:
                     standalone_to_add[key] = parameters
+                standalone_to_add[key] = (*standalone_to_add[key][:-1], merged)
             else:
                 standalone_to_add[key] = parameters
         if standalone_to_add:
@@ -1451,12 +1628,124 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
         order_by_invoice: dict[int, list[str]] = collections.defaultdict(list)
         for inv_no, order_ids in state["orders_by_invoice"].items():
             order_by_invoice[inv_no].extend(order_ids)
+        # ---- repairs, interleaved with the sales by date ---------------------
+        # Repairs still use the workbook lookup: number -> receipt(s) listing
+        # it in this workbook -> orders on those receipts (created in this run
+        # or already in the DB). They are inserted in date order alongside the
+        # sales, each as soon as its order exists, so repair invoice numbers
+        # and row order follow time instead of trailing every sale.
+        meas_to_invoices = workbook["meas_to_invoices"]
+        repair_status = {"done": "completed", "ready": "in_progress"}
+        pending_repairs = sorted(workbook["repairs"], key=lambda r: r["reported_on"])
+
+        def insert_repair(order_id, reason, reported_on, charge, status, completed_at, paid):
+            taxable = (charge / (1 + LEGACY_VAT_RATE)).quantize(
+                Decimal("0.01"), rounding=ROUND_HALF_UP)
+            issued = dt.datetime.combine(reported_on, dt.time())
+            cur.execute(
+                """
+                INSERT INTO invoices (
+                    kind, created_at, invoice_date, total_price, branch_id,
+                    issuing_branch_id, issuing_branch_name, collection_method,
+                    customer_id, vat_rate, taxable_amount, vat_amount
+                )
+                SELECT 'repair', %s, %s, %s, i.branch_id, i.issuing_branch_id,
+                       i.issuing_branch_name, i.collection_method,
+                       m.customer_id, %s, %s, %s
+                FROM orders o
+                JOIN invoices i ON i.id = o.invoice_id
+                JOIN measurements m ON m.id = o.measurement_id
+                WHERE o.id = %s
+                RETURNING id
+                """,
+                (issued, issued, charge, LEGACY_VAT_RATE, taxable,
+                 charge - taxable, order_id),
+            )
+            repair_invoice_id = cur.fetchone()[0]
+            cur.execute(
+                """
+                INSERT INTO invoice_items
+                    (invoice_id, kind, description, quantity, unit_price, line_total)
+                VALUES (%s, 'repair', %s, 1, %s, %s)
+                RETURNING id
+                """,
+                (repair_invoice_id, f"Repair — {reason}", charge, charge),
+            )
+            repair_item_id = cur.fetchone()[0]
+            if paid and charge > 0:
+                cur.execute(
+                    """
+                    INSERT INTO invoice_payments (invoice_id, order_id, amount, payment_type)
+                    VALUES (%s, NULL, %s, NULL)
+                    """,
+                    (repair_invoice_id, charge),
+                )
+            cur.execute(
+                """
+                INSERT INTO order_repairs
+                    (order_id, invoice_id, invoice_item_id, reason, reported_on,
+                     status, completed_at)
+                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                """,
+                (order_id, repair_invoice_id, repair_item_id, reason, reported_on,
+                 status, completed_at),
+            )
+
+            report.count("repairs created")
+
+        reached_invoices: set[int] = set()  # receipts the loop below has finished with
+        repairs_attached: list[int] = []
+
+        def flush_repairs(up_to, final=False):
+            nonlocal pending_repairs
+            still = []
+            for rep in pending_repairs:
+                if not final and rep["reported_on"] > up_to:
+                    still.append(rep)
+                    continue
+                if not rep["meas_nos"]:
+                    report.count("repairs skipped (no measurement no)")
+                    continue
+                # The repair goes to the first listed receipt that has orders.
+                # An earlier listed receipt not reached yet could still gain
+                # orders, so wait for it: otherwise a rerun (when every order
+                # exists) would pick a different order and insert it twice.
+                order_id = None
+                waiting = False
+                for inv_no in meas_to_invoices.get(rep["meas_nos"][0], []):
+                    if order_by_invoice.get(inv_no):
+                        order_id = order_by_invoice[inv_no][0]
+                        break
+                    if not final and inv_no not in reached_invoices:
+                        waiting = True
+                        break
+                if waiting:
+                    still.append(rep)
+                    continue
+                if order_id is None:
+                    report.count("repairs skipped (measurement has no order)")
+                    continue
+                repairs_attached.append(rep["meas_nos"][0])
+                if (order_id, rep["reported_on"], rep["reason"]) in state["repairs"]:
+                    report.count("repairs already present (skipped)")
+                    continue
+                completed_at = rep["collected"] if isinstance(rep["collected"], dt.datetime) else None
+                insert_repair(order_id, rep["reason"], rep["reported_on"], rep["charge"],
+                              repair_status.get(rep["raw_status"], "open"), completed_at,
+                              rep["raw_status"] == "done")
+            pending_repairs = still
+
         steps = 0
+        previous_invoice = None
         for inv in workbook["invoices"]:
+            if previous_invoice is not None:
+                reached_invoices.add(previous_invoice)
+            previous_invoice = inv["invoice_number"]
+            flush_repairs(inv["invoice_date"])
             if inv["invoice_number"] in state["invoice_numbers"]:
                 report.count("invoices already present (skipped)")
                 continue
-            inv_key = invoice_customer_key(workbook, inv, source_by_no)
+            inv_key = invoice_customer_key(workbook, inv, owner_sources)
             if inv_key is None or inv_key not in customer_ids:
                 report.anomaly("invoices skipped (no identifiable customer)",
                                inv["invoice_number"])
@@ -1560,8 +1849,11 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
                 report.count("invoices left without orders (no usable measurements)")
                 continue
             thobs = inv["thobs"]
-            if isinstance(thobs, (int, float)) and int(thobs) > len(copies):
-                fills = int(thobs) - len(copies)
+            # Extra garments are counted against the receipt's listed numbers,
+            # not the ones that survived: a rejected measurement must not be
+            # replaced by a copy of the first valid one.
+            if isinstance(thobs, (int, float)) and int(thobs) > len(inv["meas_nos"]):
+                fills = int(thobs) - len(inv["meas_nos"])
                 copies.extend([copies[0]] * fills)
                 report.count("orders reusing first measurement (thobs > nos)", fills)
             prices = split_price(total, len(copies))
@@ -1670,105 +1962,12 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
         report.count("invoices+orders roundtrips", steps)
         advance_measurement_dates(cur, state, report)
 
-        # ---- repairs --------------------------------------------------------
-        # Repairs still use the workbook lookup: number -> receipt(s) listing
-        # it in this workbook -> orders on those receipts (created above or
-        # already in the DB from an earlier run).
-        meas_to_invoices = workbook["meas_to_invoices"]
-        repair_status = {"done": "completed", "ready": "in_progress"}
-        repair_rows = []
-        for rep in workbook["repairs"]:
-            if not rep["meas_nos"]:
-                report.count("repairs skipped (no measurement no)")
-                continue
-            candidates: list[str] = []
-            candidate_invoices: set[int] = set()
-            for inv_no in meas_to_invoices.get(rep["meas_nos"][0], []):
-                for order_id in order_by_invoice.get(inv_no, []):
-                    candidates.append(order_id)
-                    candidate_invoices.add(inv_no)
-            if not candidates:
-                report.count("repairs skipped (measurement has no order)")
-                continue
-            if len(candidate_invoices) > 1:
-                report.anomaly("repairs ambiguous (several receipts, first taken)",
-                               rep["meas_nos"][0])
-            order_id = candidates[0]
-            if (order_id, rep["reported_on"], rep["reason"]) in state["repairs"]:
-                report.count("repairs already present (skipped)")
-                continue
-            completed_at = None
-            if isinstance(rep["collected"], dt.datetime):
-                completed_at = rep["collected"]
-            repair_rows.append((
-                order_id,
-                rep["reason"],
-                rep["reported_on"],
-                rep["charge"],
-                repair_status.get(rep["raw_status"], "open"),
-                completed_at,
-                rep["raw_status"] == "done",
-            ))
-        # Every repair is billed on its own invoice (kind 'repair'), free ones
-        # included; the invoice is the only place the charge lives. The
-        # invoice copies the sale's branches and collection method. Like the
-        # sale invoices above, the charge is VAT-inclusive and a finished
-        # ("done") repair is recorded as paid in full with an unknown method.
-        # Imported records are not queued for customer notifications.
-        for (order_id, reason, reported_on, charge, status, completed_at,
-             paid) in repair_rows:
-            taxable = (charge / (1 + LEGACY_VAT_RATE)).quantize(
-                Decimal("0.01"), rounding=ROUND_HALF_UP)
-            issued = dt.datetime.combine(reported_on, dt.time())
-            cur.execute(
-                """
-                INSERT INTO invoices (
-                    kind, created_at, invoice_date, total_price, branch_id,
-                    issuing_branch_id, issuing_branch_name, collection_method,
-                    customer_id, vat_rate, taxable_amount, vat_amount
-                )
-                SELECT 'repair', %s, %s, %s, i.branch_id, i.issuing_branch_id,
-                       i.issuing_branch_name, i.collection_method,
-                       m.customer_id, %s, %s, %s
-                FROM orders o
-                JOIN invoices i ON i.id = o.invoice_id
-                JOIN measurements m ON m.id = o.measurement_id
-                WHERE o.id = %s
-                RETURNING id
-                """,
-                (issued, issued, charge, LEGACY_VAT_RATE, taxable,
-                 charge - taxable, order_id),
-            )
-            repair_invoice_id = cur.fetchone()[0]
-            cur.execute(
-                """
-                INSERT INTO invoice_items
-                    (invoice_id, kind, description, quantity, unit_price, line_total)
-                VALUES (%s, 'repair', %s, 1, %s, %s)
-                RETURNING id
-                """,
-                (repair_invoice_id, f"Repair — {reason}", charge, charge),
-            )
-            repair_item_id = cur.fetchone()[0]
-            if paid and charge > 0:
-                cur.execute(
-                    """
-                    INSERT INTO invoice_payments (invoice_id, order_id, amount, payment_type)
-                    VALUES (%s, NULL, %s, NULL)
-                    """,
-                    (repair_invoice_id, charge),
-                )
-            cur.execute(
-                """
-                INSERT INTO order_repairs
-                    (order_id, invoice_id, invoice_item_id, reason, reported_on,
-                     status, completed_at)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
-                """,
-                (order_id, repair_invoice_id, repair_item_id, reason, reported_on,
-                 status, completed_at),
-            )
-        report.count("repairs created", len(repair_rows))
+        # Repairs whose order never appeared (or that no sale preceded) go last.
+        flush_repairs(None, final=True)
+        for meas_no in repairs_attached:
+            with_orders = [n for n in meas_to_invoices.get(meas_no, []) if order_by_invoice.get(n)]
+            if len(with_orders) > 1:
+                report.anomaly("repairs ambiguous (several receipts, first taken)", meas_no)
 
 
 def main() -> int:
@@ -1814,12 +2013,12 @@ def main() -> int:
     report = Report()
     workbook = read_workbook(Path(args.workbook), report)
     report.write_parsing_report(args.parsing_report)
+    print(report.measurement_failure_summary())
     affected_rows = {(row["sheet"], row["row"]) for row in report.parsing_issues}
     print(f"Parsing report: {Path(args.parsing_report).resolve()} "
           f"({len(report.parsing_issues)} issues in {len(affected_rows)} rows)")
     apply_customer_identity(workbook, identity)
-    sources = {m["measurement_no"]: m for m in workbook["measurements"]}
-    identities = list(customer_display(workbook, sources)[0].values())
+    identities = list(customer_display(workbook, identity_map(workbook))[0].values())
     if args.dry_run:
         save_review(decisions_path, identity, identities)
     digest = hashlib.sha256(decisions_path.read_bytes()).hexdigest()

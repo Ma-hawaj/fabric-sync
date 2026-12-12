@@ -58,37 +58,23 @@ class ParsingReportTests(unittest.TestCase):
                              if key.startswith("Measurments: unparseable Chest:")), 10)
         self.assertEqual([r["row"] for r in report.parsing_issues], list(range(3, 18)))
         self.assertEqual(report.parsing_issues[-1]["cell"], "E17")
-        self.assertEqual(len(workbook["measurements"]), 15)
+        self.assertEqual(len(workbook["measurements"]), 0)  # every row failed: all discarded
+        stats = report.measurement_failures
+        self.assertEqual((stats["total"], stats["discarded"]), (15, 15))
+        self.assertEqual(stats["fields"]["Chest"], 15)
+        self.assertIn("15 of 15 measurement rows discarded (100.0%)",
+                      report.measurement_failure_summary())
         output = self.directory / "issues.csv"
         report.write_parsing_report(output)
         self.assertEqual(len(self.csv_rows(output)), 15)
-
-    def test_two_number_armhole_imports_both_numbers(self):
-        """A '22-33' armhole fills both armhole columns and is not an issue."""
-        del self.book["Measurments"]
-        sheet = self.book.create_sheet("Measurments")
-        sheet.append(["Measurement No", "Date", "Customer Name", "Customer Telephone",
-                      "Aram Hole"])
-        sheet.append([1, self.date, "Pair", "33333333", "22 ½-33"])
-        sheet.append([2, self.date, "Single", "33333334", 21])
-        sheet.append([3, self.date, "Bad", "33333335", "22-CANCEL"])
-        workbook, report = self.read()
-        values = {m["measurement_no"]: m["values"] for m in workbook["measurements"]}
-        self.assertEqual((values[1]["armhole"], values[1]["armhole_second"]),
-                         (Decimal("22.5"), Decimal("33")))
-        self.assertEqual((values[2]["armhole"], values[2]["armhole_second"]),
-                         (Decimal("21"), None))
-        self.assertEqual((values[3]["armhole"], values[3]["armhole_second"]), (None, None))
-        self.assertEqual([r["cell"] for r in report.parsing_issues], ["E4"])
-        self.assertEqual(report.numeric["Measurments: two-number Aram Hole imported"], 1)
 
     def test_multiple_bad_cells_include_owner_identifiers_and_original_values(self):
         """Multiple bad cells include owner identifiers and original values."""
         name = 'علي, "Ahmed"\nFamily'
         self.book["Measurments"].append([7, self.date, name, "33333333", "17-18", 45436])
         workbook, report = self.read()
-        self.assertIsNone(workbook["measurements"][0]["values"]["chest"])
-        self.assertIsNone(workbook["measurements"][0]["values"]["hip"])
+        self.assertEqual(workbook["measurements"], [])
+        self.assertEqual(sorted(report.measurement_failures["fields"]), ["Chest", "Hips"])
         self.assertEqual([r["cell"] for r in report.parsing_issues], ["E2", "F2"])
         self.assertEqual(report.parsing_issues[1]["issue"], "Outside NUMERIC(7,3) range")
         output = self.directory / "issues.csv"
@@ -100,7 +86,7 @@ class ParsingReportTests(unittest.TestCase):
         self.assertEqual(rows[0]["raw_value"], "17-18")
         self.assertEqual(rows[1]["raw_value"], "45436")
         self.assertEqual(rows[0]["workbook"], str(self.path.resolve()))
-        self.assertEqual(rows[0]["action"], "Value imported as NULL")
+        self.assertEqual(rows[0]["action"], "Measurement discarded")
         self.assertTrue(output.read_bytes().startswith(b"\xef\xbb\xbf"))
 
     def test_invalid_numbers_and_missing_dates_identify_skipped_rows(self):
@@ -113,7 +99,7 @@ class ParsingReportTests(unittest.TestCase):
         self.assertEqual(workbook["invoices"], [])
         self.assertEqual(workbook["measurements"], [])
         self.assertEqual({(r["sheet"], r["cell"]) for r in report.parsing_issues},
-                         {("New", "A2"), ("New", "B3"), ("New", "A4"), ("Measurments", "A2")})
+                         {("NEW", "A2"), ("NEW", "B3"), ("NEW", "A4"), ("Measurments", "A2")})
         self.assertTrue(all(r["action"] == "Row skipped" for r in report.parsing_issues))
         self.assertEqual(report.parsing_issues[0]["invoice_number"], "bad-invoice")
 
@@ -166,7 +152,7 @@ class ParsingReportTests(unittest.TestCase):
         self.assertEqual(workbook["invoices"][0]["meas_nos"], [])
         self.assertEqual(workbook["repairs"][0]["meas_nos"], [])
         self.assertEqual({(r["sheet"], r["cell"]) for r in report.parsing_issues},
-                         {("New", "E2"), ("Reparing", "B2")})
+                         {("NEW", "E2"), ("Reparing", "B2")})
 
     def test_valid_fractions_and_optional_blanks_are_not_issues(self):
         self.book["Measurments"].append([7, None, "Sheet", "33333333", "42 1/2", "55⅜"])
@@ -234,3 +220,126 @@ class ParsingReportTests(unittest.TestCase):
         for value in (float("nan"), float("inf"), Decimal("Infinity"), "NaN", "bad", True):
             with self.subTest(value=value):
                 self.assertIsNone(parse_money(value))
+
+    def test_known_sheet_conventions_are_imported_not_discarded(self):
+        """Cuffling '9 ½*3', shoulder '18 (3)', 'FITTING', trailing D and inches."""
+        from ingest_xlsm import clean_measurement_cell
+        self.assertEqual(clean_measurement_cell("Cuffling", "9 ½*3"), ("9 ½", {"cuff_width": "3"}, []))
+        self.assertEqual(clean_measurement_cell("Shoulder", "18 (2 ¾)"), ("18", {"shoulder_down": "2 ¾"}, []))
+        self.assertEqual(clean_measurement_cell("Button", "Fiting"), (None, {}, []))
+        self.assertEqual(clean_measurement_cell("Aram Hole", "FITTING"), (None, {}, []))
+        self.assertEqual(clean_measurement_cell("Open Fold", "3 ½ D")[0], "3 ½")
+        self.assertEqual(clean_measurement_cell("Button Fold", "3D")[0], "3")
+        self.assertEqual(clean_measurement_cell("Neck Width", "1 INCH")[0], "1")
+        self.assertEqual(clean_measurement_cell("Neck Width", "NECK DOWN"), (None, {}, ["Neck down"]))
+        # Not extended beyond the agreed fields.
+        self.assertEqual(clean_measurement_cell("Chest", "FITTING")[0], "FITTING")
+
+    def test_combined_cells_fill_their_columns(self):
+        del self.book["Measurments"]
+        sheet = self.book.create_sheet("Measurments")
+        sheet.append(["Measurement No", "Date", "Customer Name", "Customer Telephone",
+                      "Cuffling", "Shoulder", "Neck Width", "Button", "Cuff Width"])
+        sheet.append([1, self.date, "A", "33333333", "9 ½*3", "18 (3)", "DOWN", "FITTING", None])
+        sheet.append([2, self.date, "B", "33333334", "9*3", 18, 1, 40, 4])
+        workbook, report = self.read()
+        v = {m["measurement_no"]: m["values"] for m in workbook["measurements"]}
+        self.assertEqual((v[1]["cuff_size"], v[1]["cuff_width"]), (Decimal("9.5"), Decimal("3")))
+        self.assertEqual((v[1]["shoulder"], v[1]["shoulder_down"]), (Decimal("18"), Decimal("3")))
+        self.assertEqual((v[1]["neck_width"], v[1]["bottom"], v[1]["notes"]), (None, None, "Neck down"))
+        self.assertEqual(v[2]["cuff_width"], Decimal("4"))  # the sheet's own cell wins
+        self.assertEqual(report.measurement_failures["discarded"], 0)
+
+
+    def test_armhole_is_kept_as_text_and_shoulder_variants_split(self):
+        from ingest_xlsm import clean_measurement_cell, text_measurement
+        arm = lambda v: text_measurement(clean_measurement_cell("Aram Hole", v)[0])
+        self.assertEqual(arm("18  ½*21  ½"), "18 ½*21 ½")
+        self.assertEqual(arm("19 = 22"), "19 = 22")
+        self.assertEqual(arm("9  ¾ - 1O  ¾"), "9 ¾ - 10 ¾")
+        self.assertEqual(arm("22"), "22")
+        self.assertIsNone(arm("FITTING"))
+        self.assertEqual(clean_measurement_cell("Shoulder", "17 ¼ - 3")[:2], ("17 ¼", {"shoulder_down": "3"}))
+        self.assertEqual(clean_measurement_cell("Shoulder", "18 * 3")[:2], ("18", {"shoulder_down": "3"}))
+    def test_sums_pairs_and_ranges_are_kept_as_text(self):
+        """Bottom, sleeve length and sleeve half keep what the sheet wrote."""
+        del self.book["Measurments"]
+        sheet = self.book.create_sheet("Measurments")
+        sheet.append(["Measurement No", "Date", "Customer Name", "Customer Telephone",
+                      "Button", "Sleeve Length", "Sleeve Haff"])
+        sheet.append([1, self.date, "A", "33333333", "30 + 5  ½", "R23/L26", "7 - 17  ½"])
+        sheet.append([2, self.date, "B", "33333334", "LOSE", "26/26  ½", 8])
+        sheet.append([3, self.date, "C", "33333335", 29.25, 25, "FITTING"])
+        sheet.append([4, self.date, "D", "33333336", "FITTING", 25, 45918])
+        workbook, report = self.read()
+        v = {m["measurement_no"]: m["values"] for m in workbook["measurements"]}
+        self.assertEqual((v[1]["bottom"], v[1]["sleeve_length"], v[1]["sleeve_half"]),
+                         ("30 + 5 ½", "R23/L26", "7 - 17 ½"))
+        self.assertEqual((v[2]["bottom"], v[2]["sleeve_length"], v[2]["sleeve_half"]),
+                         ("LOSE", "26/26 ½", "8"))
+        self.assertEqual((v[3]["bottom"], v[3]["sleeve_length"]), ("29 ¼", "25"))
+        self.assertNotIn(4, v)  # an Excel date serial in Sleeve Haff discards the row
+        self.assertEqual(sorted(report.measurement_failures["fields"]), ["Sleeve Haff"])
+
+    def test_discarded_measurement_still_counts_for_a_saved_name_choice(self):
+        """A person whose only measurement is discarded keeps matching saved choices."""
+        from customer_identity import CustomerIdentity, canon_key
+        from ingest_xlsm import apply_customer_identity, Report, read_workbook
+        del self.book["Measurments"]
+        sheet = self.book.create_sheet("Measurments")
+        sheet.append(["Measurement No", "Date", "Customer Name", "Customer Telephone",
+                      "Chest", "Hips"])
+        sheet.append([1, self.date, "Emad Hassan", "33333333", 41, "SHIRT"])  # discarded
+        sheet.append([2, self.date, "Mahmood", "33333333", 30, 32])
+        sheet.append([3, self.date, "Sayed Habib", "33333333", 26, 28])
+        # Emad also appears as the contact on a receipt.
+        self.book["New"].append([100, self.date, "Emad Hassan", "33333333", "1",
+                                 100, 0, 0, 100, None, None])
+        workbook, report = self.read()
+        self.assertEqual({m["name"] for m in workbook["measurements"]}, {"Mahmood", "Sayed Habib"})
+        self.assertEqual([m["name"] for m in workbook["discarded_measurements"]], ["Emad Hassan"])
+        saved = [{"phone": "+97333333333", "names": ["Emad Hassan"], "decision": "name",
+                  "name": "Emad Hassan"}]
+        identity = CustomerIdentity(saved, canon_key)
+        apply_customer_identity(workbook, identity)
+        self.assertEqual(identity.name_questions, [])
+
+    def test_discarded_measurement_still_owns_its_receipt_and_number(self):
+        """An anonymous receipt and the legacy customer number survive a discard."""
+        from ingest_xlsm import (Report, identity_map, invoice_customer_key,
+                                 legacy_customer_numbers)
+        del self.book["Measurments"]
+        sheet = self.book.create_sheet("Measurments")
+        sheet.append(["Measurement No", "Date", "Customer Name", "Customer Telephone",
+                      "Chest", "Hips"])
+        sheet.append([9000, self.date, "Ali", "33333333", 42, "SHIRT"])  # discarded
+        self.book["New"].append([101, self.date, None, None, "9000", 30, 0, 0, 30, None, None])
+        workbook, _ = self.read()
+        numbers, reserved = legacy_customer_numbers(workbook, Report())
+        invoice = workbook["invoices"][0]
+        owner = invoice_customer_key(workbook, invoice, identity_map(workbook))
+        self.assertIsNotNone(owner)
+        self.assertEqual(numbers[owner], 9000)
+        self.assertEqual(reserved, 9000)
+        self.assertEqual(workbook["measurements"], [])
+
+    def test_range_check_rounds_and_counts_a_field_once(self):
+        """9999.9999 would overflow NUMERIC(7,3) after rounding; one cell counts once."""
+        del self.book["Measurments"]
+        sheet = self.book.create_sheet("Measurments")
+        sheet.append(["Measurement No", "Date", "Customer Name", "Customer Telephone",
+                      "Chest", "Cuffling"])
+        sheet.append([1, self.date, "A", "33333331", "9999.9999", None])
+        sheet.append([2, self.date, "B", "33333332", 40, "9*9999.9999"])
+        sheet.append([3, self.date, "C", "33333333", 40, "bad*bad"])
+        workbook, report = self.read()
+        self.assertEqual(workbook["measurements"], [])
+        self.assertEqual(report.measurement_failures["fields"], {"Chest": 1, "Cuffling": 2})
+
+
+class MergeNotesTests(unittest.TestCase):
+    def test_remarks_from_shared_snapshots_are_kept_once(self):
+        from ingest_xlsm import merge_notes
+        self.assertEqual(merge_notes(None, None), None)
+        self.assertEqual(merge_notes("Neck down", None), "Neck down")
+        self.assertEqual(merge_notes("Neck down", "Neck down; Fit loose"), "Neck down; Fit loose")

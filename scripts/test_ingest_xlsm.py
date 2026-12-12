@@ -22,7 +22,6 @@ from ingest_xlsm import (
     invoice_customer_key, legacy_customer_numbers, measurement_customer_key,
     measurement_signature, measurement_values_signature, MEASUREMENT_MATCH_COLS,
     consolidate_existing_measurements, norm_payment_type, parse_measurement,
-    parse_measurement_pair,
     perform_insert, read_workbook, report_measurement_consolidation,
 )
 
@@ -173,20 +172,6 @@ class ParseMeasurementTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertEqual(parse_measurement(text), (None, False))
 
-    def test_two_number_measurements(self):
-        for text, first, second in [("22-33", "22", "33"), ("22 - 33", "22", "33"),
-                                    ("22 ½-33", "22.5", "33"), ("22–33 ¼", "22", "33.25")]:
-            with self.subTest(text=text):
-                self.assertEqual(parse_measurement_pair(text),
-                                 (Decimal(first), Decimal(second), True))
-        # A single number or a blank parses exactly as parse_measurement does.
-        self.assertEqual(parse_measurement_pair("22 ½"), (Decimal("22.5"), None, True))
-        self.assertEqual(parse_measurement_pair(22), (Decimal("22"), None, True))
-        self.assertEqual(parse_measurement_pair(None), (None, None, True))
-        for text in ["22-", "-33", "22-CANCEL", "22-33-44", "CANCEL"]:
-            with self.subTest(text=text):
-                self.assertEqual(parse_measurement_pair(text), (None, None, False))
-
     def test_rerun_signatures_preserve_eighths_and_ignore_scale(self):
         date = dt.date(2026, 5, 1)
         def signature(value):
@@ -292,8 +277,8 @@ class ReadWorkbookTests(unittest.TestCase):
         self.assertEqual([inv["invoice_number"] for inv in actual["invoices"]],
                          [101, 102, 103])
         # Empty Excel strings load as None, retaining the existing anomaly.
-        self.assertEqual(report.numeric["New: dated row without invoice number"], 2)
-        self.assertEqual(report.numeric["New: invalid invoice number skipped"], 3)
+        self.assertEqual(report.numeric["NEW: dated row without invoice number"], 2)
+        self.assertEqual(report.numeric["NEW: invalid invoice number skipped"], 3)
         self.assertIn("not-a-number", report.summary("workbook"))
 
     def test_invalid_measurement_numbers_are_reported_and_valid_rows_unchanged(self):
@@ -482,7 +467,7 @@ class ReadWorkbookTests(unittest.TestCase):
         actual, _ = self.read()
         self.assertEqual(len(actual["measurements"]), 3)
         for measurement in actual["measurements"]:
-            self.assertEqual(measurement["values"]["bottom"], Decimal("29"))
+            self.assertEqual(measurement["values"]["bottom"], "29")
             self.assertEqual(
                 measurement["values"]["bottom_fold"], Decimal("3"))
             self.assertNotIn("button", measurement["values"])
@@ -494,10 +479,12 @@ class ReadWorkbookTests(unittest.TestCase):
             [8, self.date, "Customer", "33333333", "42 3/8", "29¾", "3⅞"],
         ]
         actual, _ = self.read(measurements=rows)
-        expected = [("42.5", "29.25", "3.125"), ("42.375", "29.75", "3.875")]
+        expected = [("42.5", "29 ¼", "3.125"), ("42.375", "29 ¾", "3.875")]
         for measurement, values in zip(actual["measurements"], expected, strict=True):
             for key, value in zip(["chest", "bottom", "bottom_fold"], values):
-                self.assertEqual(measurement["values"][key], Decimal(value))
+                # Bottom is free text, written the way the app shows it.
+                want = value if key == "bottom" else Decimal(value)
+                self.assertEqual(measurement["values"][key], want)
 
 
 @unittest.skipUnless(os.environ.get("TEST_DATABASE_URL"),
@@ -910,6 +897,8 @@ class DatabaseIntegrationTests(unittest.TestCase):
             cur.execute("SELECT column_name FROM information_schema.columns "
                         "WHERE table_schema=current_schema() AND table_name='measurements'")
             actual = {row[0] for row in cur.fetchall()} - {"id", "customer_id", "measurement_date", "measurement_number"}
+            # Notes are free-form remarks, not part of the measured set.
+            actual -= {"notes"}
             self.assertEqual(actual, set(MEASUREMENT_MATCH_COLS))
             cur.execute("INSERT INTO branch(name,produces_orders) VALUES('Full comparison',TRUE) RETURNING id")
             branch = cur.fetchone()[0]

@@ -22,7 +22,7 @@ const measurement: Measurement = {
   frontHeight: 48,
   shoulder: 18,
   chest: 42,
-  sleeveLength: 25,
+  sleeveLength: '25',
   foWidth: 3,
   frontPocketLengthByWidth: '12×8',
   sidePocket: 9,

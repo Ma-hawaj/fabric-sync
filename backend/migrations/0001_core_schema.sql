@@ -186,23 +186,24 @@ CREATE TABLE measurements (
     hip NUMERIC(7, 3),
     shoulder NUMERIC(7, 3),
     shoulder_down NUMERIC(7, 3),
-    sleeve_length NUMERIC(7, 3),
+    -- Free text: the sheet writes two sleeves ("26/26 ½") or notes.
+    sleeve_length TEXT,
     neck_size NUMERIC(7, 3),
     open_hand NUMERIC(7, 3),
     chest_up NUMERIC(7, 3),
     cuff_width NUMERIC(7, 3),
     cuff_size NUMERIC(7, 3),
     neck_width NUMERIC(7, 3),
-    armhole NUMERIC(7, 3),
-    -- Armhole is sometimes written as two numbers ("22-33"); this is the
-    -- optional second one.
-    armhole_second NUMERIC(7, 3),
+    -- Free text: armholes are sometimes written as two numbers ("22 - 33").
+    armhole TEXT,
     fo_width NUMERIC(7, 3),
     fo NUMERIC(7, 3),
-    bottom NUMERIC(7, 3),
+    -- Free text: bottom widths are often written as sums ("30 + 5 ½").
+    bottom TEXT,
     bottom_fold NUMERIC(7, 3),
     full_body NUMERIC(7, 3),
-    sleeve_half NUMERIC(7, 3),
+    -- Free text: written as a range ("7 - 17 ½").
+    sleeve_half TEXT,
     open_fold NUMERIC(7, 3),
     front_pocket_length NUMERIC(7, 3),
     front_pocket_length_by_width TEXT,
@@ -215,6 +216,9 @@ CREATE TABLE measurements (
     -- new write has to set them (see validate_measurement).
     type TEXT CHECK (type IN ('body', 'thobe', 'sample')),
     fit TEXT,
+    -- Free-form remarks. The legacy import keeps what a cell said before it
+    -- was reduced to a number here (e.g. a sleeve half written "7 - 17 ½").
+    notes TEXT,
     CONSTRAINT measurements_number_positive CHECK (measurement_number > 0),
     CONSTRAINT measurements_customer_number_key UNIQUE (customer_id, measurement_number)
 );
