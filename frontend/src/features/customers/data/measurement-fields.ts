@@ -74,7 +74,7 @@ export const MEASUREMENT_FIELDS: MeasurementField[] = [
     name: 'sleeveLength',
     label: 'Sleeve Length',
     group: 'body',
-    input: NUMBER,
+    input: { kind: 'pair', second: 'sleeveLengthSecond' },
   },
   { name: 'sleeveHalf', label: 'Sleeve Half', group: 'body', input: NUMBER },
   { name: 'openHand', label: 'Open Hand', group: 'body', input: NUMBER },

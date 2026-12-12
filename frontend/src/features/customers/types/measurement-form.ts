@@ -33,6 +33,7 @@ export interface MeasurementDraft {
   shoulder: NumberInput
   shoulderDown: NumberInput
   sleeveLength: NumberInput
+  sleeveLengthSecond: NumberInput
   neckSize: NumberInput
   openHand: NumberInput
   chestUp: NumberInput
@@ -71,6 +72,7 @@ export function createEmptyMeasurement(): MeasurementDraft {
     shoulder: '',
     shoulderDown: '',
     sleeveLength: '',
+    sleeveLengthSecond: '',
     neckSize: '',
     openHand: '',
     chestUp: '',

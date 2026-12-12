@@ -187,6 +187,8 @@ CREATE TABLE measurements (
     shoulder NUMERIC(7, 3),
     shoulder_down NUMERIC(7, 3),
     sleeve_length NUMERIC(7, 3),
+    -- Sleeves can differ (left and right): the optional second length.
+    sleeve_length_second NUMERIC(7, 3),
     neck_size NUMERIC(7, 3),
     open_hand NUMERIC(7, 3),
     chest_up NUMERIC(7, 3),
@@ -215,6 +217,9 @@ CREATE TABLE measurements (
     -- new write has to set them (see validate_measurement).
     type TEXT CHECK (type IN ('body', 'thobe', 'sample')),
     fit TEXT,
+    -- Free-form remarks. The legacy import keeps what a cell said before it
+    -- was reduced to a number here (e.g. a sleeve half written "7 - 17 ½").
+    notes TEXT,
     CONSTRAINT measurements_number_positive CHECK (measurement_number > 0),
     CONSTRAINT measurements_customer_number_key UNIQUE (customer_id, measurement_number)
 );

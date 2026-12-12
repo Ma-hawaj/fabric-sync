@@ -265,7 +265,7 @@ class ParsingReportTests(unittest.TestCase):
         v = {m["measurement_no"]: m["values"] for m in workbook["measurements"]}
         self.assertEqual((v[1]["cuff_size"], v[1]["cuff_width"]), (Decimal("9.5"), Decimal("3")))
         self.assertEqual((v[1]["shoulder"], v[1]["shoulder_down"]), (Decimal("18"), Decimal("3")))
-        self.assertEqual((v[1]["neck_width"], v[1]["bottom"], v[1]["fit"]), (None, None, "Neck down"))
+        self.assertEqual((v[1]["neck_width"], v[1]["bottom"], v[1]["notes"]), (None, None, "Neck down"))
         self.assertEqual(v[2]["cuff_width"], Decimal("4"))  # the sheet's own cell wins
         self.assertEqual(report.measurement_failures["discarded"], 0)
 
@@ -280,11 +280,23 @@ class ParsingReportTests(unittest.TestCase):
         self.assertEqual(clean_measurement_cell("Shoulder", "17 ¼ - 3")[:2], ("17 ¼", {"shoulder_down": "3"}))
         self.assertEqual(clean_measurement_cell("Shoulder", "18 * 3")[:2], ("18", {"shoulder_down": "3"}))
 
-    def test_two_sleeve_lengths_keep_the_longer_and_the_original_text(self):
+    def test_two_sleeve_lengths_fill_both_columns_and_the_notes(self):
         from ingest_xlsm import clean_measurement_cell
         self.assertEqual(clean_measurement_cell("Sleeve Length", "26/26  ½"),
-                         (Decimal("26.5"), {}, ["Sleeve length as written: 26/26 ½"]))
-        self.assertEqual(clean_measurement_cell("Sleeve Length", "R23/L26")[0], Decimal("26"))
-        self.assertEqual(clean_measurement_cell("Sleeve Length", "L - 25 , R - 22")[0], Decimal("25"))
+                         (Decimal("26"), {"sleeve_length_second": Decimal("26.5")},
+                          ["Sleeve length as written: 26/26 ½"]))
+        # Labelled sides are stored left first, whatever order they were written in.
+        first, extra, _ = clean_measurement_cell("Sleeve Length", "R23/L26")
+        self.assertEqual((first, extra["sleeve_length_second"]), (Decimal("26"), Decimal("23")))
+        first, extra, _ = clean_measurement_cell("Sleeve Length", "L - 25 , R - 22")
+        self.assertEqual((first, extra["sleeve_length_second"]), (Decimal("25"), Decimal("22")))
         # Too far apart to be two sleeves: left for the parser to reject.
         self.assertEqual(clean_measurement_cell("Sleeve Length", "23 ½/34")[0], "23 ½/34")
+
+    def test_sleeve_half_keeps_the_second_number_and_the_original(self):
+        from ingest_xlsm import clean_measurement_cell
+        self.assertEqual(clean_measurement_cell("Sleeve Haff", "7 - 17  ½"),
+                         ("17 ½", {}, ["Sleeve half as written: 7 - 17 ½"]))
+        self.assertEqual(clean_measurement_cell("Sleeve Haff", "1O - 14")[0], "14")
+        self.assertEqual(clean_measurement_cell("Sleeve Haff", "10 = 14")[0], "14")
+        self.assertEqual(clean_measurement_cell("Sleeve Haff", "9")[0], "9")

@@ -328,6 +328,12 @@ def parse_measurement_pair(value: object) -> tuple[Decimal | None, Decimal | Non
     return None, None, False
 
 
+def measured(measurement: dict) -> dict:
+    """A measurement's values without the free-text notes, which say nothing
+    about whose measurement it is or whether it holds any."""
+    return {k: v for k, v in measurement.get("values", {}).items() if k != "notes"}
+
+
 def customer_key(workbook, name, phone):
     """Resolve a workbook contact with its configured identity policy when available."""
     identity = workbook.get("customer_identity")
@@ -375,15 +381,15 @@ def apply_customer_identity(workbook, identity, state=None):
         records.append({"name": display.get(key, (key[0], key[1]))[0], "phone": key[1],
                         "measurementNo": measurement["measurement_no"],
                         "date": date.isoformat() if hasattr(date, "isoformat") else str(date or ""),
-                        "values": {k: str(v) for k, v in measurement.get("values", {}).items() if v is not None}})
+                        "values": {k: str(v) for k, v in measured(measurement).items() if v is not None}})
 
     for measurement in workbook["measurements"]:
-        if any(v is not None for v in measurement.get("values", {}).values()):
+        if any(v is not None for k, v in measured(measurement).items() if k != "notes"):
             add_record(measurement, measurement["key"])
     for invoice in workbook["invoices"]:
         for no in invoice["meas_nos"]:
             measurement = sources.get(no)
-            if measurement and any(v is not None for v in measurement.get("values", {}).values()):
+            if measurement and any(v is not None for k, v in measured(measurement).items() if k != "notes"):
                 key = measurement_customer_key(workbook, measurement, invoice)
                 add_record(measurement, key or invoice_customer_key(workbook, invoice, sources))
     # A measured person already in the database also protects a shared phone.
@@ -406,7 +412,7 @@ def apply_customer_identity(workbook, identity, state=None):
             continue
         for no in invoice["meas_nos"]:
             measurement = sources.get(no)
-            if measurement and any(v is not None for v in measurement.get("values", {}).values()):
+            if measurement and any(v is not None for k, v in measured(measurement).items() if k != "notes"):
                 owner = measurement_customer_key(workbook, measurement, invoice)
                 if owner:
                     referenced_owners[contact].add(owner)
@@ -432,7 +438,7 @@ def measurement_customer_key(workbook, measurement, invoice=None):
 def invoice_customer_key(workbook, invoice, sources):
     """Use the sole referenced measurement owner, or resolve the receipt contact."""
     owners = {key for no in invoice["meas_nos"] if no in sources
-              if any(v is not None for v in sources[no].get("values", {}).values())
+              if any(v is not None for v in measured(sources[no]).values())
               if (key := measurement_customer_key(workbook, sources[no], invoice)) is not None}
     if len(owners) == 1:
         return next(iter(owners))
@@ -641,10 +647,12 @@ def clean_measurement_cell(src: str, raw: object) -> tuple[object, dict, list[st
     * Cuffling: '9 ½*3' is cuff size * cuff width.
     * Shoulder: '18 (3)', '18 - 3', '18 * 3' are shoulder (shoulder drop).
     * Sleeve Length: two lengths for the left and right sleeve ('26/26 ½',
-      'R23/L26', 'L - 25 , R - 22'). The record has one sleeve length, so the
-      longer is stored (a garment can be taken in, not let out) and the cell
-      as written goes to the ``fit`` note. Lengths more than 3 apart are a
-      typo, not two sleeves, and stay unparseable.
+      'R23/L26', 'L - 25 , R - 22') fill sleeve_length and
+      sleeve_length_second (left first when labelled, else as written), and
+      the cell as written goes to the ``notes`` text. Lengths more than 3
+      apart are a typo, not two sleeves, and stay unparseable.
+    * Sleeve Haff: '7 - 17 ½' keeps only the second number; the cell as
+      written goes to ``notes``.
     * Aram Hole: a letter O typed for a zero ('1O ¾', '2o - 24') is a zero.
     """
     if not isinstance(raw, str):
@@ -675,6 +683,7 @@ def clean_measurement_cell(src: str, raw: object) -> tuple[object, dict, list[st
     if src == "Sleeve Length":
         sides = re.findall(r"([LR])\s*-?\s*([^LR,/&]+)", s, re.I)
         if len(sides) == 2 and {k.upper() for k, _ in sides} == {"L", "R"}:
+            sides.sort(key=lambda side: side[0].upper())  # left first
             parts = [v for _, v in sides]
         else:
             parts = re.split(r"\s*[/&]\s*", s)
@@ -683,7 +692,12 @@ def clean_measurement_cell(src: str, raw: object) -> tuple[object, dict, list[st
             b, b_ok = parse_measurement(parts[1].strip(" ,"))
             if (a_ok and b_ok and a is not None and b is not None
                     and abs(a - b) <= 3):
-                return max(a, b), {}, [f"Sleeve length as written: {s}"]
+                return a, {"sleeve_length_second": b}, [f"Sleeve length as written: {s}"]
+    if src == "Sleeve Haff":
+        fixed = re.sub(r"(?<=\d)[Oo]", "0", s)
+        m = re.fullmatch(r"(.+?)\s*[-=]\s*(.+)", fixed)
+        if m and parse_measurement(m.group(1))[1] and parse_measurement(m.group(2))[1]:
+            return m.group(2), {}, [f"Sleeve half as written: {s}"]
     if src == "Aram Hole":
         fixed = re.sub(r"(?<=\d)[Oo]", "0", s).rstrip(". ")
         if fixed != s:
@@ -823,7 +837,8 @@ def read_workbook(path: Path, report: Report) -> dict:
         values = {}
         values["armhole_second"] = None
         values["shoulder_down"] = None
-        values["fit"] = None
+        values["sleeve_length_second"] = None
+        values["notes"] = None
         extras: dict[str, Decimal] = {}
         row_notes: list[str] = []
         for src, dst in MEASUREMENT_NUMERIC.items():
@@ -865,7 +880,7 @@ def read_workbook(path: Path, report: Report) -> dict:
                 else:
                     extras[extra_dst] = extra
         if row_notes:
-            values["fit"] = "; ".join(dict.fromkeys(row_notes))
+            values["notes"] = "; ".join(dict.fromkeys(row_notes))
         # A second value fills its column only when the sheet's own column for
         # it is empty; the sheet's explicit cell wins a disagreement.
         for dst, extra in extras.items():
@@ -1023,13 +1038,12 @@ MEASUREMENT_VALUE_COLS = (
     "mobile_pocket_length_by_width",
     "side_pocket_length_by_width",
     "armhole_second",
+    "sleeve_length_second",
     "shoulder_down",
-    "fit",
 )
 
 
 MEASUREMENT_TEXT_COLS = frozenset({
-    "fit",
     "front_pocket_length_by_width",
     "mobile_pocket_length_by_width",
     "side_pocket_length_by_width",
@@ -1037,7 +1051,7 @@ MEASUREMENT_TEXT_COLS = frozenset({
 
 # Include fields absent from the legacy workbook so app-created measurements
 # with extra body details, type or fit are never mistaken for an exact match.
-MEASUREMENT_MATCH_COLS = (*MEASUREMENT_VALUE_COLS, "side_pocket", "type")
+MEASUREMENT_MATCH_COLS = (*MEASUREMENT_VALUE_COLS, "side_pocket", "type", "fit")
 MEASUREMENT_MATCH_TEXT_COLS = MEASUREMENT_TEXT_COLS | {"type", "fit"}
 
 
@@ -1106,7 +1120,7 @@ def load_db_state(conn) -> dict:
                 front_pocket_length_by_width,
                 mobile_pocket_length_by_width,
                 side_pocket_length_by_width,
-                armhole_second,
+                armhole_second, sleeve_length_second,
                 shoulder_down, side_pocket, type, fit
             FROM measurements
             ORDER BY customer_id, measurement_number, id
@@ -1252,11 +1266,11 @@ MEASUREMENT_COLUMNS = """(
                 front_pocket_length_by_width,
                 mobile_pocket_length_by_width,
                 side_pocket_length_by_width,
-                armhole_second, shoulder_down, fit
+                armhole_second, sleeve_length_second, shoulder_down, notes
             )"""
 MEASUREMENT_PLACEHOLDERS = """(
                 %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,
-                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
+                %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s
             )"""
 
 
@@ -1292,14 +1306,15 @@ def measurement_params(customer_id: str, m: dict) -> tuple:
         v["mobile_pocket_length_by_width"],
         v["side_pocket_length_by_width"],
         v.get("armhole_second"),
+        v.get("sleeve_length_second"),
         v.get("shoulder_down"),
-        v.get("fit"),
+        v.get("notes"),
     )
 
 
 def has_usable_values(m: dict) -> bool:
     """Whether a sheet row contributes a measurement or design to an order."""
-    if any(v is not None for v in m["values"].values()):
+    if any(v is not None for k, v in m["values"].items() if k != "notes"):
         return True
     return any(v is not None for v in m["design"].values())
 
@@ -1311,7 +1326,7 @@ def has_stored_values(m: dict) -> bool:
     on orders, which a standalone row never gets, so importing one would
     store a customer + date with every value NULL.
     """
-    return any(v is not None for v in m["values"].values())
+    return any(v is not None for k, v in m["values"].items() if k != "notes")
 
 
 def report_measurement_consolidation(workbook, report):

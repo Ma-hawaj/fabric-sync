@@ -18,6 +18,7 @@ export interface Measurement {
   shoulder?: number | null
   shoulderDown?: number | null
   sleeveLength?: number | null
+  sleeveLengthSecond?: number | null
   neckSize?: number | null
   openHand?: number | null
 

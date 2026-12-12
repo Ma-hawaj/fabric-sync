@@ -34,6 +34,7 @@ function measurementToDraft(
     shoulder: measurement.shoulder ?? '',
     shoulderDown: measurement.shoulderDown ?? '',
     sleeveLength: measurement.sleeveLength ?? '',
+    sleeveLengthSecond: measurement.sleeveLengthSecond ?? '',
     neckSize: measurement.neckSize ?? '',
     openHand: measurement.openHand ?? '',
     chestUp: measurement.chestUp ?? '',

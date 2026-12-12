@@ -10,7 +10,7 @@ use serde::Serialize;
 
 use crate::{
     config::InvoiceBranding,
-    document::{format_armhole, format_datetime, format_measurement},
+    document::{format_datetime, format_measurement, format_pair},
     error::AppError,
     features::customers::types::Measurement,
     state::AppState,
@@ -100,12 +100,6 @@ fn measurement_changes(
         ("chestUp", "Chest (Upper)", before.chest_up, after.chest_up),
         ("waist", "Waist", before.waist, after.waist),
         ("hip", "Hip", before.hip, after.hip),
-        (
-            "sleeveLength",
-            "Sleeve Length",
-            before.sleeve_length,
-            after.sleeve_length,
-        ),
         ("neckSize", "Neck Size", before.neck_size, after.neck_size),
         ("openHand", "Open Hand", before.open_hand, after.open_hand),
         (
@@ -164,17 +158,32 @@ fn measurement_changes(
         }
     }
 
-    // Armhole can be two numbers ("22-33"), so it is compared and printed as
-    // the pair: a change to either number lists the whole value once.
-    let armhole_before = format_armhole(before.armhole, before.armhole_second);
-    let armhole_after = format_armhole(after.armhole, after.armhole_second);
-    if armhole_before != armhole_after {
-        changes.push(MeasurementChange {
-            field: "armhole",
-            label: "Armhole",
-            before: display_text(&armhole_before),
-            after: display_text(&armhole_after),
-        });
+    // Armhole and sleeve length can each be two numbers ("22-33"), so they are
+    // compared and printed as the pair: a change to either number lists the
+    // whole value once.
+    let pairs = [
+        (
+            "sleeveLength",
+            "Sleeve Length",
+            format_pair(before.sleeve_length, before.sleeve_length_second),
+            format_pair(after.sleeve_length, after.sleeve_length_second),
+        ),
+        (
+            "armhole",
+            "Armhole",
+            format_pair(before.armhole, before.armhole_second),
+            format_pair(after.armhole, after.armhole_second),
+        ),
+    ];
+    for (field, label, pair_before, pair_after) in pairs {
+        if pair_before != pair_after {
+            changes.push(MeasurementChange {
+                field,
+                label,
+                before: display_text(&pair_before),
+                after: display_text(&pair_after),
+            });
+        }
     }
 
     let texts: [(&'static str, &'static str, &Option<String>, &Option<String>); 3] = [
@@ -286,6 +295,7 @@ mod tests {
             shoulder: None,
             shoulder_down: None,
             sleeve_length: None,
+            sleeve_length_second: None,
             neck_size: None,
             open_hand: None,
             chest_up: None,

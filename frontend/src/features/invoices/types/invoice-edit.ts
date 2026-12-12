@@ -14,6 +14,7 @@ export interface InvoiceEditMeasurement {
   shoulder: number | null
   shoulderDown: number | null
   sleeveLength: number | null
+  sleeveLengthSecond?: number | null
   neckSize: number | null
   openHand: number | null
   chestUp: number | null

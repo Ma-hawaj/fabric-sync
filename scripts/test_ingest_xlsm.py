@@ -910,6 +910,8 @@ class DatabaseIntegrationTests(unittest.TestCase):
             cur.execute("SELECT column_name FROM information_schema.columns "
                         "WHERE table_schema=current_schema() AND table_name='measurements'")
             actual = {row[0] for row in cur.fetchall()} - {"id", "customer_id", "measurement_date", "measurement_number"}
+            # Notes are free-form remarks, not part of the measured set.
+            actual -= {"notes"}
             self.assertEqual(actual, set(MEASUREMENT_MATCH_COLS))
             cur.execute("INSERT INTO branch(name,produces_orders) VALUES('Full comparison',TRUE) RETURNING id")
             branch = cur.fetchone()[0]

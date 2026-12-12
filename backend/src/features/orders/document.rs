@@ -15,7 +15,7 @@ use serde::Serialize;
 use crate::{
     config::InvoiceBranding,
     document::{
-        format_amount, format_armhole, format_date, format_datetime, format_measurement, CURRENCY,
+        format_amount, format_date, format_datetime, format_measurement, format_pair, CURRENCY,
     },
     error::AppError,
     features::design_options::{service as design_catalog, types::DesignAsset as CatalogAsset},
@@ -333,13 +333,15 @@ fn formatted_measurement(detail: &OrderDetail) -> BTreeMap<String, String> {
     push_number(&mut values, "chestUp", m.chest_up);
     push_number(&mut values, "waist", m.waist);
     push_number(&mut values, "hip", m.hip);
-    push_number(&mut values, "sleeveLength", m.sleeve_length);
+    if let Some(sleeve) = format_pair(m.sleeve_length, m.sleeve_length_second) {
+        values.insert("sleeveLength".to_string(), sleeve);
+    }
     push_number(&mut values, "neckSize", m.neck_size);
     push_number(&mut values, "neckWidth", m.neck_width);
     push_number(&mut values, "openHand", m.open_hand);
     push_number(&mut values, "cuffWidth", m.cuff_width);
     push_number(&mut values, "cuffSize", m.cuff_size);
-    if let Some(armhole) = format_armhole(m.armhole, m.armhole_second) {
+    if let Some(armhole) = format_pair(m.armhole, m.armhole_second) {
         values.insert("armhole".to_string(), armhole);
     }
     push_number(&mut values, "foWidth", m.fo_width);
@@ -1440,6 +1442,7 @@ mod tests_support {
             shoulder: None,
             shoulder_down: None,
             sleeve_length: Some(60.0),
+            sleeve_length_second: None,
             neck_size: None,
             open_hand: None,
             chest_up: None,
