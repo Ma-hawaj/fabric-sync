@@ -161,20 +161,20 @@ pub async fn history(db: &PgPool, invoice_id: Uuid) -> Result<Vec<History>, AppE
     Ok(sqlx::query_as(
         r#"
         WITH versions AS (
-            SELECT DISTINCT ON ((kind = 'invoice_ready'), coalesce(snapshot->>'repairId', ''), notification_request_id, source_hash) id, kind, approved_at,
+            SELECT DISTINCT ON ((CASE kind WHEN 'invoice_ready' THEN 'ready' WHEN 'invoice_collected' THEN 'collected' ELSE 'document' END), coalesce(snapshot->>'repairId', ''), notification_request_id, source_hash) id, kind, approved_at,
                    snapshot->>'repairId' AS repair_id,
-                   count(*) OVER (PARTITION BY (kind = 'invoice_ready'), coalesce(snapshot->>'repairId', ''), notification_request_id, source_hash) AS send_count,
-                   first_value(kind) OVER (PARTITION BY (kind = 'invoice_ready'), coalesce(snapshot->>'repairId', ''), notification_request_id, source_hash ORDER BY approved_at, id) AS original_kind
+                   count(*) OVER (PARTITION BY (CASE kind WHEN 'invoice_ready' THEN 'ready' WHEN 'invoice_collected' THEN 'collected' ELSE 'document' END), coalesce(snapshot->>'repairId', ''), notification_request_id, source_hash) AS send_count,
+                   first_value(kind) OVER (PARTITION BY (CASE kind WHEN 'invoice_ready' THEN 'ready' WHEN 'invoice_collected' THEN 'collected' ELSE 'document' END), coalesce(snapshot->>'repairId', ''), notification_request_id, source_hash ORDER BY approved_at, id) AS original_kind
               FROM notifications
              WHERE invoice_id = $1 AND approved_at IS NOT NULL
-             ORDER BY (kind = 'invoice_ready'), coalesce(snapshot->>'repairId', ''), notification_request_id, source_hash, approved_at DESC, id DESC
+             ORDER BY (CASE kind WHEN 'invoice_ready' THEN 'ready' WHEN 'invoice_collected' THEN 'collected' ELSE 'document' END), coalesce(snapshot->>'repairId', ''), notification_request_id, source_hash, approved_at DESC, id DESC
         ), recent AS (
             SELECT id FROM versions
              ORDER BY approved_at DESC, id DESC
              LIMIT 100
         ), latest AS (
-            SELECT DISTINCT ON ((kind = 'invoice_ready'), coalesce(repair_id, '')) id FROM versions
-             ORDER BY (kind = 'invoice_ready'), coalesce(repair_id, ''), approved_at DESC, id DESC
+            SELECT DISTINCT ON ((CASE kind WHEN 'invoice_ready' THEN 'ready' WHEN 'invoice_collected' THEN 'collected' ELSE 'document' END), coalesce(repair_id, '')) id FROM versions
+             ORDER BY (CASE kind WHEN 'invoice_ready' THEN 'ready' WHEN 'invoice_collected' THEN 'collected' ELSE 'document' END), coalesce(repair_id, ''), approved_at DESC, id DESC
         )
         SELECT n.id,
                (n.snapshot->>'repairId')::uuid AS repair_id,
@@ -220,6 +220,32 @@ pub async fn revision(db: &PgPool, invoice_id: Uuid) -> Result<(i64, i64), AppEr
     .ok_or_else(|| AppError::NotFound("Invoice not found.".into()))
 }
 
+/// The invoice's readiness status (`collected` once every active order has
+/// been handed over). Read before and after a collection to spot the change.
+pub async fn readiness_status(conn: &mut PgConnection, invoice: Uuid) -> Result<String, AppError> {
+    Ok(
+        sqlx::query_scalar("SELECT readiness_status FROM invoice_readiness WHERE invoice_id = $1")
+            .bind(invoice)
+            .fetch_one(conn)
+            .await?,
+    )
+}
+
+/// Records the "thank you for collecting" request when this collection is the
+/// one that completed the invoice. Call in the collecting transaction, with the
+/// status read before the orders were marked collected.
+pub async fn request_if_newly_collected(
+    conn: &mut PgConnection,
+    invoice: Uuid,
+    before: &str,
+) -> Result<bool, AppError> {
+    if before == "collected" || readiness_status(&mut *conn, invoice).await? != "collected" {
+        return Ok(false);
+    }
+    request_notification(conn, invoice, "invoice_collected", None).await?;
+    Ok(true)
+}
+
 /// Call only for a business action that requires a customer notification, in
 /// the same transaction as that action. Imports and ordinary related edits do
 /// not create work merely because they invalidate an old preview.
@@ -243,9 +269,38 @@ pub fn request_kind(kind: &str, repair: Option<Uuid>) -> &'static str {
         "repair_ready"
     } else if kind == "invoice_ready" {
         "invoice_ready"
+    } else if kind == "invoice_collected" {
+        "invoice_collected"
     } else {
         "invoice"
     }
+}
+
+/// Which history a notification kind belongs to. Mirrors the SQL `CASE` used
+/// by `history`, `sends` and `latest_approved`: document sends (created,
+/// updated, manual resend) share one history, pickup and collection notices
+/// each have their own.
+pub fn kind_group(kind: &str) -> &'static str {
+    match kind {
+        "invoice_ready" => "ready",
+        "invoice_collected" => "collected",
+        _ => "document",
+    }
+}
+
+/// When the invoice's last active order was collected.
+pub async fn collected_at(
+    db: &PgPool,
+    invoice_id: Uuid,
+) -> Result<Option<chrono::DateTime<chrono::Utc>>, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT max(o.collected_at) FROM orders o
+          WHERE o.invoice_id = $1 AND o.status = 'collected'
+            AND NOT EXISTS (SELECT 1 FROM invoice_return_lines l WHERE l.order_id = o.id)",
+    )
+    .bind(invoice_id)
+    .fetch_one(db)
+    .await?)
 }
 
 pub async fn request_id(
@@ -443,14 +498,14 @@ pub async fn belongs_to_invoice(
 pub async fn latest_approved(
     conn: &mut PgConnection,
     invoice: Uuid,
-    ready: bool,
+    group: &str,
     original: Uuid,
 ) -> Result<Option<Uuid>, AppError> {
     Ok(sqlx::query_scalar(
         r#"
         SELECT id FROM notifications
          WHERE invoice_id = $1 AND approved_at IS NOT NULL
-           AND (kind = 'invoice_ready') = $2
+           AND (CASE kind WHEN 'invoice_ready' THEN 'ready' WHEN 'invoice_collected' THEN 'collected' ELSE 'document' END) = $2
            AND snapshot->>'repairId' IS NOT DISTINCT FROM (
                SELECT snapshot->>'repairId' FROM notifications WHERE id = $3
            )
@@ -459,7 +514,7 @@ pub async fn latest_approved(
         "#,
     )
     .bind(invoice)
-    .bind(ready)
+    .bind(group)
     .bind(original)
     .fetch_optional(conn)
     .await?)
@@ -1175,7 +1230,8 @@ pub async fn sends(db: &PgPool, id: Uuid) -> Result<Vec<History>, AppError> {
          WHERE (n.invoice_id, n.source_hash) = (
                    SELECT invoice_id, source_hash FROM notifications WHERE id = $1
                )
-           AND (n.kind = 'invoice_ready') = (SELECT kind = 'invoice_ready' FROM notifications WHERE id = $1)
+           AND (CASE n.kind WHEN 'invoice_ready' THEN 'ready' WHEN 'invoice_collected' THEN 'collected' ELSE 'document' END)
+               = (SELECT CASE kind WHEN 'invoice_ready' THEN 'ready' WHEN 'invoice_collected' THEN 'collected' ELSE 'document' END FROM notifications WHERE id = $1)
            AND n.snapshot->>'repairId' IS NOT DISTINCT FROM (SELECT snapshot->>'repairId' FROM notifications WHERE id = $1)
            AND n.notification_request_id = (SELECT notification_request_id FROM notifications WHERE id=$1)
            AND n.approved_at IS NOT NULL

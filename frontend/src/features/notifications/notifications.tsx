@@ -283,11 +283,13 @@ export function NotificationsPage() {
         kind={
           preview?.kind === 'invoice_ready' || preview?.kind === 'repair_ready'
             ? 'invoice_ready'
-            : preview?.previousVersion
-              ? 'invoice_updated'
-              : preview?.notificationId
-                ? 'manual_resend'
-                : 'invoice_created'
+            : preview?.kind === 'invoice_collected'
+              ? 'invoice_collected'
+              : preview?.previousVersion
+                ? 'invoice_updated'
+                : preview?.notificationId
+                  ? 'manual_resend'
+                  : 'invoice_created'
         }
         resendOf={preview?.notificationId ?? undefined}
         repairId={preview?.repairId ?? undefined}

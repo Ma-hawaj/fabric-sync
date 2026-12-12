@@ -103,6 +103,23 @@ describe('notification preview and approval', () => {
       return { data: draft }
     })
   })
+  it('previews the thank-you for collecting with its card', async () => {
+    draft.kind = 'invoice_collected'
+    draft.artifactId = 'card-2'
+    vi.mocked(apiClient.get).mockResolvedValue({
+      data: new Blob(['jpeg'], { type: 'image/jpeg' }),
+    })
+    mount('invoice_collected')
+    await screen.findByAltText('Order collected card')
+    expect(screen.getByText('Order collected — send a thank-you')).toBeTruthy()
+    expect(apiClient.post).toHaveBeenCalledWith(
+      '/invoices/invoice-1/notifications',
+      expect.objectContaining({ kind: 'invoice_collected' }),
+    )
+    expect(
+      screen.getByRole('link', { name: 'Open or download the thank-you card' }),
+    ).toHaveProperty('download', 'collected-card.jpg')
+  })
   it('prepares a repair pickup notice with a ready card and no automatic send', async () => {
     draft.kind = 'invoice_ready'
     draft.artifactId = 'card-1'

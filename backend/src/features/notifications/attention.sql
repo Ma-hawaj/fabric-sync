@@ -27,13 +27,15 @@ WITH current_requests AS NOT MATERIALIZED (
            NULL::uuid AS gift_card_id, NULL::text AS gift_card_code,
            coalesce(c.customers, '[]'::jsonb) AS customers, c.customer_name, c.customer_mobile,
            coalesce(c.enabled, false) AND (request.kind = 'invoice' OR
-               (i.collection_method = 'pickup' AND readiness.readiness_status = 'ready')) AS eligible
+               (request.kind = 'invoice_ready' AND i.collection_method = 'pickup'
+                   AND readiness.readiness_status = 'ready') OR
+               (request.kind = 'invoice_collected' AND readiness.readiness_status = 'collected')) AS eligible
     FROM current_requests request
     JOIN invoices i ON i.id = request.invoice_id
     JOIN invoice_readiness readiness ON readiness.invoice_id = i.id
     LEFT JOIN branch b ON b.id = i.branch_id
     LEFT JOIN customers_by_invoice c ON c.invoice_id = i.id
-    WHERE request.kind IN ('invoice', 'invoice_ready')
+    WHERE request.kind IN ('invoice', 'invoice_ready', 'invoice_collected')
     UNION ALL
     SELECT request.id, request.requested_at, request.kind,
            r.id, i.id, i.invoice_number, 'ORD-' || o.order_number::text || ' repair', b.name,

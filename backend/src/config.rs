@@ -145,6 +145,8 @@ pub struct Config {
     pub gift_card_artwork_path: Option<String>,
     /// Optional replacement order-ready card image. Blank uses the bundled artwork.
     pub ready_artwork_path: Option<String>,
+    /// Optional replacement order-collected card image. Blank uses the bundled artwork.
+    pub collected_artwork_path: Option<String>,
     /// Directory the built frontend (`vite build` output) is served from.
     /// Unset means `./static` next to the server binary — the Dockerfile
     /// copies the frontend `dist/` there. Missing directory is not an error:
@@ -355,6 +357,9 @@ impl Config {
                 .ok()
                 .filter(|value| !value.trim().is_empty()),
             ready_artwork_path: env::var("READY_ARTWORK_PATH")
+                .ok()
+                .filter(|value| !value.trim().is_empty()),
+            collected_artwork_path: env::var("COLLECTED_ARTWORK_PATH")
                 .ok()
                 .filter(|value| !value.trim().is_empty()),
             notifications: crate::features::notifications::Config::from_env(),

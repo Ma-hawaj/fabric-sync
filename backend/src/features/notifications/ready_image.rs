@@ -96,28 +96,28 @@ pub fn artwork_sha(bytes: &[u8]) -> String {
     hash(bytes)
 }
 
-struct Artwork {
-    data_url: String,
+pub(crate) struct Artwork {
+    pub data_url: String,
 }
 
 impl Artwork {
-    fn from_bytes(bytes: &[u8]) -> Result<Self, AppError> {
+    pub(crate) fn from_bytes(bytes: &[u8]) -> Result<Self, AppError> {
         Ok(Self {
             data_url: rendering::jpeg_data_url(
                 bytes,
-                "The ready card artwork must be a valid image file.",
+                "The card artwork must be a valid image file.",
             )?,
         })
     }
 }
 
 #[derive(Serialize)]
-struct TextField {
-    name: &'static str,
-    text: String,
-    x: i32,
-    y: i32,
-    size: f64,
+pub(crate) struct TextField {
+    pub name: &'static str,
+    pub text: String,
+    pub x: i32,
+    pub y: i32,
+    pub size: f64,
 }
 
 fn environment() -> Result<Environment<'static>, AppError> {
@@ -127,7 +127,8 @@ fn environment() -> Result<Environment<'static>, AppError> {
     Ok(env)
 }
 
-fn fit_size(env: &Environment<'_>, text: &str, base: f64) -> f64 {
+/// The largest size up to `base` at which `text` stays within `max_width`.
+pub(crate) fn fit_size(env: &Environment<'_>, text: &str, base: f64, max_width: f64) -> f64 {
     if text.is_empty() {
         return base;
     }
@@ -150,7 +151,7 @@ fn fit_size(env: &Environment<'_>, text: &str, base: f64) -> f64 {
             .map(|node| node.abs_bounding_box().width())
     })
     .unwrap_or(1.0);
-    base * (MAX_TEXT_WIDTH / f64::from(width).max(1.0)).min(1.0)
+    base * (max_width / f64::from(width).max(1.0)).min(1.0)
 }
 
 fn fields(env: &Environment<'_>, card: &ReadyCard) -> Vec<TextField> {
@@ -168,7 +169,7 @@ fn fields(env: &Environment<'_>, card: &ReadyCard) -> Vec<TextField> {
         text: text.clone(),
         x,
         y,
-        size: fit_size(env, text, base),
+        size: fit_size(env, text, base, MAX_TEXT_WIDTH),
     })
     .collect()
 }
@@ -185,34 +186,40 @@ fn render(card: &ReadyCard, artwork: &Artwork) -> Result<ReadyImage, AppError> {
         background => artwork.data_url.as_str(),
         fields => fields(&env, card),
     })?;
+    let bytes = rasterize(&svg, WIDTH, HEIGHT)?;
+    Ok(ReadyImage {
+        sha256: hash(&bytes),
+        bytes,
+        filename: "ready-card.jpg".into(),
+    })
+}
+
+/// Renders a filled card SVG to a JPEG within WhatsApp's image size limit.
+pub(crate) fn rasterize(svg: &str, width: u32, height: u32) -> Result<Vec<u8>, AppError> {
     let tree = usvg::Tree::from_str(
-        &svg,
+        svg,
         &usvg::Options {
             fontdb: rendering::fonts(),
             ..Default::default()
         },
     )
     .map_err(|error| AppError::Image(error.to_string()))?;
-    let mut pixmap = tiny_skia::Pixmap::new(WIDTH, HEIGHT)
-        .ok_or_else(|| AppError::Image("Could not allocate the ready card image.".into()))?;
+    let mut pixmap = tiny_skia::Pixmap::new(width, height)
+        .ok_or_else(|| AppError::Image("Could not allocate the card image.".into()))?;
     resvg::render(
         &tree,
         tiny_skia::Transform::identity(),
         &mut pixmap.as_mut(),
     );
-    let rgba = image::RgbaImage::from_raw(WIDTH, HEIGHT, pixmap.data().to_vec())
-        .ok_or_else(|| AppError::Image("Could not encode the ready card image.".into()))?;
+    let rgba = image::RgbaImage::from_raw(width, height, pixmap.data().to_vec())
+        .ok_or_else(|| AppError::Image("Could not encode the card image.".into()))?;
     let bytes = rendering::encode_jpeg(&image::DynamicImage::ImageRgba8(rgba).to_rgb8())?;
     if bytes.len() > rendering::MAX_BYTES {
         return Err(AppError::Image(
-            "The ready card image exceeds the WhatsApp image size limit.".into(),
+            "The card image exceeds the WhatsApp image size limit.".into(),
         ));
     }
-    Ok(ReadyImage {
-        sha256: hash(&bytes),
-        bytes,
-        filename: "ready-card.jpg".into(),
-    })
+    Ok(bytes)
 }
 
 pub async fn for_card(card: &ReadyCard, artwork: Arc<Vec<u8>>) -> Result<ReadyImage, AppError> {
