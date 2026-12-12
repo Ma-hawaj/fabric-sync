@@ -332,9 +332,12 @@ class ParsingReportTests(unittest.TestCase):
         sheet.append([1, self.date, "A", "33333331", "9999.9999", None])
         sheet.append([2, self.date, "B", "33333332", 40, "9*9999.9999"])
         sheet.append([3, self.date, "C", "33333333", 40, "bad*bad"])
+        # Too many digits to round at all.
+        sheet.append([4, self.date, "D", "33333334", "9" * 30, None])
+        sheet.append([5, self.date, "E", "33333335", 40, "9*" + "9" * 30])
         workbook, report = self.read()
         self.assertEqual(workbook["measurements"], [])
-        self.assertEqual(report.measurement_failures["fields"], {"Chest": 1, "Cuffling": 2})
+        self.assertEqual(report.measurement_failures["fields"], {"Chest": 2, "Cuffling": 3})
 
 
 class MergeNotesTests(unittest.TestCase):

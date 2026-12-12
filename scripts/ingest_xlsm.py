@@ -321,6 +321,15 @@ def identity_sources(workbook: dict) -> list[dict]:
     return workbook["measurements"] + workbook.get("discarded_measurements", [])
 
 
+def overflows_measurement(value: Decimal) -> bool:
+    """Whether a value does not fit NUMERIC(7, 3).
+
+    PostgreSQL rounds before checking precision. The unrounded check comes
+    first because round() raises on a figure with too many digits.
+    """
+    return abs(value) >= 10000 or abs(round(value, 3)) >= 10000
+
+
 def identity_map(workbook: dict) -> dict:
     """Measurement No -> row, for deciding who owns a receipt. Never for
     storing: it includes the discarded rows."""
@@ -848,7 +857,7 @@ def read_workbook(path: Path, report: Report) -> dict:
                 row_failures.append(src)
             # NUMERIC(7, 3) tops out below 10 000; a larger figure is a
             # data-entry slip (e.g. hips 45436), not a real measurement.
-            if parsed is not None and abs(round(parsed, 3)) >= 10000:
+            if parsed is not None and overflows_measurement(parsed):
                 report.anomaly(f"Measurments: out of NUMERIC(7,3) range {src}",
                                get(r, idx, src))
                 issue("Measurments", row_number, r, idx, src, "Outside NUMERIC(7,3) range", "Measurement discarded")
@@ -857,7 +866,7 @@ def read_workbook(path: Path, report: Report) -> dict:
             values[dst] = parsed
             for extra_dst, extra_raw in second_raw.items():
                 extra, extra_ok = parse_measurement(extra_raw)
-                if not extra_ok or (extra is not None and abs(round(extra, 3)) >= 10000):
+                if not extra_ok or (extra is not None and overflows_measurement(extra)):
                     report.anomaly(f"Measurments: unparseable {src} (second value)", get(r, idx, src))
                     issue("Measurments", row_number, r, idx, src, "Unparseable measurement", "Measurement discarded")
                     row_failures.append(src)
