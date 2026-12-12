@@ -64,9 +64,7 @@ pub struct Measurement {
     pub cuff_width: Option<f64>,
     pub cuff_size: Option<f64>,
     pub neck_width: Option<f64>,
-    pub armhole: Option<f64>,
-    /// Second armhole number when it is written as two ("22-33").
-    pub armhole_second: Option<f64>,
+    pub armhole: Option<String>,
     pub fo_width: Option<f64>,
     pub fo: Option<f64>,
     pub bottom: Option<String>,
@@ -139,9 +137,7 @@ pub struct CreateMeasurementInput {
     pub cuff_width: Option<f64>,
     pub cuff_size: Option<f64>,
     pub neck_width: Option<f64>,
-    pub armhole: Option<f64>,
-    /// Second armhole number when it is written as two ("22-33").
-    pub armhole_second: Option<f64>,
+    pub armhole: Option<String>,
     pub fo_width: Option<f64>,
     pub fo: Option<f64>,
     pub bottom: Option<String>,
@@ -206,12 +202,6 @@ pub fn validate_measurement(measurement: &CreateMeasurementInput) -> Result<(), 
         ));
     }
 
-    if measurement.armhole_second.is_some() && measurement.armhole.is_none() {
-        return Err(AppError::BadRequest(
-            "enter the first armhole number before the second".to_string(),
-        ));
-    }
-
     let fit = measurement.fit.as_deref().unwrap_or("");
     if fit.trim().is_empty() {
         return Err(AppError::BadRequest(
@@ -246,7 +236,6 @@ mod tests {
             cuff_size: None,
             neck_width: None,
             armhole: None,
-            armhole_second: None,
             fo_width: None,
             fo: None,
             bottom: None,
@@ -303,7 +292,7 @@ mod tests {
             "front_height": 152.5, "back_height": null, "chest": 108.0, "waist": null,
             "hip": null, "shoulder": null, "shoulder_down": null, "sleeve_length": null, "neck_size": null,
             "open_hand": null, "chest_up": null,
-            "cuff_width": null, "cuff_size": null, "neck_width": null, "armhole": null, "armhole_second": null,
+            "cuff_width": null, "cuff_size": null, "neck_width": null, "armhole": null,
             "fo_width": null, "fo": null, "bottom": null, "bottom_fold": null, "full_body": null,
             "sleeve_half": null, "open_fold": null,
             "front_pocket_length": null,

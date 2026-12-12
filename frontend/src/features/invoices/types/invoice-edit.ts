@@ -20,8 +20,7 @@ export interface InvoiceEditMeasurement {
   cuffWidth: number | null
   cuffSize: number | null
   neckWidth: number | null
-  armhole: number | null
-  armholeSecond?: number | null
+  armhole: string | null
   foWidth: number | null
   fo: number | null
   sleeveHalf: string | null

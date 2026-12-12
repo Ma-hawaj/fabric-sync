@@ -68,25 +68,6 @@ class ParsingReportTests(unittest.TestCase):
         report.write_parsing_report(output)
         self.assertEqual(len(self.csv_rows(output)), 15)
 
-    def test_two_number_armhole_imports_both_numbers(self):
-        """A '22-33' armhole fills both armhole columns and is not an issue."""
-        del self.book["Measurments"]
-        sheet = self.book.create_sheet("Measurments")
-        sheet.append(["Measurement No", "Date", "Customer Name", "Customer Telephone",
-                      "Aram Hole"])
-        sheet.append([1, self.date, "Pair", "33333333", "22 ½-33"])
-        sheet.append([2, self.date, "Single", "33333334", 21])
-        sheet.append([3, self.date, "Bad", "33333335", "22-CANCEL"])
-        workbook, report = self.read()
-        values = {m["measurement_no"]: m["values"] for m in workbook["measurements"]}
-        self.assertEqual((values[1]["armhole"], values[1]["armhole_second"]),
-                         (Decimal("22.5"), Decimal("33")))
-        self.assertEqual((values[2]["armhole"], values[2]["armhole_second"]),
-                         (Decimal("21"), None))
-        self.assertNotIn(3, values)  # the unparseable armhole discards the measurement
-        self.assertEqual([r["cell"] for r in report.parsing_issues], ["E4"])
-        self.assertEqual(report.numeric["Measurments: two-number Aram Hole imported"], 1)
-
     def test_multiple_bad_cells_include_owner_identifiers_and_original_values(self):
         """Multiple bad cells include owner identifiers and original values."""
         name = 'علي, "Ahmed"\nFamily'
@@ -270,16 +251,16 @@ class ParsingReportTests(unittest.TestCase):
         self.assertEqual(report.measurement_failures["discarded"], 0)
 
 
-    def test_armhole_and_shoulder_variants(self):
-        from ingest_xlsm import clean_measurement_cell, parse_measurement_pair
-        arm = lambda v: parse_measurement_pair(clean_measurement_cell("Aram Hole", v)[0])
-        self.assertEqual(arm("18  ½*21  ½"), (Decimal("18.5"), Decimal("21.5"), True))
-        self.assertEqual(arm("19 = 22"), (Decimal("19"), Decimal("22"), True))
-        self.assertEqual(arm("9  ¾ - 1O  ¾"), (Decimal("9.75"), Decimal("10.75"), True))
-        self.assertEqual(arm("2o - 24"), (Decimal("20"), Decimal("24"), True))
+    def test_armhole_is_kept_as_text_and_shoulder_variants_split(self):
+        from ingest_xlsm import clean_measurement_cell, text_measurement
+        arm = lambda v: text_measurement(clean_measurement_cell("Aram Hole", v)[0])
+        self.assertEqual(arm("18  ½*21  ½"), "18 ½*21 ½")
+        self.assertEqual(arm("19 = 22"), "19 = 22")
+        self.assertEqual(arm("9  ¾ - 1O  ¾"), "9 ¾ - 10 ¾")
+        self.assertEqual(arm("22"), "22")
+        self.assertIsNone(arm("FITTING"))
         self.assertEqual(clean_measurement_cell("Shoulder", "17 ¼ - 3")[:2], ("17 ¼", {"shoulder_down": "3"}))
         self.assertEqual(clean_measurement_cell("Shoulder", "18 * 3")[:2], ("18", {"shoulder_down": "3"}))
-
     def test_sums_pairs_and_ranges_are_kept_as_text(self):
         """Bottom, sleeve length and sleeve half keep what the sheet wrote."""
         del self.book["Measurments"]

@@ -891,7 +891,7 @@ fn measurement_changes(
     before: &CreateMeasurementInput,
     after: &CreateMeasurementInput,
 ) -> Vec<FieldChange> {
-    let fields: [(&str, &str, Option<String>, Option<String>); 31] = [
+    let fields: [(&str, &str, Option<String>, Option<String>); 30] = [
         (
             "date",
             "Date",
@@ -992,14 +992,8 @@ fn measurement_changes(
         (
             "armhole",
             "Armhole",
-            opt_measure(&before.armhole),
-            opt_measure(&after.armhole),
-        ),
-        (
-            "armholeSecond",
-            "Armhole (second)",
-            opt_measure(&before.armhole_second),
-            opt_measure(&after.armhole_second),
+            opt_str(&before.armhole),
+            opt_str(&after.armhole),
         ),
         (
             "foWidth",
@@ -1383,19 +1377,17 @@ mod tests {
     }
 
     #[test]
-    fn measurements_compare_at_three_decimals_including_the_second_armhole() {
+    fn measurements_compare_at_three_decimals_and_text_as_written() {
         let customer_id = Uuid::new_v4();
         let order_id = Uuid::new_v4();
         let mut before_customer = customer(customer_id, vec![order(order_id, 100.0)]);
-        before_customer.measurement = serde_json::from_value(
-            json!({"date":"2026-01-01","chest":40.001,"armhole":22.0,"armholeSecond":33.0}),
-        )
-        .unwrap();
+        before_customer.measurement =
+            serde_json::from_value(json!({"date":"2026-01-01","chest":40.001,"armhole":"22 - 33"}))
+                .unwrap();
         let mut after_customer = customer(customer_id, vec![order(order_id, 100.0)]);
-        after_customer.measurement = serde_json::from_value(
-            json!({"date":"2026-01-01","chest":40.002,"armhole":22.0,"armholeSecond":34.0}),
-        )
-        .unwrap();
+        after_customer.measurement =
+            serde_json::from_value(json!({"date":"2026-01-01","chest":40.002,"armhole":"22 - 34"}))
+                .unwrap();
         let changes = diff_invoice_edits(
             &edit(vec![before_customer]),
             &edit(vec![after_customer]),
@@ -1404,13 +1396,12 @@ mod tests {
         let chest = changes.iter().find(|c| c.path.ends_with(".chest")).unwrap();
         assert_eq!(chest.before.as_deref(), Some("40.001"));
         assert_eq!(chest.after.as_deref(), Some("40.002"));
-        let second = changes
+        let armhole = changes
             .iter()
-            .find(|c| c.path.ends_with(".armholeSecond"))
+            .find(|c| c.path.ends_with(".armhole"))
             .unwrap();
-        assert_eq!(second.before.as_deref(), Some("33"));
-        assert_eq!(second.after.as_deref(), Some("34"));
-        assert!(!changes.iter().any(|c| c.path.ends_with(".armhole")));
+        assert_eq!(armhole.before.as_deref(), Some("22 - 33"));
+        assert_eq!(armhole.after.as_deref(), Some("22 - 34"));
     }
 
     #[test]

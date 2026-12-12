@@ -14,9 +14,7 @@ use serde::Serialize;
 
 use crate::{
     config::InvoiceBranding,
-    document::{
-        format_amount, format_armhole, format_date, format_datetime, format_measurement, CURRENCY,
-    },
+    document::{format_amount, format_date, format_datetime, format_measurement, CURRENCY},
     error::AppError,
     features::design_options::{service as design_catalog, types::DesignAsset as CatalogAsset},
     state::AppState,
@@ -339,9 +337,7 @@ fn formatted_measurement(detail: &OrderDetail) -> BTreeMap<String, String> {
     push_number(&mut values, "openHand", m.open_hand);
     push_number(&mut values, "cuffWidth", m.cuff_width);
     push_number(&mut values, "cuffSize", m.cuff_size);
-    if let Some(armhole) = format_armhole(m.armhole, m.armhole_second) {
-        values.insert("armhole".to_string(), armhole);
-    }
+    push_text(&mut values, "armhole", &m.armhole);
     push_number(&mut values, "foWidth", m.fo_width);
     push_number(&mut values, "fo", m.fo);
     push_text(&mut values, "bottom", &m.bottom);
@@ -1447,7 +1443,6 @@ mod tests_support {
             cuff_size: None,
             neck_width: None,
             armhole: None,
-            armhole_second: None,
             fo_width: None,
             fo: None,
             bottom: None,

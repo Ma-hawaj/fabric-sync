@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            o.id AS original_order_id,\n            o.invoice_package_id,\n            m.customer_id,\n            c.customer_number,\n            c.name AS customer_name,\n            c.mobile_no AS customer_mobile_no,\n            c.address AS customer_address,\n            m.id AS measurement_id,\n            m.measurement_date,\n            m.type,\n            m.fit,\n            m.front_height::float8 AS front_height,\n            m.back_height::float8 AS back_height,\n            m.chest::float8 AS chest,\n            m.waist::float8 AS waist,\n            m.hip::float8 AS hip,\n            m.shoulder::float8 AS shoulder,\n            m.shoulder_down::float8 AS shoulder_down,\n            m.sleeve_length,\n            m.neck_size::float8 AS neck_size,\n            m.open_hand::float8 AS open_hand,\n            m.chest_up::float8 AS chest_up,\n            m.cuff_width::float8 AS cuff_width,\n            m.cuff_size::float8 AS cuff_size,\n            m.neck_width::float8 AS neck_width,\n            m.armhole::float8 AS armhole,\n            m.armhole_second::float8 AS armhole_second,\n            m.fo_width::float8 AS fo_width,\n            m.fo::float8 AS fo,\n            m.bottom,\n            m.bottom_fold::float8 AS bottom_fold,\n            m.full_body::float8 AS full_body,\n            m.sleeve_half,\n            m.open_fold::float8 AS open_fold,\n            m.front_pocket_length::float8 AS front_pocket_length,\n            m.front_pocket_length_by_width,\n            m.side_pocket::float8 AS side_pocket,\n            m.side_pocket_length_by_width,\n            m.mobile_pocket_length_by_width,\n            o.material_id,\n            o.material_source,\n            o.customer_material_description,\n            COALESCE(mat.name, o.customer_material_description, 'Unknown material') AS \"material_name!\",\n            COALESCE(mat.unit, 'meters') AS \"material_unit!\",\n            o.material_amount::float8 AS \"material_amount!\",\n            o.production_branch_id,\n            o.material_stock_branch_id AS material_location_id,\n            stock_branch.name AS \"material_location_name?\",\n            b.name AS \"production_location_name?\",\n            ms.quantity::float8 AS stock_quantity,\n            o.price::float8 AS \"price!\",\n            o.base_price::float8 AS \"base_price!\",\n            o.is_urgent,\n            o.urgent_charge::float8 AS \"urgent_charge!\",\n            o.thobe_type,\n            o.f_pocket,\n            o.s_pocket,\n            o.collar,\n            o.sleeve,\n            o.patti,\n            o.emd,\n            o.more_details\n        FROM orders o\n        JOIN measurements m ON m.id = o.measurement_id\n        JOIN customers c ON c.id = m.customer_id\n        LEFT JOIN materials mat ON mat.id = o.material_id\n        LEFT JOIN branch b ON b.id = o.production_branch_id\n        LEFT JOIN branch stock_branch ON stock_branch.id = o.material_stock_branch_id\n        LEFT JOIN material_stock ms\n            ON ms.material_id = o.material_id\n            AND ms.branch_id = o.material_stock_branch_id\n        WHERE o.invoice_id = $1\n        ORDER BY o.id\n        ",
+  "query": "\n        SELECT\n            o.id AS original_order_id,\n            o.invoice_package_id,\n            m.customer_id,\n            c.customer_number,\n            c.name AS customer_name,\n            c.mobile_no AS customer_mobile_no,\n            c.address AS customer_address,\n            m.id AS measurement_id,\n            m.measurement_date,\n            m.type,\n            m.fit,\n            m.front_height::float8 AS front_height,\n            m.back_height::float8 AS back_height,\n            m.chest::float8 AS chest,\n            m.waist::float8 AS waist,\n            m.hip::float8 AS hip,\n            m.shoulder::float8 AS shoulder,\n            m.shoulder_down::float8 AS shoulder_down,\n            m.sleeve_length,\n            m.neck_size::float8 AS neck_size,\n            m.open_hand::float8 AS open_hand,\n            m.chest_up::float8 AS chest_up,\n            m.cuff_width::float8 AS cuff_width,\n            m.cuff_size::float8 AS cuff_size,\n            m.neck_width::float8 AS neck_width,\n            m.armhole,\n            m.fo_width::float8 AS fo_width,\n            m.fo::float8 AS fo,\n            m.bottom,\n            m.bottom_fold::float8 AS bottom_fold,\n            m.full_body::float8 AS full_body,\n            m.sleeve_half,\n            m.open_fold::float8 AS open_fold,\n            m.front_pocket_length::float8 AS front_pocket_length,\n            m.front_pocket_length_by_width,\n            m.side_pocket::float8 AS side_pocket,\n            m.side_pocket_length_by_width,\n            m.mobile_pocket_length_by_width,\n            o.material_id,\n            o.material_source,\n            o.customer_material_description,\n            COALESCE(mat.name, o.customer_material_description, 'Unknown material') AS \"material_name!\",\n            COALESCE(mat.unit, 'meters') AS \"material_unit!\",\n            o.material_amount::float8 AS \"material_amount!\",\n            o.production_branch_id,\n            o.material_stock_branch_id AS material_location_id,\n            stock_branch.name AS \"material_location_name?\",\n            b.name AS \"production_location_name?\",\n            ms.quantity::float8 AS stock_quantity,\n            o.price::float8 AS \"price!\",\n            o.base_price::float8 AS \"base_price!\",\n            o.is_urgent,\n            o.urgent_charge::float8 AS \"urgent_charge!\",\n            o.thobe_type,\n            o.f_pocket,\n            o.s_pocket,\n            o.collar,\n            o.sleeve,\n            o.patti,\n            o.emd,\n            o.more_details\n        FROM orders o\n        JOIN measurements m ON m.id = o.measurement_id\n        JOIN customers c ON c.id = m.customer_id\n        LEFT JOIN materials mat ON mat.id = o.material_id\n        LEFT JOIN branch b ON b.id = o.production_branch_id\n        LEFT JOIN branch stock_branch ON stock_branch.id = o.material_stock_branch_id\n        LEFT JOIN material_stock ms\n            ON ms.material_id = o.material_id\n            AND ms.branch_id = o.material_stock_branch_id\n        WHERE o.invoice_id = $1\n        ORDER BY o.id\n        ",
   "describe": {
     "columns": [
       {
@@ -131,185 +131,180 @@
       {
         "ordinal": 25,
         "name": "armhole",
-        "type_info": "Float8"
+        "type_info": "Text"
       },
       {
         "ordinal": 26,
-        "name": "armhole_second",
-        "type_info": "Float8"
-      },
-      {
-        "ordinal": 27,
         "name": "fo_width",
         "type_info": "Float8"
       },
       {
-        "ordinal": 28,
+        "ordinal": 27,
         "name": "fo",
         "type_info": "Float8"
       },
       {
-        "ordinal": 29,
+        "ordinal": 28,
         "name": "bottom",
         "type_info": "Text"
       },
       {
-        "ordinal": 30,
+        "ordinal": 29,
         "name": "bottom_fold",
         "type_info": "Float8"
       },
       {
-        "ordinal": 31,
+        "ordinal": 30,
         "name": "full_body",
         "type_info": "Float8"
       },
       {
-        "ordinal": 32,
+        "ordinal": 31,
         "name": "sleeve_half",
         "type_info": "Text"
       },
       {
-        "ordinal": 33,
+        "ordinal": 32,
         "name": "open_fold",
         "type_info": "Float8"
       },
       {
-        "ordinal": 34,
+        "ordinal": 33,
         "name": "front_pocket_length",
         "type_info": "Float8"
       },
       {
-        "ordinal": 35,
+        "ordinal": 34,
         "name": "front_pocket_length_by_width",
         "type_info": "Text"
       },
       {
-        "ordinal": 36,
+        "ordinal": 35,
         "name": "side_pocket",
         "type_info": "Float8"
       },
       {
-        "ordinal": 37,
+        "ordinal": 36,
         "name": "side_pocket_length_by_width",
         "type_info": "Text"
       },
       {
-        "ordinal": 38,
+        "ordinal": 37,
         "name": "mobile_pocket_length_by_width",
         "type_info": "Text"
       },
       {
-        "ordinal": 39,
+        "ordinal": 38,
         "name": "material_id",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 40,
+        "ordinal": 39,
         "name": "material_source",
         "type_info": "Text"
       },
       {
-        "ordinal": 41,
+        "ordinal": 40,
         "name": "customer_material_description",
         "type_info": "Text"
       },
       {
-        "ordinal": 42,
+        "ordinal": 41,
         "name": "material_name!",
         "type_info": "Text"
       },
       {
-        "ordinal": 43,
+        "ordinal": 42,
         "name": "material_unit!",
         "type_info": "Text"
       },
       {
-        "ordinal": 44,
+        "ordinal": 43,
         "name": "material_amount!",
         "type_info": "Float8"
       },
       {
-        "ordinal": 45,
+        "ordinal": 44,
         "name": "production_branch_id",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 46,
+        "ordinal": 45,
         "name": "material_location_id",
         "type_info": "Uuid"
       },
       {
-        "ordinal": 47,
+        "ordinal": 46,
         "name": "material_location_name?",
         "type_info": "Text"
       },
       {
-        "ordinal": 48,
+        "ordinal": 47,
         "name": "production_location_name?",
         "type_info": "Text"
       },
       {
-        "ordinal": 49,
+        "ordinal": 48,
         "name": "stock_quantity",
         "type_info": "Float8"
       },
       {
-        "ordinal": 50,
+        "ordinal": 49,
         "name": "price!",
         "type_info": "Float8"
       },
       {
-        "ordinal": 51,
+        "ordinal": 50,
         "name": "base_price!",
         "type_info": "Float8"
       },
       {
-        "ordinal": 52,
+        "ordinal": 51,
         "name": "is_urgent",
         "type_info": "Bool"
       },
       {
-        "ordinal": 53,
+        "ordinal": 52,
         "name": "urgent_charge!",
         "type_info": "Float8"
       },
       {
-        "ordinal": 54,
+        "ordinal": 53,
         "name": "thobe_type",
         "type_info": "Text"
       },
       {
-        "ordinal": 55,
+        "ordinal": 54,
         "name": "f_pocket",
         "type_info": "Text"
       },
       {
-        "ordinal": 56,
+        "ordinal": 55,
         "name": "s_pocket",
         "type_info": "Text"
       },
       {
-        "ordinal": 57,
+        "ordinal": 56,
         "name": "collar",
         "type_info": "Text"
       },
       {
-        "ordinal": 58,
+        "ordinal": 57,
         "name": "sleeve",
         "type_info": "Text"
       },
       {
-        "ordinal": 59,
+        "ordinal": 58,
         "name": "patti",
         "type_info": "Text"
       },
       {
-        "ordinal": 60,
+        "ordinal": 59,
         "name": "emd",
         "type_info": "Text"
       },
       {
-        "ordinal": 61,
+        "ordinal": 60,
         "name": "more_details",
         "type_info": "Text"
       }
@@ -345,8 +340,7 @@
       null,
       null,
       null,
-      null,
-      null,
+      true,
       null,
       null,
       true,
@@ -384,5 +378,5 @@
       true
     ]
   },
-  "hash": "120de956bcb811fa0d872755c497c435cbefe48d7c11228fb10f41e93c349cff"
+  "hash": "b9cf1c07811fe2af1bdb10d825f3e9757a66f2c5c949ba1028c4bbf5b7c395fc"
 }
