@@ -62,6 +62,17 @@ pub struct SheetRow {
     pub expected_quantity: Option<f64>,
     /// Set at confirm: the change applied.
     pub adjustment: Option<f64>,
+    /// Bumped by every save or clear of this item's count (one sequence for
+    /// all), so a client can order what it reads against what it saved.
+    /// `None` until the item is first counted.
+    pub line_version: Option<i64>,
+}
+
+/// What clearing a count answers: the version the clear took.
+#[derive(Clone, Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClearedCount {
+    pub line_version: i64,
 }
 
 /// What confirming would do right now, so staff see it before they confirm.

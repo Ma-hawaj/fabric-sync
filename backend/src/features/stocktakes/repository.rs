@@ -58,6 +58,7 @@ const SHEET: ListSpec = ListSpec {
             COALESCE(COALESCE(l.movements_after, mv.moved, 0) <> 0, false) AS moved_since_count,
             (l.counted_quantity + COALESCE(l.movements_after, mv.moved, 0))::float8 AS expected_quantity,
             l.adjustment::float8 AS adjustment,
+            v.version AS line_version,
             COALESCE(f.name, m.name) AS sort_key,
             concat_ws(' ', m.name, m.sku, f.name) AS search_text
         FROM stocktakes s
@@ -65,6 +66,7 @@ const SHEET: ListSpec = ListSpec {
         LEFT JOIN material_families f ON f.id = m.family_id
         LEFT JOIN material_stock ms ON ms.material_id = m.id AND ms.branch_id = s.branch_id
         LEFT JOIN stocktake_lines l ON l.stocktake_id = s.id AND l.material_id = m.id
+        LEFT JOIN stocktake_item_versions v ON v.stocktake_id = s.id AND v.material_id = m.id
         LEFT JOIN LATERAL (
             SELECT sum(sm.quantity_change) AS moved FROM stock_movements sm
             WHERE l.adjustment IS NULL AND sm.material_id = m.id
@@ -99,12 +101,14 @@ const SHEET: ListSpec = ListSpec {
             COALESCE(COALESCE(l.movements_after, mv.moved, 0) <> 0, false),
             (l.counted_quantity + COALESCE(l.movements_after, mv.moved, 0))::float8,
             l.adjustment::float8,
+            v.version,
             p.name,
             concat_ws(' ', p.name, p.sku)
         FROM stocktakes s
         CROSS JOIN products p
         LEFT JOIN product_stock ps ON ps.product_id = p.id AND ps.branch_id = s.branch_id
         LEFT JOIN stocktake_lines l ON l.stocktake_id = s.id AND l.product_id = p.id
+        LEFT JOIN stocktake_item_versions v ON v.stocktake_id = s.id AND v.product_id = p.id
         LEFT JOIN LATERAL (
             SELECT sum(sm.quantity_change) AS moved FROM stock_movements sm
             WHERE l.adjustment IS NULL AND sm.product_id = p.id
@@ -344,11 +348,7 @@ pub async fn lock_stocktake(
 /// take them in, so the two can't deadlock. `system_quantity` is read in the
 /// next statement, whose snapshot includes whatever committed meanwhile.
 ///
-/// Two people saving the same item on the same stocktake are serialised
-/// first, by a transaction-scoped advisory lock on the pair. Without it, a
-/// first receipt committing between their lookups could send one down the
-/// stock-row branch and the other down the item branch, and their line
-/// inserts could deadlock on the unique key and the item lock.
+/// The caller holds `lock_item` for the pair.
 pub async fn upsert_line(
     tx: &mut sqlx::PgTransaction<'_>,
     stocktake_id: Uuid,
@@ -358,13 +358,6 @@ pub async fn upsert_line(
     counted_quantity: f64,
     actor: &Actor,
 ) -> Result<(), sqlx::Error> {
-    sqlx::query!(
-        "SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || ':' || $2::uuid::text, 0))",
-        stocktake_id,
-        item_id,
-    )
-    .fetch_one(&mut **tx)
-    .await?;
     match kind {
         ItemKind::Material => {
             let stocked = sqlx::query!(
@@ -452,6 +445,70 @@ pub async fn upsert_line(
         }
     }
     Ok(())
+}
+
+/// Serialises every save and clear of one item on one stocktake, for the
+/// rest of the transaction, with a transaction-scoped advisory lock on the
+/// pair. Without it, a first receipt committing between two counters'
+/// lookups could send one down `upsert_line`'s stock-row branch and the other
+/// down its item branch, and their inserts could deadlock on the unique key
+/// and the item lock; and the versions `bump_version` hands out would not
+/// follow commit order.
+pub async fn lock_item(
+    tx: &mut sqlx::PgTransaction<'_>,
+    stocktake_id: Uuid,
+    item_id: Uuid,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text || ':' || $2::uuid::text, 0))",
+        stocktake_id,
+        item_id,
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Records that an item's count changed (saved or cleared) and returns its
+/// new version. Call under `lock_item`, after the change.
+pub async fn bump_version(
+    tx: &mut sqlx::PgTransaction<'_>,
+    stocktake_id: Uuid,
+    kind: ItemKind,
+    item_id: Uuid,
+) -> Result<i64, sqlx::Error> {
+    match kind {
+        ItemKind::Material => {
+            sqlx::query_scalar!(
+                r#"
+                INSERT INTO stocktake_item_versions (stocktake_id, material_id, version)
+                VALUES ($1, $2, nextval('stocktake_item_version_seq'))
+                ON CONFLICT (stocktake_id, material_id)
+                    DO UPDATE SET version = nextval('stocktake_item_version_seq')
+                RETURNING version
+                "#,
+                stocktake_id,
+                item_id,
+            )
+            .fetch_one(&mut **tx)
+            .await
+        }
+        ItemKind::Product => {
+            sqlx::query_scalar!(
+                r#"
+                INSERT INTO stocktake_item_versions (stocktake_id, product_id, version)
+                VALUES ($1, $2, nextval('stocktake_item_version_seq'))
+                ON CONFLICT (stocktake_id, product_id)
+                    DO UPDATE SET version = nextval('stocktake_item_version_seq')
+                RETURNING version
+                "#,
+                stocktake_id,
+                item_id,
+            )
+            .fetch_one(&mut **tx)
+            .await
+        }
+    }
 }
 
 pub async fn delete_line(

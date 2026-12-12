@@ -75,6 +75,7 @@ const SHEET: SheetRow[] = Array.from({ length: ROWS }, (_, index) => ({
   movedSinceCount: false,
   expectedQuantity: null,
   adjustment: null,
+  lineVersion: null,
 }))
 
 function renderSheet() {

@@ -10,8 +10,8 @@ use crate::{
 use super::{
     repository::{self, LineTarget},
     types::{
-        CloseStocktakeInput, ItemKind, SaveCountInput, SheetRow, StartStocktakeInput, Stocktake,
-        StocktakePreview,
+        ClearedCount, CloseStocktakeInput, ItemKind, SaveCountInput, SheetRow, StartStocktakeInput,
+        Stocktake, StocktakePreview,
     },
 };
 
@@ -147,6 +147,7 @@ pub async fn save_count(
     if stocktake.status != "open" {
         return Err(not_open(&stocktake.status));
     }
+    repository::lock_item(&mut tx, id, input.item_id).await?;
     // An unknown item is a foreign-key violation on the line: a 400.
     repository::upsert_line(
         &mut tx,
@@ -158,19 +159,25 @@ pub async fn save_count(
         actor,
     )
     .await?;
+    let version = repository::bump_version(&mut tx, id, input.item_kind, input.item_id).await?;
     tx.commit().await?;
-    sheet_row(state, id, input.item_kind, input.item_id).await
+    let mut row = sheet_row(state, id, input.item_kind, input.item_id).await?;
+    // The version this save took, even if someone else's landed between the
+    // commit and the read above: it is what the client matches refetches to.
+    row.line_version = Some(version);
+    Ok(row)
 }
 
 /// Takes an item's count off the sheet, as if it had never been counted.
-/// Answers with no row: clearing a retired product with no stock takes it off
-/// the sheet altogether, so there may be no row left to return.
+/// Answers with the version the clear took, not a row: clearing a retired
+/// product with no stock takes it off the sheet altogether, so there may be
+/// no row left to return.
 pub async fn clear_count(
     state: &AppState,
     id: Uuid,
     kind: ItemKind,
     item_id: Uuid,
-) -> Result<(), AppError> {
+) -> Result<ClearedCount, AppError> {
     let mut tx = state.db().begin().await?;
     let stocktake = repository::lock_stocktake(&mut tx, id, false)
         .await?
@@ -178,9 +185,13 @@ pub async fn clear_count(
     if stocktake.status != "open" {
         return Err(not_open(&stocktake.status));
     }
+    repository::lock_item(&mut tx, id, item_id).await?;
     repository::delete_line(&mut tx, id, kind, item_id).await?;
+    let version = repository::bump_version(&mut tx, id, kind, item_id).await?;
     tx.commit().await?;
-    Ok(())
+    Ok(ClearedCount {
+        line_version: version,
+    })
 }
 
 /// What confirm does with one resolved line.

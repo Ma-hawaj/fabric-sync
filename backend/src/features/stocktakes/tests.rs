@@ -253,11 +253,15 @@ async fn counts_are_saved_and_a_recount_replaces_the_line(pool: PgPool) {
     assert_eq!(row.counted_by_name.as_deref(), Some("Huda"));
 
     let first_counted_at = row.counted_at.unwrap();
+    let first_version = row.line_version.unwrap();
     let row = count(&f, id, ItemKind::Material, f.linen, 20.0, &huda())
         .await
         .unwrap();
     assert_eq!(row.count_status, "match");
     assert!(row.counted_at.unwrap() > first_counted_at);
+    // Every save takes a newer version, and the sheet reports it.
+    let second_version = row.line_version.unwrap();
+    assert!(second_version > first_version);
 
     let lines: i64 =
         sqlx::query_scalar("SELECT count(*) FROM stocktake_lines WHERE stocktake_id = $1")
@@ -269,10 +273,13 @@ async fn counts_are_saved_and_a_recount_replaces_the_line(pool: PgPool) {
     let progress = service::get_stocktake(&f.state, id).await.unwrap();
     assert_eq!((progress.counted_items, progress.variance_items), (1, 0));
 
-    // Clearing a count takes it off the sheet again.
-    service::clear_count(&f.state, id, ItemKind::Material, f.linen)
+    // Clearing a count takes it off the sheet again, under a newer version
+    // still, so a client can tell a later clear from a never-counted item.
+    let cleared_version = service::clear_count(&f.state, id, ItemKind::Material, f.linen)
         .await
-        .unwrap();
+        .unwrap()
+        .line_version;
+    assert!(cleared_version > second_version);
     let cleared = service::list_sheet(
         &f.state,
         id,
@@ -282,6 +289,7 @@ async fn counts_are_saved_and_a_recount_replaces_the_line(pool: PgPool) {
     .unwrap();
     assert_eq!(cleared.data[0].count_status, "uncounted");
     assert_eq!(cleared.data[0].counted_quantity, None);
+    assert_eq!(cleared.data[0].line_version, Some(cleared_version));
 
     // Bad quantities and unknown items are refused.
     assert!(matches!(

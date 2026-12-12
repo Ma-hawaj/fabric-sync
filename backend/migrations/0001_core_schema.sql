@@ -767,6 +767,25 @@ CREATE TABLE stocktake_lines (
     UNIQUE (stocktake_id, product_id)
 );
 
+-- Every save or clear of an item's count on a stocktake takes the next
+-- value of one sequence, kept here per item (a clear deletes the line, so the
+-- version can't live on it). Saves and clears of one item are serialised
+-- (an advisory lock on the pair), so versions follow commit order: the sheet
+-- returns each item's version, and a client tells a stale read (older than
+-- its own latest save), its own save, and someone else's later save or clear
+-- apart by comparing versions — no clocks involved.
+CREATE SEQUENCE stocktake_item_version_seq;
+
+CREATE TABLE stocktake_item_versions (
+    stocktake_id UUID NOT NULL REFERENCES stocktakes(id),
+    material_id UUID REFERENCES materials(id),
+    product_id UUID REFERENCES products(id),
+    version BIGINT NOT NULL,
+    CHECK ((material_id IS NULL) <> (product_id IS NULL)),
+    UNIQUE (stocktake_id, material_id),
+    UNIQUE (stocktake_id, product_id)
+);
+
 -- The stock ledger: an append-only history of every change to
 -- material_stock/product_stock quantities. It is written by a trigger on the
 -- two stock tables (0003_readiness_and_revisions.sql) rather than by each code

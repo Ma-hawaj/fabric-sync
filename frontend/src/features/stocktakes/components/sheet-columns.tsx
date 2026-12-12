@@ -10,7 +10,7 @@ import {
 } from '../lib/stocktake-labels'
 import type { SheetRow } from '../types/stocktake'
 import { CountCell } from './count-cell'
-import type { CountActions } from './count-cell'
+import type { CountSaves } from '../lib/count-saves'
 
 const STATUS_VARIANT = {
   uncounted: 'outline',
@@ -25,7 +25,7 @@ const STATUS_VARIANT = {
  * what confirm applied to each line.
  */
 export const getSheetColumns = (
-  actions: CountActions,
+  saves: CountSaves,
   readOnly: boolean,
   confirmed: boolean,
 ) =>
@@ -108,7 +108,7 @@ export const getSheetColumns = (
       // remounts it; the cell itself decides whether a new count replaces
       // the draft.
       cell: ({ row }) => (
-        <CountCell row={row.original} actions={actions} readOnly={readOnly} />
+        <CountCell row={row.original} saves={saves} readOnly={readOnly} />
       ),
       enableSorting: false,
       meta: { label: 'Counted' },

@@ -82,7 +82,9 @@ reason, source references, actor and note) and a per-location `reorder_level`
 on `material_stock` and `product_stock` (default 10; NULL means never low). The
 baseline assumes a fresh database, so there is no opening-balance backfill.
 Stocktakes (`stocktakes`, a saved draft count per location, and
-`stocktake_lines`, one saved count per item) sit beside it; a confirmed
+`stocktake_lines`, one saved count per item, and `stocktake_item_versions`,
+the version every save or clear of an item's count takes from
+`stocktake_item_version_seq`) sit beside it; a confirmed
 stocktake writes `stocktake` movements that reference it through
 `stock_movements.stocktake_id`.
 

@@ -57,12 +57,14 @@ export function useClearCount(stocktakeId: string) {
     }: {
       itemKind: ItemKind
       itemId: string
-    }) => {
-      // 204: a cleared retired product may leave no sheet row to return.
-      await apiClient.delete(
-        `/stocktakes/${stocktakeId}/lines/${itemKind}/${itemId}`,
-      )
-    },
+    }) =>
+      // The version the clear took, not a row: a cleared retired product
+      // may leave no sheet row to return.
+      (
+        await apiClient.delete<{ lineVersion: number }>(
+          `/stocktakes/${stocktakeId}/lines/${itemKind}/${itemId}`,
+        )
+      ).data,
     onSuccess: () => invalidateStocktake(queryClient, stocktakeId),
   })
 }

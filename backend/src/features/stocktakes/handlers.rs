@@ -1,6 +1,5 @@
 use axum::{
     extract::{Path, State},
-    http::StatusCode,
     Extension, Json,
 };
 use uuid::Uuid;
@@ -16,8 +15,8 @@ use crate::{
 use super::{
     service,
     types::{
-        CloseStocktakeInput, ItemKind, SaveCountInput, SheetRow, StartStocktakeInput, Stocktake,
-        StocktakePreview,
+        ClearedCount, CloseStocktakeInput, ItemKind, SaveCountInput, SheetRow, StartStocktakeInput,
+        Stocktake, StocktakePreview,
     },
 };
 
@@ -71,9 +70,8 @@ pub async fn clear_count(
     State(state): State<AppState>,
     Extension(_user): Extension<AuthenticatedUser>,
     Path((id, kind, item_id)): Path<(Uuid, ItemKind, Uuid)>,
-) -> Result<StatusCode, AppError> {
-    service::clear_count(&state, id, kind, item_id).await?;
-    Ok(StatusCode::NO_CONTENT)
+) -> Result<Json<ClearedCount>, AppError> {
+    Ok(Json(service::clear_count(&state, id, kind, item_id).await?))
 }
 
 pub async fn preview_stocktake(

@@ -60,6 +60,12 @@ export interface SheetRow {
   expectedQuantity: number | null
   /** Set at confirm: the change applied. */
   adjustment: number | null
+  /**
+   * Bumped by every save or clear of the item's count (one sequence for all
+   * items), so a cell can order a refetched row against its own saves.
+   * `null` until the item is first counted.
+   */
+  lineVersion: number | null
 }
 
 export interface SaveCountInput {

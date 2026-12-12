@@ -15,7 +15,6 @@ import { stocktakeHistorySearch } from '@/features/stock/lib/stock-history'
 import { useDataTable } from '@/hooks/use-data-table'
 import { useListParams } from '@/hooks/use-list-params'
 import { CloseStocktakeDialog } from './components/close-stocktake-dialog'
-import type { CountActions, UnsavedCount } from './components/count-cell'
 import { getSheetColumns } from './components/sheet-columns'
 import { useStocktake, useStocktakeSheet } from './hooks/use-stocktakes'
 import {
@@ -24,6 +23,7 @@ import {
   useSaveCount,
 } from './hooks/use-stocktake-mutations'
 import type { CloseAction } from './hooks/use-stocktake-mutations'
+import { CountSaves } from './lib/count-saves'
 import {
   STOCKTAKE_STATUS_LABELS,
   progressLabel,
@@ -42,54 +42,27 @@ export function StocktakeSheetPage({ stocktakeId }: { stocktakeId: string }) {
   const saveCount = useSaveCount(stocktakeId)
   const clearCount = useClearCount(stocktakeId)
   const [closing, setClosing] = useState<CloseAction | null>(null)
-  // Counts whose save failed and that haven't been saved, discarded or
-  // cleared since, with what was typed: confirming would leave them out, so
-  // it waits for them, and a row that leaves the page (paging, filtering)
-  // gets its typed value back when it returns.
-  const [unsaved, setUnsaved] = useState<ReadonlyMap<string, UnsavedCount>>(
-    () => new Map(),
-  )
-  const unsavedRef = React.useRef(unsaved)
+  // Every cell's saves, per item: their order, versions and failures
+  // outlive a row leaving the page (paging, filtering). A count whose save
+  // failed and hasn't been saved, discarded or cleared since is "unsaved":
+  // confirming would leave it out, so confirm waits for it.
+  const [saves] = useState(() => new CountSaves())
+  const save = saveCount.mutateAsync
+  const clear = clearCount.mutateAsync
   React.useEffect(() => {
-    unsavedRef.current = unsaved
-  }, [unsaved])
-  const reportUnsaved = React.useCallback(
-    (key: string, count: UnsavedCount | null) => {
-      setUnsaved((previous) => {
-        if (count === null && !previous.has(key)) return previous
-        const next = new Map(previous)
-        if (count === null) next.delete(key)
-        else next.set(key, count)
-        unsavedRef.current = next
-        return next
-      })
-    },
-    [],
-  )
-  const unsavedDraft = React.useCallback(
-    (key: string) => unsavedRef.current.get(key)?.text,
-    [],
+    saves.runner = { save, clear }
+  }, [saves, save, clear])
+  const unsaved = React.useSyncExternalStore(
+    React.useCallback((listener) => saves.subscribeUnsaved(listener), [saves]),
+    () => saves.getUnsaved(),
   )
   const [, setJoinOperator] = useQueryState(JOIN_OPERATOR_KEY)
 
-  // Stable across renders, so memoised cells don't re-render on every
-  // mutation state change.
-  const save = saveCount.mutateAsync
-  const clear = clearCount.mutateAsync
-  const actions = React.useMemo<CountActions>(
-    () => ({
-      save,
-      clear: ({ itemKind, itemId }) => clear({ itemKind, itemId }),
-      reportUnsaved,
-      unsavedDraft,
-    }),
-    [save, clear, reportUnsaved, unsavedDraft],
-  )
   const readOnly = stocktake ? stocktake.status !== 'open' : true
   const confirmed = stocktake?.status === 'confirmed'
   const columns = React.useMemo(
-    () => getSheetColumns(actions, readOnly, confirmed),
-    [actions, readOnly, confirmed],
+    () => getSheetColumns(saves, readOnly, confirmed),
+    [saves, readOnly, confirmed],
   )
 
   const { searchParams } = useListParams({ columns })
