@@ -74,7 +74,8 @@ pub async fn get_invoice(state: &AppState, invoice_id: Uuid) -> Result<InvoiceDe
         gift_card_sales,
         invoice.discount,
         discount_unit,
-        invoice.urgent_charge + invoice.delivery_charge,
+        invoice.urgent_charge,
+        invoice.delivery_charge,
         invoice.vat_rate,
         accounting.prepaid_amount,
     );
@@ -531,7 +532,8 @@ pub struct Breakdown {
 }
 
 /// Merchandise and single-purpose voucher funding include VAT. Discounts reach
-/// merchandise only. Prepaid value is excluded from the new VAT base.
+/// merchandise and urgent charges, but not delivery or voucher funding.
+/// Prepaid value is excluded from the new VAT base.
 ///
 /// The discount comes off the gross (what the customer was actually quoted),
 /// and VAT is extracted from the discounted gross: net is the gross deflated
@@ -544,21 +546,23 @@ fn breakdown(
     gift_card_sales: f64,
     discount: f64,
     discount_unit: DiscountUnit,
-    service_charges: f64,
+    urgent_charge: f64,
+    delivery_charge: f64,
     vat_rate: f64,
     prepaid_amount: f64,
 ) -> Breakdown {
     let subtotal = round2(taxable_gross);
+    // Urgent fees are discountable; delivery and voucher funding are not.
+    let discount_base = round2(subtotal + round2(urgent_charge));
 
     let discount_amount = round2(match discount_unit {
         DiscountUnit::Amount => discount,
-        DiscountUnit::Percent => taxable_gross * discount / 100.0,
+        DiscountUnit::Percent => discount_base * discount / 100.0,
     })
     // A discount bigger than the sale doesn't turn into a refund.
-    .min(subtotal);
+    .min(discount_base);
 
-    // VAT-inclusive service charges are added after merchandise discounts.
-    let gross = round2(subtotal - discount_amount + round2(service_charges));
+    let gross = round2(discount_base - discount_amount + round2(delivery_charge));
     let gift_card_sales = round2(gift_card_sales);
     let total = round2(gross + gift_card_sales);
     let new_taxable_gross = round2((total - prepaid_amount).max(0.0));
@@ -631,7 +635,7 @@ fn compute_totals(input: &CreateInvoiceInput, vat_rate: f64, prepaid_amount: f64
     let product_subtotal: f64 = input.products.iter().map(product_line_total).sum();
 
     // Bahrain single-purpose vouchers are taxed at issue, at face value.
-    // Discounts continue to apply only to merchandise, not voucher funding.
+    // Discounts reach merchandise and urgent charges, not voucher funding.
     let gift_card_sales: f64 = input.gift_cards.iter().map(|card| card.amount).sum();
 
     let redeemed = round2(input.gift_card_redemptions.iter().map(|r| r.amount).sum());
@@ -642,7 +646,8 @@ fn compute_totals(input: &CreateInvoiceInput, vat_rate: f64, prepaid_amount: f64
         gift_card_sales,
         input.discount,
         input.discount_unit,
-        urgent_charge + input.delivery_charge,
+        urgent_charge,
+        input.delivery_charge,
         vat_rate,
         prepaid_amount,
     );
@@ -1198,6 +1203,7 @@ mod tests {
             50.0,
             10.0,
             super::DiscountUnit::Amount,
+            0.0,
             10.0,
             0.0,
             0.0,
@@ -1210,6 +1216,7 @@ mod tests {
             50.0,
             10.0,
             super::DiscountUnit::Amount,
+            0.0,
             10.0,
             0.15,
             0.0,
@@ -1617,16 +1624,26 @@ mod tests {
     }
 
     #[test]
-    fn urgency_adds_a_taxable_charge_after_the_discount() {
+    fn urgency_is_discounted_with_the_merchandise() {
         let mut invoice = invoice(10.0, "percent", vec![customer(vec![order(100.0)])]);
         invoice.customers[0].orders[0].is_urgent = true;
         invoice.customers[0].orders[0].urgent_charge = 20.0;
         assert!(validate(&invoice).is_ok());
-        assert_eq!(compute_totals(&invoice, 0.1, 0.0).total, 110.0);
-        let totals = breakdown(100.0, 50.0, 10.0, DiscountUnit::Percent, 20.0, 0.1, 0.0);
-        assert_eq!(totals.taxable, 145.45);
-        assert_eq!(totals.vat, 14.55);
-        assert_eq!(totals.total, 160.0);
+        assert_eq!(compute_totals(&invoice, 0.1, 0.0).total, 108.0);
+        let totals = breakdown(
+            100.0,
+            50.0,
+            10.0,
+            DiscountUnit::Percent,
+            20.0,
+            0.0,
+            0.1,
+            0.0,
+        );
+        assert_eq!(totals.discount_amount, 12.0);
+        assert_eq!(totals.taxable, 143.64);
+        assert_eq!(totals.vat, 14.36);
+        assert_eq!(totals.total, 158.0);
     }
 
     #[sqlx::test]
@@ -1694,11 +1711,11 @@ mod tests {
         ));
 
         // Only the first order is urgent. Client-submitted charges are ignored.
-        // (10 + 2.5 + 15 + 3.5) * 90% + 5 = 32.90.
+        // (10 + 2.5 + 15 + 3.5 + 5) * 90% = 32.40.
         let created = create_invoice(&state, input.clone(), "staff")
             .await
             .unwrap();
-        assert_eq!(created.total_price, 32.9);
+        assert_eq!(created.total_price, 32.4);
         let editing = get_invoice_for_edit(&state, created.id).await.unwrap();
         let customer = &editing.customers[0];
         assert_eq!(customer.customer_name, "Family customer");
@@ -1734,7 +1751,7 @@ mod tests {
         let updated = update_invoice(&state, created.id, input.clone(), "staff", true)
             .await
             .unwrap();
-        assert_eq!(updated.total_price, 50.9);
+        assert_eq!(updated.total_price, 50.4);
         sqlx::query(
             "UPDATE design_options SET cost=4.5 WHERE category='emd' AND slug='urgent-compat'",
         )
@@ -1744,7 +1761,7 @@ mod tests {
         let updated = update_invoice(&state, created.id, input.clone(), "staff", true)
             .await
             .unwrap();
-        assert_eq!(updated.total_price, 52.7);
+        assert_eq!(updated.total_price, 52.2);
         let editing = get_invoice_for_edit(&state, created.id).await.unwrap();
         assert_eq!(editing.customers[0].orders[0].price, 34.5);
         assert_eq!(editing.customers[0].orders[0].base_price, 30.0);
@@ -1770,7 +1787,7 @@ mod tests {
         assert_eq!(editing.customers[0].measurement.chest, Some(100.0));
         let detail = get_invoice(&state, created.id).await.unwrap();
         assert_eq!(detail.totals.subtotal, 53.0);
-        assert_eq!(detail.totals.discount_amount, 5.3);
+        assert_eq!(detail.totals.discount_amount, 5.8);
         assert_eq!(detail.totals.urgent_charge, 5.0);
         assert_eq!(detail.totals.total, updated.total_price);
         let stock: f64 = sqlx::query_scalar(
@@ -1786,7 +1803,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(html.matches("Urgent charge for this order").count(), 1);
-        assert!(html.contains("5.000") && html.contains("52.700"));
+        assert!(html.contains("5.000") && html.contains("52.200"));
 
         input.customers[0].orders[1].is_urgent = true;
         assert_eq!(
@@ -1794,13 +1811,13 @@ mod tests {
                 .await
                 .unwrap()
                 .total_price,
-            57.7
+            56.7
         );
         input.customers[0].orders[0].is_urgent = false;
         let mixed = update_invoice(&state, created.id, input.clone(), "staff", true)
             .await
             .unwrap();
-        assert_eq!(mixed.total_price, 52.7);
+        assert_eq!(mixed.total_price, 52.2);
         let mixed_edit = get_invoice_for_edit(&state, created.id).await.unwrap();
         assert!(!mixed_edit.customers[0].orders[0].is_urgent);
         assert!(mixed_edit.customers[0].orders[1].is_urgent);
@@ -1838,7 +1855,7 @@ mod tests {
         assert!(validate(&invoice).is_ok());
         let totals = compute_totals(&invoice, 0.1, 0.0);
         assert_eq!(totals.urgent_charge, 30.03);
-        assert_eq!(totals.total, 280.03);
+        assert_eq!(totals.total, 277.03);
         invoice.customers[1].orders[0].urgent_charge = 0.0;
         assert!(validate(&invoice).is_err());
     }
@@ -2012,7 +2029,7 @@ mod tests {
     // the extracted VAT always sum back to the discounted gross.
     #[test]
     fn the_breakdown_splits_the_discounted_gross_into_net_and_vat() {
-        let totals = breakdown(133.33, 0.0, 7.5, DiscountUnit::Percent, 0.0, 0.1, 0.0);
+        let totals = breakdown(133.33, 0.0, 7.5, DiscountUnit::Percent, 0.0, 0.0, 0.1, 0.0);
         assert_eq!(totals.subtotal, 133.33);
         assert_eq!(totals.discount_amount, 10.0);
         // 123.33 gross deflates to a 112.12 net with 11.21 of VAT inside it.
@@ -2027,7 +2044,7 @@ mod tests {
     fn the_breakdown_reports_the_discount_it_actually_applied() {
         // Asking for 500 off a 100 sale discounts 100, not 500 — otherwise the
         // document would print a discount line that overshoots the subtotal.
-        let totals = breakdown(100.0, 0.0, 500.0, DiscountUnit::Amount, 0.0, 0.1, 0.0);
+        let totals = breakdown(100.0, 0.0, 500.0, DiscountUnit::Amount, 0.0, 0.0, 0.1, 0.0);
         assert_eq!(totals.discount_amount, 100.0);
         assert_eq!(totals.taxable, 0.0);
         assert_eq!(totals.vat, 0.0);
@@ -2036,7 +2053,7 @@ mod tests {
 
     #[test]
     fn gift_card_sales_are_taxed_inside_the_face_value() {
-        let totals = breakdown(100.0, 200.0, 0.0, DiscountUnit::Amount, 0.0, 0.1, 0.0);
+        let totals = breakdown(100.0, 200.0, 0.0, DiscountUnit::Amount, 0.0, 0.0, 0.1, 0.0);
         // Both merchandise and voucher funding include VAT.
         assert_eq!(totals.taxable, 272.73);
         assert_eq!(totals.vat, 27.27);
@@ -2170,14 +2187,31 @@ mod tests {
     }
 
     #[test]
-    fn material_sales_and_urgent_orders_share_discounts_but_not_urgent_charges() {
+    fn urgent_charges_are_part_of_the_discountable_subtotal() {
         let mut input = invoice(10.0, "percent", vec![customer(vec![order(100.0)])]);
         input.materials = serde_json::from_value(serde_json::json!([material(2.5, 11.0)])).unwrap();
         input.customers[0].orders[0].is_urgent = true;
         input.customers[0].orders[0].urgent_charge = 5.0;
         assert!(validate(&input).is_ok());
-        assert_eq!(compute_totals(&input, 0.1, 0.0).total, 119.75);
+        // 10% off 127.50 of goods plus 5.00 of urgency, not off goods alone.
+        assert_eq!(compute_totals(&input, 0.1, 0.0).total, 119.25);
         assert_eq!(compute_totals(&input, 0.1, 0.0).urgent_charge, 5.0);
+    }
+
+    #[test]
+    fn a_flat_discount_can_zero_urgency_as_well_as_merchandise() {
+        let mut input = invoice(120.0, "amount", vec![customer(vec![order(100.0)])]);
+        input.customers[0].orders[0].is_urgent = true;
+        input.customers[0].orders[0].urgent_charge = 20.0;
+        assert_eq!(compute_totals(&input, 0.1, 0.0).total, 0.0);
+    }
+
+    #[test]
+    fn delivery_is_not_discounted() {
+        let mut input = invoice(100.0, "percent", vec![customer(vec![order(100.0)])]);
+        input.collection_method = crate::features::invoices::types::CollectionMethod::Delivery;
+        input.delivery_charge = 3.0;
+        assert_eq!(compute_totals(&input, 0.1, 0.0).total, 3.0);
     }
 
     #[test]

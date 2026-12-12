@@ -611,9 +611,55 @@ export const invoiceFormSchema = z
     }
   })
 
-/** Creation requires opening tender; edits validate the existing ledger. */
+/** What the draft comes to, including urgent charges in the discount base. */
+function draftTotal(value: z.input<typeof invoiceFormSchema>): number {
+  const orderTotal = value.customers.reduce(
+    (sum, customer) =>
+      sum +
+      customer.orders.reduce((s, order) => s + computeOrderLineTotal(order), 0),
+    0,
+  )
+  return computeInvoiceTotals({
+    vatRate: value.expectedVatRate,
+    orderTotal,
+    productTotal: [...value.products, ...value.materials].reduce(
+      (sum, line) => sum + computeProductLineTotal(line),
+      0,
+    ),
+    giftCardSales: value.giftCards.reduce(
+      (sum, line) => sum + computeGiftCardLineTotal(line),
+      0,
+    ),
+    discount: value.discount === '' ? 0 : value.discount,
+    discountUnit: value.discountUnit,
+    urgentCharge: computeUrgentCharges(value.customers),
+    deliveryCharge:
+      value.collectionMethod === 'delivery' &&
+      typeof value.deliveryCharge === 'number'
+        ? value.deliveryCharge
+        : 0,
+    redeemed: value.redemptions.reduce(
+      (sum, redemption) => sum + computeRedemptionTotal(redemption),
+      0,
+    ),
+    prepaidAmount: computePrepaidTotal(value.redemptions),
+    paid: value.payments.reduce(
+      (sum, payment) =>
+        sum + (payment.amount === '' ? 0 : Math.max(payment.amount, 0)),
+      0,
+    ),
+  }).total
+}
+
+/**
+ * Creation requires opening tender unless the invoice comes to nothing at all;
+ * edits validate the existing ledger instead.
+ */
 export const invoiceCreateFormSchema = invoiceFormSchema.superRefine(
   (value, ctx) => {
+    // A fully discounted invoice has no balance to settle, so no advance is due.
+    if (draftTotal(value) === 0) return
+
     const hasPayment = value.payments.some(
       (payment) =>
         payment.amount !== '' &&

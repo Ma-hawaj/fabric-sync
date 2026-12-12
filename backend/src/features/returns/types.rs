@@ -118,7 +118,7 @@ pub struct ReturnableLine {
     pub returned_quantity: f64,
     pub credited_amount: f64,
     pub line_total: f64,
-    /// The order's undiscounted urgency fee, added after allocating sale credit.
+    /// The order's urgency fee, included in the discounted allocation base.
     #[serde(skip)]
     pub urgent_charge: f64,
     pub collected: bool,
