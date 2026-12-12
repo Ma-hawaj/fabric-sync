@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM stocktake_lines WHERE stocktake_id = $1 AND material_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3f50b914007ff2c991db94082672ac1764eef8da98b02dc9bb6911ca7c00d3c4"
+}

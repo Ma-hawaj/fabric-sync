@@ -131,6 +131,51 @@
   },
   {
     "method": "GET",
+    "path": "/stocktakes",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "POST",
+    "path": "/stocktakes",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "GET",
+    "path": "/stocktakes/:id",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "GET",
+    "path": "/stocktakes/:id/items",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "PUT",
+    "path": "/stocktakes/:id/lines",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "DELETE",
+    "path": "/stocktakes/:id/lines/:kind/:item_id",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "GET",
+    "path": "/stocktakes/:id/preview",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "POST",
+    "path": "/stocktakes/:id/confirm",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "POST",
+    "path": "/stocktakes/:id/abandon",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "GET",
     "path": "/packages",
     "roles": ["sales", "inventory"]
   },

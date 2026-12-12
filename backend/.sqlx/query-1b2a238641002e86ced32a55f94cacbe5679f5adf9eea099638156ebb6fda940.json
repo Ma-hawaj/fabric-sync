@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO product_stock (product_id, branch_id, quantity)\n        SELECT t.id, $1, t.quantity::numeric\n        FROM unnest($2::uuid[], $3::float8[]) AS t(id, quantity)\n        ORDER BY t.id\n        ON CONFLICT (product_id, branch_id) DO UPDATE SET quantity = EXCLUDED.quantity\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Float8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1b2a238641002e86ced32a55f94cacbe5679f5adf9eea099638156ebb6fda940"
+}

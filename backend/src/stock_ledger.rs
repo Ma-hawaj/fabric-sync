@@ -32,6 +32,8 @@ pub enum Reason {
     Cancellation,
     Transfer,
     Adjustment,
+    /// A confirmed stocktake applying its counts.
+    Stocktake,
 }
 
 /// The staff member behind a change: their Zitadel subject, plus a display
@@ -93,6 +95,8 @@ pub struct StockContext {
     #[serde(skip_serializing_if = "Option::is_none")]
     transfer_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    stocktake_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     actor_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     actor_name: Option<String>,
@@ -109,6 +113,7 @@ impl StockContext {
             order_id: None,
             return_line_id: None,
             transfer_id: None,
+            stocktake_id: None,
             actor_id: actor.id.clone(),
             actor_name: actor.name.clone(),
             note: None,
@@ -137,6 +142,11 @@ impl StockContext {
 
     pub fn transfer(mut self, id: Uuid) -> Self {
         self.transfer_id = Some(id);
+        self
+    }
+
+    pub fn stocktake(mut self, id: Uuid) -> Self {
+        self.stocktake_id = Some(id);
         self
     }
 
@@ -190,6 +200,19 @@ mod tests {
                 "actor_id": "user-1",
                 "actor_name": "Ali",
             })
+        );
+    }
+
+    #[test]
+    fn a_stocktake_context_carries_its_stocktake() {
+        let id = Uuid::nil();
+        let value = serde_json::to_value(
+            StockContext::new(Reason::Stocktake, &Actor::default()).stocktake(id),
+        )
+        .unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({ "reason": "stocktake", "stocktake_id": id })
         );
     }
 

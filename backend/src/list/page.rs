@@ -66,17 +66,31 @@ pub async fn fetch_page<T>(
 where
     T: for<'r> FromRow<'r, PgRow> + Send + Unpin,
 {
+    let mut conn = pool.acquire().await?;
+    fetch_page_on(&mut conn, spec, params).await
+}
+
+/// `fetch_page` on a connection the caller holds, such as a transaction's,
+/// so a write can read its result back before it commits.
+pub async fn fetch_page_on<T>(
+    conn: &mut sqlx::PgConnection,
+    spec: &ListSpec,
+    params: &ListParams,
+) -> Result<Page<T>, AppError>
+where
+    T: for<'r> FromRow<'r, PgRow> + Send + Unpin,
+{
     let built = sql::build(spec, params)?;
     let count = sql::build_count(spec, params)?;
     log_query("list count", &count);
     let total = bind_all(sqlx::query(&count.sql), &count.binds)
-        .fetch_one(pool)
+        .fetch_one(&mut *conn)
         .await?
         .try_get::<i64, _>("list_total")?;
 
     log_query("list page", &built);
     let rows = bind_all(sqlx::query(&built.sql), &built.binds)
-        .fetch_all(pool)
+        .fetch_all(&mut *conn)
         .await?;
 
     let data = rows

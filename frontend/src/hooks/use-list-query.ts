@@ -16,6 +16,12 @@ interface UseListQueryOptions<T, TResult = T> {
   endpoint: string
   /** Query key prefix — the serialized request is appended to it. */
   queryKey: string
+  /**
+   * For a list nested under one record (a stocktake's sheet): inserted
+   * between the prefix and the request, so `[queryKey, scope]` invalidates
+   * that record's pages and nothing else.
+   */
+  scope?: string
   /** Serialized page, sort and filter state; see `useListParams`. */
   searchParams: URLSearchParams
   /** Applied to each row, for the few lists that reshape a field. */
@@ -33,6 +39,7 @@ const EMPTY: never[] = []
 export function useListQuery<T, TResult = T>({
   endpoint,
   queryKey,
+  scope,
   searchParams,
   select,
   refetchInterval,
@@ -42,7 +49,8 @@ export function useListQuery<T, TResult = T>({
   const query = useQuery({
     // The serialized request is part of the key, so each page and filter
     // combination is cached separately rather than overwriting the last.
-    queryKey: [queryKey, search],
+    queryKey:
+      scope === undefined ? [queryKey, search] : [queryKey, scope, search],
     queryFn: async (): Promise<ListResponse<T>> => {
       const response = await apiClient.get<ListResponse<T>>(
         `${endpoint}?${search}`,
