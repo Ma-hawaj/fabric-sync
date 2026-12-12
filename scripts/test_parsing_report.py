@@ -279,3 +279,12 @@ class ParsingReportTests(unittest.TestCase):
         self.assertEqual(arm("2o - 24"), (Decimal("20"), Decimal("24"), True))
         self.assertEqual(clean_measurement_cell("Shoulder", "17 ¼ - 3")[:2], ("17 ¼", {"shoulder_down": "3"}))
         self.assertEqual(clean_measurement_cell("Shoulder", "18 * 3")[:2], ("18", {"shoulder_down": "3"}))
+
+    def test_two_sleeve_lengths_keep_the_longer_and_the_original_text(self):
+        from ingest_xlsm import clean_measurement_cell
+        self.assertEqual(clean_measurement_cell("Sleeve Length", "26/26  ½"),
+                         (Decimal("26.5"), {}, ["Sleeve length as written: 26/26 ½"]))
+        self.assertEqual(clean_measurement_cell("Sleeve Length", "R23/L26")[0], Decimal("26"))
+        self.assertEqual(clean_measurement_cell("Sleeve Length", "L - 25 , R - 22")[0], Decimal("25"))
+        # Too far apart to be two sleeves: left for the parser to reject.
+        self.assertEqual(clean_measurement_cell("Sleeve Length", "23 ½/34")[0], "23 ½/34")

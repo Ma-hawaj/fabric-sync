@@ -640,6 +640,11 @@ def clean_measurement_cell(src: str, raw: object) -> tuple[object, dict, list[st
       is ignored and kept as the note 'Neck down'.
     * Cuffling: '9 ½*3' is cuff size * cuff width.
     * Shoulder: '18 (3)', '18 - 3', '18 * 3' are shoulder (shoulder drop).
+    * Sleeve Length: two lengths for the left and right sleeve ('26/26 ½',
+      'R23/L26', 'L - 25 , R - 22'). The record has one sleeve length, so the
+      longer is stored (a garment can be taken in, not let out) and the cell
+      as written goes to the ``fit`` note. Lengths more than 3 apart are a
+      typo, not two sleeves, and stay unparseable.
     * Aram Hole: a letter O typed for a zero ('1O ¾', '2o - 24') is a zero.
     """
     if not isinstance(raw, str):
@@ -667,6 +672,18 @@ def clean_measurement_cell(src: str, raw: object) -> tuple[object, dict, list[st
              or re.fullmatch(r"(.+?)\s*[-*_]\s*(\d.*)", s))
         if m:
             return m.group(1), {"shoulder_down": m.group(2)}, []
+    if src == "Sleeve Length":
+        sides = re.findall(r"([LR])\s*-?\s*([^LR,/&]+)", s, re.I)
+        if len(sides) == 2 and {k.upper() for k, _ in sides} == {"L", "R"}:
+            parts = [v for _, v in sides]
+        else:
+            parts = re.split(r"\s*[/&]\s*", s)
+        if len(parts) == 2:
+            a, a_ok = parse_measurement(parts[0].strip(" ,"))
+            b, b_ok = parse_measurement(parts[1].strip(" ,"))
+            if (a_ok and b_ok and a is not None and b is not None
+                    and abs(a - b) <= 3):
+                return max(a, b), {}, [f"Sleeve length as written: {s}"]
     if src == "Aram Hole":
         fixed = re.sub(r"(?<=\d)[Oo]", "0", s).rstrip(". ")
         if fixed != s:
@@ -808,13 +825,13 @@ def read_workbook(path: Path, report: Report) -> dict:
         values["shoulder_down"] = None
         values["fit"] = None
         extras: dict[str, Decimal] = {}
+        row_notes: list[str] = []
         for src, dst in MEASUREMENT_NUMERIC.items():
             cell = get(r, idx, src)
             cell, second_raw, notes = clean_measurement_cell(src, cell)
             if cell is not get(r, idx, src):
                 report.count(f"Measurments: {src} cleaned by a known convention")
-            if notes:
-                values["fit"] = "; ".join(dict.fromkeys(notes))
+            row_notes.extend(notes)
             if dst in PAIRED_MEASUREMENTS:
                 # Armhole is sometimes written as two numbers ('22-33'); the
                 # second lands in its own column.
@@ -847,6 +864,8 @@ def read_workbook(path: Path, report: Report) -> dict:
                     row_failures.append(src)
                 else:
                     extras[extra_dst] = extra
+        if row_notes:
+            values["fit"] = "; ".join(dict.fromkeys(row_notes))
         # A second value fills its column only when the sheet's own column for
         # it is empty; the sheet's explicit cell wins a disagreement.
         for dst, extra in extras.items():
