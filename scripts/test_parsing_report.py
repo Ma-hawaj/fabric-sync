@@ -303,3 +303,11 @@ class ParsingReportTests(unittest.TestCase):
         identity = CustomerIdentity(saved, canon_key)
         apply_customer_identity(workbook, identity)
         self.assertEqual(identity.name_questions, [])
+
+
+class MergeNotesTests(unittest.TestCase):
+    def test_remarks_from_shared_snapshots_are_kept_once(self):
+        from ingest_xlsm import merge_notes
+        self.assertEqual(merge_notes(None, None), None)
+        self.assertEqual(merge_notes("Neck down", None), "Neck down")
+        self.assertEqual(merge_notes("Neck down", "Neck down; Fit loose"), "Neck down; Fit loose")

@@ -1169,18 +1169,26 @@ def consolidate_existing_measurements(cur, state, report):
     # Refuse a stale comparison instead of deleting a measurement edited meanwhile.
     rows = execute_values(cur, f"""
         SELECT target.id, target.customer_id, target.measurement_date,
-               {', '.join('target.' + column for column in MEASUREMENT_MATCH_COLS)}
+               {', '.join('target.' + column for column in MEASUREMENT_MATCH_COLS)},
+               target.notes
         FROM measurements AS target JOIN (VALUES %s) AS wanted(id) ON target.id = wanted.id
         ORDER BY target.id FOR UPDATE OF target
     """, ids, template="(%s::uuid)", page_size=1000, fetch=True)
     if {str(row[0]) for row in rows} != {mid for (mid,) in ids}:
         raise ValueError("Measurements changed during consolidation; rerun the import")
+    notes_by_id = {str(row[0]): row[-1] for row in rows}
     for row in rows:
         mid, cid, date = str(row[0]), str(row[1]), row[2]
-        key = measurement_values_signature(cid, dict(zip(MEASUREMENT_MATCH_COLS, row[3:])))
+        key = measurement_values_signature(cid, dict(zip(MEASUREMENT_MATCH_COLS, row[3:-1])))
         if key != expected[mid]:
             raise ValueError("Measurements changed during consolidation; rerun the import")
         note_measurement_date(state, key, state["measurement_ids"][key], date)
+    # The duplicates are about to be deleted: their remarks go to the keeper.
+    for duplicate, keeper in duplicates:
+        merged = merge_notes(notes_by_id.get(keeper), notes_by_id.get(duplicate))
+        if merged != notes_by_id.get(keeper):
+            cur.execute("UPDATE measurements SET notes = %s WHERE id = %s", (merged, keeper))
+            notes_by_id[keeper] = merged
     for table, column in (("orders", "measurement_id"),
                           ("order_repairs", "fixed_measurement_id")):
         execute_values(cur, f"""
@@ -1197,12 +1205,36 @@ def consolidate_existing_measurements(cur, state, report):
     report.count("measurements existing duplicates consolidated", len(deleted))
 
 
+def merge_notes(*notes: str | None) -> str | None:
+    """Join remarks without repeating one that is already there."""
+    parts: list[str] = []
+    for note in notes:
+        for part in (note or "").split("; "):
+            part = part.strip()
+            if part and part not in parts:
+                parts.append(part)
+    return "; ".join(parts) or None
+
+
+def keep_notes(cur, measurement_id, measurement) -> None:
+    """A reused snapshot keeps the remarks of every row that shares it."""
+    notes = measurement["values"].get("notes")
+    if not notes:
+        return
+    cur.execute("SELECT notes FROM measurements WHERE id = %s", (measurement_id,))
+    stored = cur.fetchone()[0]
+    merged = merge_notes(stored, notes)
+    if merged != stored:
+        cur.execute("UPDATE measurements SET notes = %s WHERE id = %s", (merged, measurement_id))
+
+
 def reuse_or_insert_measurement(cur, customer_id, measurement, state, report):
     """Reuse an exact customer snapshot or insert it, tracking its latest source date."""
     key = measurement_values_signature(customer_id, measurement["values"])
     measurement_ids = state.setdefault("measurement_ids", {})
     if key in measurement_ids:
         note_measurement_date(state, key, measurement_ids[key], measurement["measurement_date"])
+        keep_notes(cur, measurement_ids[key], measurement)
         report.count("measurements identical reused")
         return measurement_ids[key]
     cur.execute(f"INSERT INTO measurements {MEASUREMENT_COLUMNS} "
@@ -1550,13 +1582,16 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
             key = measurement_values_signature(customer_ids[akey], m["values"])
             if key in measurement_ids:
                 note_measurement_date(state, key, measurement_ids[key], m["measurement_date"])
+                keep_notes(cur, measurement_ids[key], m)
                 report.count("measurements identical reused")
                 continue
             parameters = measurement_params(customer_ids[akey], m)
             if key in standalone_to_add:
                 report.count("measurements identical reused")
+                merged = merge_notes(standalone_to_add[key][-1], parameters[-1])
                 if parameters[1] > standalone_to_add[key][1]:
                     standalone_to_add[key] = parameters
+                standalone_to_add[key] = (*standalone_to_add[key][:-1], merged)
             else:
                 standalone_to_add[key] = parameters
         if standalone_to_add:
@@ -1648,6 +1683,9 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
 
             report.count("repairs created")
 
+        reached_invoices: set[int] = set()  # receipts the loop below has finished with
+        repairs_attached: list[int] = []
+
         def flush_repairs(up_to, final=False):
             nonlocal pending_repairs
             still = []
@@ -1658,22 +1696,26 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
                 if not rep["meas_nos"]:
                     report.count("repairs skipped (no measurement no)")
                     continue
-                candidates: list[str] = []
-                candidate_invoices: set[int] = set()
+                # The repair goes to the first listed receipt that has orders.
+                # An earlier listed receipt not reached yet could still gain
+                # orders, so wait for it: otherwise a rerun (when every order
+                # exists) would pick a different order and insert it twice.
+                order_id = None
+                waiting = False
                 for inv_no in meas_to_invoices.get(rep["meas_nos"][0], []):
-                    for order_id in order_by_invoice.get(inv_no, []):
-                        candidates.append(order_id)
-                        candidate_invoices.add(inv_no)
-                if not candidates:
-                    if final:
-                        report.count("repairs skipped (measurement has no order)")
-                    else:
-                        still.append(rep)  # its sale may come later in the sheet
+                    if order_by_invoice.get(inv_no):
+                        order_id = order_by_invoice[inv_no][0]
+                        break
+                    if not final and inv_no not in reached_invoices:
+                        waiting = True
+                        break
+                if waiting:
+                    still.append(rep)
                     continue
-                if len(candidate_invoices) > 1:
-                    report.anomaly("repairs ambiguous (several receipts, first taken)",
-                                   rep["meas_nos"][0])
-                order_id = candidates[0]
+                if order_id is None:
+                    report.count("repairs skipped (measurement has no order)")
+                    continue
+                repairs_attached.append(rep["meas_nos"][0])
                 if (order_id, rep["reported_on"], rep["reason"]) in state["repairs"]:
                     report.count("repairs already present (skipped)")
                     continue
@@ -1684,7 +1726,11 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
             pending_repairs = still
 
         steps = 0
+        previous_invoice = None
         for inv in workbook["invoices"]:
+            if previous_invoice is not None:
+                reached_invoices.add(previous_invoice)
+            previous_invoice = inv["invoice_number"]
             flush_repairs(inv["invoice_date"])
             if inv["invoice_number"] in state["invoice_numbers"]:
                 report.count("invoices already present (skipped)")
@@ -1793,8 +1839,11 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
                 report.count("invoices left without orders (no usable measurements)")
                 continue
             thobs = inv["thobs"]
-            if isinstance(thobs, (int, float)) and int(thobs) > len(copies):
-                fills = int(thobs) - len(copies)
+            # Extra garments are counted against the receipt's listed numbers,
+            # not the ones that survived: a rejected measurement must not be
+            # replaced by a copy of the first valid one.
+            if isinstance(thobs, (int, float)) and int(thobs) > len(inv["meas_nos"]):
+                fills = int(thobs) - len(inv["meas_nos"])
                 copies.extend([copies[0]] * fills)
                 report.count("orders reusing first measurement (thobs > nos)", fills)
             prices = split_price(total, len(copies))
@@ -1905,6 +1954,10 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
 
         # Repairs whose order never appeared (or that no sale preceded) go last.
         flush_repairs(None, final=True)
+        for meas_no in repairs_attached:
+            with_orders = [n for n in meas_to_invoices.get(meas_no, []) if order_by_invoice.get(n)]
+            if len(with_orders) > 1:
+                report.anomaly("repairs ambiguous (several receipts, first taken)", meas_no)
 
 
 def main() -> int:
