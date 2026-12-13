@@ -66,7 +66,7 @@ export function OrderQuickFilters({
     [tableColumns],
   )
   const { filters, setFilters } = useTableFilters(definitions, queryKeys)
-  const [, setSorting] = useQueryState(
+  const [sorting, setSorting] = useQueryState(
     queryKeys?.sort ?? SORT_KEY,
     getSortingStateParser<Order>(columnIds),
   )
@@ -83,21 +83,25 @@ export function OrderQuickFilters({
   const todayKey = today.getTime()
   const counts = useOrderPresetCounts(presets, today)
   const match = React.useMemo(
-    () => matchPreset(filters, join, new Date(todayKey), presets),
-    [filters, join, todayKey, presets],
+    () =>
+      matchPreset(filters, join, new Date(todayKey), presets, sorting ?? []),
+    [filters, join, todayKey, presets, sorting],
   )
   const selected = match.kind === 'preset' ? match.preset.id : null
   const edited = match.kind === 'edited' ? match.preset.id : null
 
+  // One history entry per chip click (the three keys flush as one URL
+  // update), so Back goes from Urgent to the Overdue picked before it.
   function apply(preset: OrderPreset | null) {
-    void setJoin(null)
+    const push = { history: 'push' } as const
+    void setJoin(null, push)
     if (!preset) {
-      void setSorting(null)
-      void setFilters([])
+      void setSorting(null, push)
+      void setFilters([], push)
       return
     }
-    void setSorting(presetSort(preset))
-    void setFilters(presetFilters(preset, today))
+    void setSorting(presetSort(preset), push)
+    void setFilters(presetFilters(preset, today), push)
   }
 
   function renderChip(preset: OrderPreset) {

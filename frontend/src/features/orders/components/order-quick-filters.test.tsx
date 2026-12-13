@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { withNuqsTestingAdapter } from 'nuqs/adapters/testing'
+import type { OnUrlUpdateFunction } from 'nuqs/adapters/testing'
 import { describe, expect, it, vi } from 'vitest'
 
 import { useDataTable } from '@/hooks/use-data-table'
@@ -42,7 +43,10 @@ function Harness() {
   )
 }
 
-function renderBar(counts: Partial<Record<string, number>>) {
+function renderBar(
+  counts: Partial<Record<string, number>>,
+  onUrlUpdate?: OnUrlUpdateFunction,
+) {
   const client = new QueryClient()
   const now = new Date()
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate())
@@ -64,7 +68,7 @@ function renderBar(counts: Partial<Record<string, number>>) {
     <QueryClientProvider client={client}>
       <Harness />
     </QueryClientProvider>,
-    { wrapper: withNuqsTestingAdapter() },
+    { wrapper: withNuqsTestingAdapter({ onUrlUpdate }) },
   )
 }
 
@@ -106,5 +110,19 @@ describe('order quick filters', () => {
       ).toBe('true'),
     )
     expect(screen.getByTestId('filters').textContent).toBe('')
+  })
+
+  it('adds a history entry per chip click, so Back returns to the last preset', async () => {
+    const onUrlUpdate = vi.fn<OnUrlUpdateFunction>()
+    renderBar({ overdue: 4, urgent: 2 }, onUrlUpdate)
+
+    fireEvent.click(screen.getByRole('button', { name: /^overdue/i }))
+    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalled())
+    fireEvent.click(screen.getByRole('button', { name: /^urgent/i }))
+    await waitFor(() => expect(onUrlUpdate).toHaveBeenCalledTimes(2))
+
+    for (const [update] of onUrlUpdate.mock.calls) {
+      expect(update.options.history).toBe('push')
+    }
   })
 })

@@ -124,6 +124,18 @@ describe('order presets', () => {
     expect(matchPreset(filters, 'and', today).kind).toBe('edited')
   })
 
+  it('reports a preset re-sorted since it was picked as edited', () => {
+    const filters = presetFilters(preset('overdue'), today)
+    const own = preset('overdue').sort
+    expect(matchPreset(filters, 'and', today, ORDER_PRESETS, own).kind).toBe(
+      'preset',
+    )
+    const flipped = own.map((sort) => ({ ...sort, desc: !sort.desc }))
+    const match = matchPreset(filters, 'and', today, ORDER_PRESETS, flipped)
+    expect(match.kind).toBe('edited')
+    expect(match.kind === 'edited' && match.preset.id).toBe('overdue')
+  })
+
   it('does not treat "any rule" as the preset', () => {
     const filters = presetFilters(preset('ready'), today)
     expect(matchPreset(filters, 'or', today).kind).toBe('edited')

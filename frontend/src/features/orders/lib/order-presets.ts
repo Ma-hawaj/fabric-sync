@@ -261,6 +261,19 @@ export function presetSort(preset: OrderPreset): ExtendedColumnSort<Order>[] {
   return preset.sort as ExtendedColumnSort<Order>[]
 }
 
+function sameSort(
+  current: { id: string; desc: boolean }[],
+  expected: { id: string; desc: boolean }[],
+) {
+  return (
+    current.length === expected.length &&
+    current.every(
+      (sort, index) =>
+        sort.id === expected[index].id && sort.desc === expected[index].desc,
+    )
+  )
+}
+
 function ruleKey({
   id,
   operator,
@@ -286,6 +299,8 @@ export type PresetMatch =
  * filters are exactly its rules for today (joined with "all rules"); filters
  * that started from a preset and were changed since are reported as edited, so
  * the bar can offer to reset them rather than silently dropping the selection.
+ * Given the current sorting, a preset re-sorted since it was picked (Overdue
+ * flipped to latest first) is reported as edited too.
  */
 export function matchPreset(
   filters: Pick<
@@ -295,6 +310,7 @@ export function matchPreset(
   joinOperator: 'and' | 'or',
   today: Date,
   presets: OrderPreset[] = ORDER_PRESETS,
+  sorting?: { id: string; desc: boolean }[],
 ): PresetMatch {
   if (filters.length === 0) return { kind: 'all' }
 
@@ -306,7 +322,9 @@ export function matchPreset(
         expected.length === current.length &&
         expected.every((key, index) => key === current[index])
       ) {
-        return { kind: 'preset', preset }
+        return sorting === undefined || sameSort(sorting, preset.sort)
+          ? { kind: 'preset', preset }
+          : { kind: 'edited', preset }
       }
     }
   }
