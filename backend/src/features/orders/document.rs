@@ -14,9 +14,7 @@ use serde::Serialize;
 
 use crate::{
     config::InvoiceBranding,
-    document::{
-        format_amount, format_armhole, format_date, format_datetime, format_measurement, CURRENCY,
-    },
+    document::{format_amount, format_date, format_datetime, format_measurement, CURRENCY},
     error::AppError,
     features::design_options::{service as design_catalog, types::DesignAsset as CatalogAsset},
     state::AppState,
@@ -333,21 +331,19 @@ fn formatted_measurement(detail: &OrderDetail) -> BTreeMap<String, String> {
     push_number(&mut values, "chestUp", m.chest_up);
     push_number(&mut values, "waist", m.waist);
     push_number(&mut values, "hip", m.hip);
-    push_number(&mut values, "sleeveLength", m.sleeve_length);
+    push_text(&mut values, "sleeveLength", &m.sleeve_length);
     push_number(&mut values, "neckSize", m.neck_size);
     push_number(&mut values, "neckWidth", m.neck_width);
     push_number(&mut values, "openHand", m.open_hand);
     push_number(&mut values, "cuffWidth", m.cuff_width);
     push_number(&mut values, "cuffSize", m.cuff_size);
-    if let Some(armhole) = format_armhole(m.armhole, m.armhole_second) {
-        values.insert("armhole".to_string(), armhole);
-    }
+    push_text(&mut values, "armhole", &m.armhole);
     push_number(&mut values, "foWidth", m.fo_width);
     push_number(&mut values, "fo", m.fo);
-    push_number(&mut values, "bottom", m.bottom);
+    push_text(&mut values, "bottom", &m.bottom);
     push_number(&mut values, "bottomFold", m.bottom_fold);
     push_number(&mut values, "fullBody", m.full_body);
-    push_number(&mut values, "sleeveHalf", m.sleeve_half);
+    push_text(&mut values, "sleeveHalf", &m.sleeve_half);
     push_number(&mut values, "openFold", m.open_fold);
     push_number(&mut values, "frontPocketLength", m.front_pocket_length);
 
@@ -1439,7 +1435,7 @@ mod tests_support {
             hip: None,
             shoulder: None,
             shoulder_down: None,
-            sleeve_length: Some(60.0),
+            sleeve_length: Some("60".to_string()),
             neck_size: None,
             open_hand: None,
             chest_up: None,
@@ -1447,7 +1443,6 @@ mod tests_support {
             cuff_size: None,
             neck_width: None,
             armhole: None,
-            armhole_second: None,
             fo_width: None,
             fo: None,
             bottom: None,
