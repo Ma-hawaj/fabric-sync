@@ -113,4 +113,49 @@ describe('InventoryPage', () => {
     fireEvent.click(toggle)
     expect(screen.queryByText('Zabrjad 1')).toBeNull()
   })
+
+  it('exports every matching row, not just the page, as a CSV download', async () => {
+    vi.mocked(apiClient.get).mockImplementation(
+      apiGetMock({ '/material-groups': GROUPS, '/locations': [] }),
+    )
+    const blobs: Blob[] = []
+    URL.createObjectURL = vi.fn((blob: Blob) => {
+      blobs.push(blob)
+      return 'blob:inventory'
+    })
+    URL.revokeObjectURL = vi.fn()
+    const click = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => {})
+
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <NuqsTestingAdapter searchParams="?page=2&perPage=10">
+          <InventoryPage />
+        </NuqsTestingAdapter>
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Export' }))
+    await vi.waitFor(() => expect(click).toHaveBeenCalled())
+
+    const urls = vi
+      .mocked(apiClient.get)
+      .mock.calls.map(([url]) => url)
+      .filter((url) => url.startsWith('/material-groups'))
+    // The table asked for its page; the export asked for everything.
+    expect(urls.some((url) => url.includes('perPage=10'))).toBe(true)
+    const exported = urls.at(-1) ?? ''
+    expect(exported).not.toContain('page=')
+    expect(exported).not.toContain('perPage=')
+
+    const csv = await blobs[0].text()
+    expect(csv.split('\r\n')).toHaveLength(4) // header + three materials
+    expect(csv).toContain('Zabrjad,Zabrjad 2,GS-c2,meters,18,25,27,Yes,4')
+    click.mockRestore()
+  })
 })

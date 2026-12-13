@@ -1,7 +1,8 @@
 import { PermissionGuard } from '@/components/permission-guard'
 import { useMemo, useState } from 'react'
 import { getExpandedRowModel } from '@tanstack/react-table'
-import { LayersIcon, PlusIcon } from 'lucide-react'
+import { DownloadIcon, LayersIcon, PlusIcon } from 'lucide-react'
+import { toast } from 'sonner'
 import { useDataTable } from '@/hooks/use-data-table'
 import { Button } from '@/components/ui/button'
 import { DataTable } from '@/components/data-table/data-table'
@@ -20,6 +21,7 @@ import type { ReorderItem } from '@/features/stock/components/reorder-levels-dia
 import { useAllLocations } from '@/features/locations/hooks/use-locations'
 import { useListParams } from '@/hooks/use-list-params'
 import { useInventoryGroups } from './hooks/use-inventory'
+import { useExportInventory } from './hooks/use-export-inventory'
 import { groupAsFamily, toInventoryRows } from './lib/inventory-rows'
 import type { InventoryRow, Material } from './types/inventory'
 import type { MaterialFamily } from './types/material-family'
@@ -88,6 +90,17 @@ export function InventoryPage() {
     isFetching,
   } = useInventoryGroups(searchParams)
   const rows = useMemo(() => toInventoryRows(groups), [groups])
+  const exportCsv = useExportInventory()
+
+  const handleExport = () => {
+    // Everything the current filters and sort match, not just this page.
+    toast.promise(exportCsv.mutateAsync(searchParams), {
+      loading: 'Preparing inventory export…',
+      success: (count) =>
+        `Exported ${count.toLocaleString()} ${count === 1 ? 'material' : 'materials'}.`,
+      error: 'Could not export the inventory.',
+    })
+  }
 
   // Paged by family: a family row expands to its colours as sub-rows in the
   // same columns. The colours arrive with the page, so expanding is instant.
@@ -124,6 +137,14 @@ export function InventoryPage() {
           </p>
         </div>
         <div className="flex gap-2">
+          <Button
+            variant="outline"
+            onClick={handleExport}
+            disabled={exportCsv.isPending}
+          >
+            <DownloadIcon className="h-4 w-4" />
+            Export
+          </Button>
           <PermissionGuard method="POST" path="/materials">
             <Button variant="outline" onClick={() => setNewMaterialOpen(true)}>
               <LayersIcon className="h-4 w-4" />
