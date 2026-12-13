@@ -129,6 +129,7 @@ export function InvoicesPage() {
       columnOrder: [
         'expand',
         'invoiceNumber',
+        'customerNumber',
         'customerName',
         'date',
         'targetDate',

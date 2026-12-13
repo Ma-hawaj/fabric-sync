@@ -495,6 +495,11 @@ pub struct InvoiceEdit {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct InvoiceListCustomer {
+    #[serde(default)]
+    pub customer_id: Option<Uuid>,
+    /// Shown as `C-<n>`; what the Customer ID filter matches on.
+    #[serde(default)]
+    pub customer_number: Option<i64>,
     pub name: String,
     pub mobile_no: String,
 }

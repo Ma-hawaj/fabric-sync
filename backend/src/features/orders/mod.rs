@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod customer_number_filter_tests;
 mod document;
 mod handlers;
 pub(crate) mod readiness;
