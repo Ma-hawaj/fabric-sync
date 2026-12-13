@@ -1,8 +1,8 @@
 import { PermissionGuard } from '@/components/permission-guard'
 import { useMemo, useState } from 'react'
 import { getExpandedRowModel } from '@tanstack/react-table'
-import { DownloadIcon, LayersIcon, PlusIcon } from 'lucide-react'
-import { toast } from 'sonner'
+import { LayersIcon, PlusIcon } from 'lucide-react'
+import { ExportMenu } from '@/components/export-menu'
 import { useDataTable } from '@/hooks/use-data-table'
 import { Button } from '@/components/ui/button'
 import { DataTable } from '@/components/data-table/data-table'
@@ -90,17 +90,7 @@ export function InventoryPage() {
     isFetching,
   } = useInventoryGroups(searchParams)
   const rows = useMemo(() => toInventoryRows(groups), [groups])
-  const exportCsv = useExportInventory()
-
-  const handleExport = () => {
-    // Everything the current filters and sort match, not just this page.
-    toast.promise(exportCsv.mutateAsync(searchParams), {
-      loading: 'Preparing inventory export…',
-      success: (count) =>
-        `Exported ${count.toLocaleString()} ${count === 1 ? 'material' : 'materials'}.`,
-      error: 'Could not export the inventory.',
-    })
-  }
+  const exportInventory = useExportInventory()
 
   // Paged by family: a family row expands to its colours as sub-rows in the
   // same columns. The colours arrive with the page, so expanding is instant.
@@ -137,14 +127,15 @@ export function InventoryPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <Button
-            variant="outline"
-            onClick={handleExport}
-            disabled={exportCsv.isPending}
-          >
-            <DownloadIcon className="h-4 w-4" />
-            Export
-          </Button>
+          <ExportMenu
+            onExport={(format) =>
+              exportInventory.mutateAsync({ searchParams, format })
+            }
+            pending={exportInventory.isPending}
+            describe={(count) =>
+              `${count.toLocaleString()} ${count === 1 ? 'material' : 'materials'}`
+            }
+          />
           <PermissionGuard method="POST" path="/materials">
             <Button variant="outline" onClick={() => setNewMaterialOpen(true)}>
               <LayersIcon className="h-4 w-4" />

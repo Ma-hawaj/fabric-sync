@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Material, MaterialGroup } from '../types/inventory'
-import { inventoryExportRows } from './inventory-export'
+import { inventoryExportSheet } from './inventory-export'
 
 const main = { locationId: 'loc-main', location: 'Main Store' }
 const branch = { locationId: 'loc-branch', location: 'Branch' }
@@ -71,11 +71,11 @@ const GROUPS: MaterialGroup[] = [
   },
 ]
 
-describe('inventoryExportRows', () => {
-  const [header, ...rows] = inventoryExportRows(GROUPS)
+describe('inventoryExportSheet', () => {
+  const sheet = inventoryExportSheet(GROUPS)
 
   it('has one quantity column per stocked location, sorted by name', () => {
-    expect(header).toEqual([
+    expect(sheet.columns.map((column) => column.header)).toEqual([
       'Family',
       'Material',
       'SKU',
@@ -90,10 +90,11 @@ describe('inventoryExportRows', () => {
       'Low stock',
       'Low at',
     ])
+    expect(sheet.columns[5].kind).toBe('money')
   })
 
   it('writes one row per colour, then each ungrouped material', () => {
-    expect(rows).toEqual([
+    expect(sheet.rows).toEqual([
       [
         'Zabrjad',
         'Zabrjad 1',
@@ -140,9 +141,10 @@ describe('inventoryExportRows', () => {
         '',
       ],
     ])
+    expect(sheet.highlight).toEqual([true, false, false])
   })
 
   it('is just a header when nothing matches', () => {
-    expect(inventoryExportRows([])).toHaveLength(1)
+    expect(inventoryExportSheet([]).rows).toHaveLength(0)
   })
 })

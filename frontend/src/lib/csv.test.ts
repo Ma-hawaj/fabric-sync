@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { datedFilename, toCsv } from './csv'
+import { toCsv } from './csv'
 
 describe('toCsv', () => {
   it('quotes only cells that need it and joins rows with CRLF', () => {
@@ -26,13 +26,5 @@ describe('toCsv', () => {
 
   it('keeps Arabic text as is', () => {
     expect(toCsv([['زبرجد ١']])).toBe('زبرجد ١')
-  })
-})
-
-describe('datedFilename', () => {
-  it('dates the file in local time', () => {
-    expect(datedFilename('inventory', new Date(2026, 0, 5, 23, 30))).toBe(
-      'inventory-2026-01-05.csv',
-    )
   })
 })

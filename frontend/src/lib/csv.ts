@@ -24,29 +24,3 @@ export function toCsv(rows: CsvCell[][]): string {
     .map((row) => row.map((cell) => quote(cellText(cell))).join(','))
     .join('\r\n')
 }
-
-/**
- * Saves `csv` as a file. The byte-order mark is what makes Excel read the file
- * as UTF-8 — without it, Arabic names open as mojibake.
- */
-export function downloadCsv(filename: string, csv: string): void {
-  const blob = new Blob(['﻿', csv], { type: 'text/csv;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = filename
-  try {
-    document.body.appendChild(link)
-    link.click()
-  } finally {
-    link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
-}
-
-/** `name-YYYY-MM-DD.csv`, dated in the user's own time zone. */
-export function datedFilename(name: string, date = new Date()): string {
-  const pad = (n: number) => String(n).padStart(2, '0')
-  const day = `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`
-  return `${name}-${day}.csv`
-}

@@ -12,6 +12,8 @@ import { useAllLocations } from '@/features/locations/hooks/use-locations'
 import { useListParams } from '@/hooks/use-list-params'
 import { getProductColumns } from './components/product-columns'
 import { useProducts } from './hooks/use-products'
+import { useExportProducts } from './hooks/use-export-products'
+import { ExportMenu } from '@/components/export-menu'
 import { useUpdateProduct } from './hooks/use-update-product'
 import type { Product } from './types/product'
 import { ReorderLevelsDialog } from '@/features/stock/components/reorder-levels-dialog'
@@ -71,6 +73,7 @@ export function ProductsPage() {
     isLoading,
     isFetching,
   } = useProducts(searchParams)
+  const exportProducts = useExportProducts()
 
   const { table } = useDataTable({
     data: products,
@@ -98,12 +101,23 @@ export function ProductsPage() {
             Finished goods, pricing and stock by location.
           </p>
         </div>
-        <PermissionGuard method="POST" path="/products">
-          <Button nativeButton={false} render={<Link to="/products/new" />}>
-            <PlusIcon className="h-4 w-4" />
-            Add Product
-          </Button>
-        </PermissionGuard>
+        <div className="flex gap-2">
+          <ExportMenu
+            onExport={(format) =>
+              exportProducts.mutateAsync({ searchParams, format })
+            }
+            pending={exportProducts.isPending}
+            describe={(count) =>
+              `${count.toLocaleString()} ${count === 1 ? 'product' : 'products'}`
+            }
+          />
+          <PermissionGuard method="POST" path="/products">
+            <Button nativeButton={false} render={<Link to="/products/new" />}>
+              <PlusIcon className="h-4 w-4" />
+              Add Product
+            </Button>
+          </PermissionGuard>
+        </div>
       </div>
 
       <DataTable isLoading={isLoading} isFetching={isFetching} table={table}>

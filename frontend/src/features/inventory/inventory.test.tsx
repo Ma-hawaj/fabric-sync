@@ -141,6 +141,7 @@ describe('InventoryPage', () => {
     )
 
     fireEvent.click(await screen.findByRole('button', { name: 'Export' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'CSV (.csv)' }))
     await vi.waitFor(() => expect(click).toHaveBeenCalled())
 
     const urls = vi
