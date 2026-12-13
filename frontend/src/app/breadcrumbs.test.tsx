@@ -87,6 +87,7 @@ describe('route breadcrumbs', () => {
     ['/locations', 'Locations'],
     ['/invoices', 'Invoices'],
     ['/orders', 'Orders'],
+    ['/production', 'Production'],
     ['/inventory', 'Inventory'],
     ['/gift-cards', 'Gift Cards'],
     ['/order-stages', 'Order Stages'],
