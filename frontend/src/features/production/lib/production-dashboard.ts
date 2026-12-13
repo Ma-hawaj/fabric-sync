@@ -97,9 +97,11 @@ export function stageBuckets(stages: CatalogStage[]): StageBucket[] {
 
   return [
     bucket('not-started', NOT_STARTED, NOT_STARTED, 'No stage recorded yet'),
-    ...checklistOrder(stages).map((stage) =>
-      bucket(stage.id, stage.name, stage.name),
-    ),
+    // A catalog stage named like one of the synthetic buckets would match
+    // the very same orders and count them twice; the synthetic bucket covers it.
+    ...checklistOrder(stages)
+      .filter((stage) => stage.name !== NOT_STARTED && stage.name !== COMPLETED)
+      .map((stage) => bucket(stage.id, stage.name, stage.name)),
     bucket(
       'completed',
       COMPLETED,

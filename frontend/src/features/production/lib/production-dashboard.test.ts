@@ -27,6 +27,15 @@ describe('stage buckets', () => {
     ])
   })
 
+  it('leaves out a catalog stage named like a synthetic bucket, so nothing counts twice', () => {
+    const labels = stageBuckets([
+      ...stages,
+      { id: 's4', name: 'Completed', sortOrder: 4, isActive: true },
+      { id: 's5', name: 'Not started', sortOrder: 0, isActive: true },
+    ]).map((bucket) => bucket.stageName)
+    expect(labels).toEqual(['Not started', 'Cutting', 'Stitching', 'Completed'])
+  })
+
   it('matches exactly one current stage among orders in production', () => {
     const cutting = stageBuckets(stages)[1].preset.rules(today)
     expect(cutting).toEqual([

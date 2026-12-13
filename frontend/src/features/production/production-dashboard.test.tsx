@@ -1,7 +1,13 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { withNuqsTestingAdapter } from 'nuqs/adapters/testing'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import { apiClient } from '@/lib/api'
 import { listResponse } from '@/lib/list-fixtures'
@@ -56,12 +62,19 @@ const stageCounts: Record<string, number> = {
   Completed: 1,
 }
 
-vi.mocked(apiClient.get).mockImplementation((url: string) => {
+let stagesFail = false
+let lateDelay: Promise<void> | null = null
+
+vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
   const { pathname, searchParams } = new URL(url, 'http://localhost')
   if (pathname === '/order-stages') {
+    if (stagesFail) throw new Error('boom')
     return Promise.resolve({ data: listResponse(stages) })
   }
   const rules = JSON.parse(searchParams.get('filters') ?? '[]') as Rule[]
+  if (lateDelay && rules.some((rule) => rule.id === 'invoiceDate')) {
+    await lateDelay
+  }
   const stage = rules.find((rule) => rule.id === 'stage')
   const total = stage
     ? stageCounts[(stage.value as string[])[0]]
@@ -80,11 +93,16 @@ function renderPage(searchParams = '') {
     <QueryClientProvider client={client}>
       <ProductionDashboardPage />
     </QueryClientProvider>,
-    { wrapper: withNuqsTestingAdapter({ searchParams }) },
+    { wrapper: withNuqsTestingAdapter({ searchParams, hasMemory: true }) },
   )
 }
 
 describe('production dashboard', () => {
+  beforeEach(() => {
+    stagesFail = false
+    lateDelay = null
+  })
+
   it('counts orders in each stage and totals them', async () => {
     renderPage()
     expect(
@@ -131,5 +149,40 @@ describe('production dashboard', () => {
       .map((url) => decodeURIComponent(url))
       .find((url) => url.includes('invoiceDate'))
     expect(lateRequest).toContain('"operator":"lt"')
+  })
+
+  it('says the stage catalog failed instead of showing a partial total', async () => {
+    stagesFail = true
+    renderPage()
+    expect((await screen.findByRole('alert')).textContent).toMatch(
+      /couldn't load the production stages/i,
+    )
+    expect(screen.queryByText(/in production$/)).toBeNull()
+    expect(screen.queryByRole('link', { name: /not started:/i })).toBeNull()
+  })
+
+  it("doesn't present the previous cut-off's rows as the new one's", async () => {
+    renderPage('?lateDays=3')
+    const late = screen
+      .getByRole('heading', { name: /waiting too long/i })
+      .closest('section')!
+    await waitFor(() => expect(late.textContent).toMatch(/more than 3 days/))
+
+    let release!: () => void
+    lateDelay = new Promise((resolve) => (release = resolve))
+    fireEvent.click(within(late).getByRole('combobox', { name: 'Older than' }))
+    const option = await screen.findByRole('option', { name: '30 days' })
+    fireEvent.pointerDown(option, { pointerType: 'mouse' })
+    fireEvent.click(option)
+
+    await waitFor(() => expect(late.textContent).toMatch(/more than 30 days/))
+    expect(within(late).queryByText(/Nothing older than/)).toBeNull()
+    expect(within(late).queryByText(/Nothing older than 3 days/)).toBeNull()
+    expect(late.querySelector('[data-slot="skeleton"]')).toBeTruthy()
+
+    release()
+    expect(
+      await within(late).findByText('Nothing older than 30 days is waiting.'),
+    ).toBeTruthy()
   })
 })
