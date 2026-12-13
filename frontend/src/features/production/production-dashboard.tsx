@@ -31,10 +31,10 @@ import {
 import { CustomerLink } from '@/features/customers/components/customer-link'
 import { useOrderStages } from '@/features/order-stages/hooks/use-order-stages'
 import { StageBadge } from '@/features/orders/components/stage-badge'
-import { useOrderPresetCounts } from '@/features/orders/hooks/use-order-preset-counts'
+import { usePresetCounts } from '@/hooks/use-preset-counts'
 import { useOrders } from '@/features/orders/hooks/use-orders'
 import { currentStageLabel } from '@/features/orders/lib/order-tracking'
-import { presetFilters, presetSort } from '@/features/orders/lib/order-presets'
+import { presetFilters, presetSort } from '@/lib/table-presets'
 import type { OrderPreset } from '@/features/orders/lib/order-presets'
 import { stageColor } from '@/features/orders/lib/stage-colors'
 import type { Order } from '@/features/orders/types/orders'
@@ -123,10 +123,12 @@ export function ProductionDashboardPage() {
   )
   const late = React.useMemo(() => latePreset(lateDays), [lateDays])
 
-  const counts = useOrderPresetCounts(
-    [...buckets.map((bucket) => bucket.preset), URGENT_PRESET, late],
+  const counts = usePresetCounts({
+    queryName: 'orders',
+    endpoint: '/orders',
+    presets: [...buckets.map((bucket) => bucket.preset), URGENT_PRESET, late],
     today,
-  )
+  })
   const inProduction =
     !stagesFailed &&
     !stagesLoading &&
