@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT\n            id, measurement_date, type, fit,\n            front_height::float8, back_height::float8, chest::float8, waist::float8,\n            hip::float8, shoulder::float8, shoulder_down::float8,\n            sleeve_length::float8, neck_size::float8, open_hand::float8,\n            chest_up::float8,\n            cuff_width::float8, cuff_size::float8, neck_width::float8, armhole::float8,\n            fo_width::float8, fo::float8, bottom::float8, bottom_fold::float8,\n            full_body::float8, sleeve_half::float8,\n            open_fold::float8, front_pocket_length::float8,\n            front_pocket_length_by_width,\n            side_pocket::float8, side_pocket_length_by_width,\n            mobile_pocket_length_by_width, armhole_second::float8\n        FROM measurements\n        WHERE customer_id = $1 AND (\n            id = ANY($2) OR id = (\n                SELECT id FROM measurements WHERE customer_id = $1\n                ORDER BY measurement_date DESC, id DESC LIMIT 1\n            )\n        )\n        ORDER BY measurement_date DESC, id DESC\n        ",
+  "query": "\n        SELECT\n            id, measurement_date, type, fit,\n            front_height::float8, back_height::float8, chest::float8, waist::float8,\n            hip::float8, shoulder::float8, shoulder_down::float8,\n            sleeve_length, neck_size::float8, open_hand::float8,\n            chest_up::float8,\n            cuff_width::float8, cuff_size::float8, neck_width::float8, armhole,\n            fo_width::float8, fo::float8, bottom, bottom_fold::float8,\n            full_body::float8, sleeve_half,\n            open_fold::float8, front_pocket_length::float8,\n            front_pocket_length_by_width,\n            side_pocket::float8, side_pocket_length_by_width,\n            mobile_pocket_length_by_width\n        FROM measurements\n        WHERE customer_id = $1 AND (\n            id = ANY($2) OR id = (\n                SELECT id FROM measurements WHERE customer_id = $1\n                ORDER BY measurement_date DESC, id DESC LIMIT 1\n            )\n        )\n        ORDER BY measurement_date DESC, id DESC\n        ",
   "describe": {
     "columns": [
       {
@@ -61,7 +61,7 @@
       {
         "ordinal": 11,
         "name": "sleeve_length",
-        "type_info": "Float8"
+        "type_info": "Text"
       },
       {
         "ordinal": 12,
@@ -96,7 +96,7 @@
       {
         "ordinal": 18,
         "name": "armhole",
-        "type_info": "Float8"
+        "type_info": "Text"
       },
       {
         "ordinal": 19,
@@ -111,7 +111,7 @@
       {
         "ordinal": 21,
         "name": "bottom",
-        "type_info": "Float8"
+        "type_info": "Text"
       },
       {
         "ordinal": 22,
@@ -126,7 +126,7 @@
       {
         "ordinal": 24,
         "name": "sleeve_half",
-        "type_info": "Float8"
+        "type_info": "Text"
       },
       {
         "ordinal": 25,
@@ -157,11 +157,6 @@
         "ordinal": 30,
         "name": "mobile_pocket_length_by_width",
         "type_info": "Text"
-      },
-      {
-        "ordinal": 31,
-        "name": "armhole_second",
-        "type_info": "Float8"
       }
     ],
     "parameters": {
@@ -182,16 +177,7 @@
       null,
       null,
       null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
+      true,
       null,
       null,
       null,
@@ -200,10 +186,18 @@
       null,
       true,
       null,
+      null,
       true,
+      null,
+      null,
       true,
-      null
+      null,
+      null,
+      true,
+      null,
+      true,
+      true
     ]
   },
-  "hash": "9e466026417671e0622b44d8dc21f4b58368367ac7bd9a32ef89d30a808faa02"
+  "hash": "408679aae2cb92381d9b2acc0f8b6721a34e1a0fb20ac6015ae779644090130c"
 }

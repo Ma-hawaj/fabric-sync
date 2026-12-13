@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   formatChange,
   stockHistorySearch,
+  stocktakeHistorySearch,
   withItemScope,
 } from './stock-history'
 
@@ -60,5 +61,13 @@ describe('stock history helpers', () => {
     ]
     for (const key of Object.keys(stockHistorySearch({ id: 'x', name: 'y' })))
       expect(columnIds.includes(key)).toBe(false)
+  })
+
+  it('sends a confirmed stocktake to its movements through the table filters', () => {
+    const columnIds = ['reason', 'location']
+    const search = stocktakeHistorySearch('Main Store')
+    expect(search).toEqual({ reason: 'stocktake', location: 'Main Store' })
+    for (const key of Object.keys(search))
+      expect(columnIds.includes(key)).toBe(true)
   })
 })

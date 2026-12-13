@@ -29,6 +29,8 @@ pub struct StockMovement {
     pub order_id: Option<Uuid>,
     pub return_line_id: Option<Uuid>,
     pub transfer_id: Option<Uuid>,
+    /// The confirmed stocktake behind a `stocktake` movement.
+    pub stocktake_id: Option<Uuid>,
     pub actor_id: Option<String>,
     pub actor_name: Option<String>,
     pub note: Option<String>,

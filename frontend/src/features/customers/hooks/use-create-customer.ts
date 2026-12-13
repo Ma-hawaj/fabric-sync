@@ -12,10 +12,6 @@ function blankToNull<T>(value: T | ''): T | null {
 
 // Also used by the invoice form, which snapshots a measurement per customer.
 export function measurementPayload(measurement: MeasurementDraft) {
-  // A lone second armhole number is just the armhole: the pair only exists
-  // when the first one is filled.
-  const armhole = blankToNull(measurement.armhole)
-  const armholeSecond = blankToNull(measurement.armholeSecond)
   return {
     date: measurement.date,
     type: blankToNull(measurement.type),
@@ -34,8 +30,7 @@ export function measurementPayload(measurement: MeasurementDraft) {
     cuffWidth: blankToNull(measurement.cuffWidth),
     cuffSize: blankToNull(measurement.cuffSize),
     neckWidth: blankToNull(measurement.neckWidth),
-    armhole: armhole ?? armholeSecond,
-    armholeSecond: armhole === null ? null : armholeSecond,
+    armhole: blankToNull(measurement.armhole),
     foWidth: blankToNull(measurement.foWidth),
     fo: blankToNull(measurement.fo),
     sleeveHalf: blankToNull(measurement.sleeveHalf),

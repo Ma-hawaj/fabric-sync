@@ -316,4 +316,25 @@ describe('role policy', () => {
       canAccess(principal('sales'), 'PUT', '/products/p1/reorder-levels'),
     ).toBe(false)
   })
+
+  it('keeps stocktakes to inventory staff', () => {
+    for (const path of ['/stocktakes', '/stocktakes/st-1']) {
+      expect(canVisit(principal('inventory'), path)).toBe(true)
+      expect(canVisit(principal('manager'), path)).toBe(true)
+      expect(canVisit(principal('admin'), path)).toBe(true)
+      expect(canVisit(principal('sales'), path)).toBe(false)
+      expect(canVisit(principal('production'), path)).toBe(false)
+    }
+    for (const [method, path] of [
+      ['POST', '/stocktakes'],
+      ['GET', '/stocktakes/st-1/items'],
+      ['PUT', '/stocktakes/st-1/lines'],
+      ['DELETE', '/stocktakes/st-1/lines/material/m1'],
+      ['POST', '/stocktakes/st-1/confirm'],
+      ['POST', '/stocktakes/st-1/abandon'],
+    ]) {
+      expect(canAccess(principal('inventory'), method, path)).toBe(true)
+      expect(canAccess(principal('sales'), method, path)).toBe(false)
+    }
+  })
 })

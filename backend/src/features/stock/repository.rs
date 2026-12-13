@@ -38,6 +38,7 @@ const SPEC: ListSpec = ListSpec {
             sm.order_id,
             sm.return_line_id,
             sm.transfer_id,
+            sm.stocktake_id,
             sm.actor_id,
             sm.actor_name,
             sm.note,
@@ -78,6 +79,10 @@ const SPEC: ListSpec = ListSpec {
         (
             "transferId",
             ColumnDef::new("transfer_id", ColumnKind::Uuid),
+        ),
+        (
+            "stocktakeId",
+            ColumnDef::new("stocktake_id", ColumnKind::Uuid),
         ),
     ],
     default_order: "created_at DESC, id DESC",

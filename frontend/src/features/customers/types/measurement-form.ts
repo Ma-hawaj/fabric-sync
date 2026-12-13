@@ -32,22 +32,19 @@ export interface MeasurementDraft {
   hip: NumberInput
   shoulder: NumberInput
   shoulderDown: NumberInput
-  sleeveLength: NumberInput
+  sleeveLength: string
   neckSize: NumberInput
   openHand: NumberInput
   chestUp: NumberInput
   cuffWidth: NumberInput
   cuffSize: NumberInput
   neckWidth: NumberInput
-  armhole: NumberInput
-  // Armhole is sometimes written as two numbers ("22-33"); this is the
-  // optional second one, entered beside `armhole` as a pair.
-  armholeSecond: NumberInput
+  armhole: string
   foWidth: NumberInput
   fo: NumberInput
-  sleeveHalf: NumberInput
+  sleeveHalf: string
   openFold: NumberInput
-  bottom: NumberInput
+  bottom: string
   bottomFold: NumberInput
   fullBody: NumberInput
   frontPocketLength: NumberInput
@@ -78,7 +75,6 @@ export function createEmptyMeasurement(): MeasurementDraft {
     cuffSize: '',
     neckWidth: '',
     armhole: '',
-    armholeSecond: '',
     foWidth: '',
     fo: '',
     sleeveHalf: '',

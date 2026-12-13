@@ -60,6 +60,7 @@ export function getOrderColumns(
   productionOptions: { label: string; value: string }[],
   onCollect: (order: Order) => void,
   onManage: (order: Order) => void,
+  onMarkReady?: (order: Order) => void,
 ) {
   return defineColumns<Order>()([
     {
@@ -131,6 +132,28 @@ export function getOrderColumns(
       meta: {
         label: 'Invoice Date',
         variant: 'dateRange',
+      },
+    },
+    {
+      accessorKey: 'customerNumber',
+      size: 110,
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} label="Customer ID" />
+      ),
+      cell: ({ row }) => (
+        <CustomerLink
+          customerId={row.original.customerId}
+          className="font-mono font-medium"
+        >
+          C-{row.getValue<number>('customerNumber')}
+        </CustomerLink>
+      ),
+      enableSorting: true,
+      enableColumnFilter: true,
+      meta: {
+        label: 'Customer ID',
+        placeholder: 'Filter customer number...',
+        variant: 'number',
       },
     },
     {
@@ -568,6 +591,7 @@ export function getOrderColumns(
             order={order}
             onManage={onManage}
             onCollect={onCollect}
+            onMarkReady={onMarkReady}
           />
         )
       },

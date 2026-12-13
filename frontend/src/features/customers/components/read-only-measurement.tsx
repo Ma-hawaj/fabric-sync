@@ -53,12 +53,7 @@ export function ReadOnlyMeasurement({
 
   const values = Object.fromEntries(
     MEASUREMENT_GROUPS.flatMap(({ id }) => fieldsInGroup(id)).flatMap(
-      (field) => [
-        [field.name, measurement[field.name]],
-        ...(field.input.kind === 'pair'
-          ? [[field.input.second, measurement[field.input.second]]]
-          : []),
-      ],
+      (field) => [[field.name, measurement[field.name]]],
     ),
   ) as MeasurementValues
 

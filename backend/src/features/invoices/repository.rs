@@ -474,6 +474,7 @@ const SPEC: ListSpec = ListSpec {
                 CASE
                     WHEN ic.id IS NOT NULL THEN json_build_array(jsonb_build_object(
                         'customerId', ic.id,
+                        'customerNumber', ic.customer_number,
                         'name', ic.name,
                         'mobileNo', ic.mobile_no
                     ))
@@ -491,6 +492,13 @@ const SPEC: ListSpec = ListSpec {
                 CASE WHEN ic.id IS NOT NULL THEN ic.mobile_no END,
                 ''
             ) AS customer_mobiles,
+            -- Customer numbers as text, so the list layer's array overlap
+            -- (`&&` against a `text[]` bind) answers "Customer ID is C-23".
+            COALESCE(
+                agg.customer_numbers,
+                CASE WHEN ic.id IS NOT NULL THEN ARRAY[ic.customer_number::text] END,
+                ARRAY[]::text[]
+            ) AS customer_numbers,
             ARRAY(SELECT DISTINCT unnest(COALESCE(agg.material_names, ARRAY[]::text[]) || COALESCE(items.material_names, ARRAY[]::text[]))) AS material_names
         FROM invoices i
         LEFT JOIN branch recv ON recv.id = i.branch_id
@@ -503,11 +511,13 @@ const SPEC: ListSpec = ListSpec {
                 count(*) FILTER (WHERE o.status = 'collected') AS collected_order_count,
                 json_agg(DISTINCT jsonb_build_object(
                     'customerId', c.id,
+                    'customerNumber', c.customer_number,
                     'name', c.name,
                     'mobileNo', c.mobile_no
                 )) AS customers,
                 string_agg(DISTINCT c.name, ', ') AS customer_names,
                 string_agg(DISTINCT c.mobile_no, ', ') AS customer_mobiles,
+                array_agg(DISTINCT c.customer_number::text) AS customer_numbers,
                 array_agg(DISTINCT CASE WHEN o.material_source = 'customer' THEN 'Customer material' ELSE COALESCE(mat.name, 'Unknown material') END) AS material_names,
                 json_agg(DISTINCT prod.name) FILTER (WHERE prod.name IS NOT NULL) AS production_locations,
                 array_agg(DISTINCT prod.name) FILTER (WHERE prod.name IS NOT NULL) AS production_location_names,
@@ -568,6 +578,10 @@ const SPEC: ListSpec = ListSpec {
         (
             "customerMobile",
             ColumnDef::new("customer_mobiles", ColumnKind::Text),
+        ),
+        (
+            "customerNumber",
+            ColumnDef::new("customer_numbers", ColumnKind::TextArray),
         ),
         (
             "materials",
@@ -1484,21 +1498,20 @@ pub(crate) async fn fetch_invoice_edit_conn(
             m.hip::float8 AS hip,
             m.shoulder::float8 AS shoulder,
             m.shoulder_down::float8 AS shoulder_down,
-            m.sleeve_length::float8 AS sleeve_length,
+            m.sleeve_length,
             m.neck_size::float8 AS neck_size,
             m.open_hand::float8 AS open_hand,
             m.chest_up::float8 AS chest_up,
             m.cuff_width::float8 AS cuff_width,
             m.cuff_size::float8 AS cuff_size,
             m.neck_width::float8 AS neck_width,
-            m.armhole::float8 AS armhole,
-            m.armhole_second::float8 AS armhole_second,
+            m.armhole,
             m.fo_width::float8 AS fo_width,
             m.fo::float8 AS fo,
-            m.bottom::float8 AS bottom,
+            m.bottom,
             m.bottom_fold::float8 AS bottom_fold,
             m.full_body::float8 AS full_body,
-            m.sleeve_half::float8 AS sleeve_half,
+            m.sleeve_half,
             m.open_fold::float8 AS open_fold,
             m.front_pocket_length::float8 AS front_pocket_length,
             m.front_pocket_length_by_width,
@@ -1568,7 +1581,6 @@ pub(crate) async fn fetch_invoice_edit_conn(
             cuff_size: row.cuff_size,
             neck_width: row.neck_width,
             armhole: row.armhole,
-            armhole_second: row.armhole_second,
             fo_width: row.fo_width,
             fo: row.fo,
             bottom: row.bottom,

@@ -41,7 +41,6 @@ function measurementToDraft(
     cuffSize: measurement.cuffSize ?? '',
     neckWidth: measurement.neckWidth ?? '',
     armhole: measurement.armhole ?? '',
-    armholeSecond: measurement.armholeSecond ?? '',
     foWidth: measurement.foWidth ?? '',
     fo: measurement.fo ?? '',
     sleeveHalf: measurement.sleeveHalf ?? '',

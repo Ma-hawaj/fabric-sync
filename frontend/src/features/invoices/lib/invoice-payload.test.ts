@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { invoicePayload } from './invoice-payload'
+import { defaultGiftCardExpiry } from '@/features/gift-cards/lib/gift-card-expiry'
 import {
   createEmptyInvoiceForm,
   createEmptyCustomer,
@@ -85,9 +86,22 @@ describe('invoice material payload', () => {
         amount: 50,
         boughtFor: 'Recipient',
         recipientPhone: '+97333112233',
-        expiresOn: null,
+        expiresOn: defaultGiftCardExpiry(),
       },
     ])
+  })
+
+  it('sends a cleared expiry as a card that never expires', () => {
+    const values = createEmptyInvoiceForm()
+    values.giftCards = [
+      {
+        ...createEmptyGiftCardLine(),
+        amount: 50,
+        recipientPhone: '+97333112233',
+        expiresOn: '',
+      },
+    ]
+    expect(invoicePayload(values).giftCards[0].expiresOn).toBeNull()
   })
   it('sends only the details belonging to each material source', () => {
     const values = createEmptyInvoiceForm()

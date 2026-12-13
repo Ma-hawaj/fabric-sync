@@ -180,6 +180,10 @@ const SPEC: ListSpec = ListSpec {
             ColumnDef::new("customer_name", ColumnKind::Text),
         ),
         (
+            "customerNumber",
+            ColumnDef::new("customer_number", ColumnKind::Number),
+        ),
+        (
             "customerMobile",
             ColumnDef::new("customer_mobile", ColumnKind::Text),
         ),
@@ -662,7 +666,6 @@ pub struct RepairOrderContext {
     pub order_number: i64,
     pub branch_id: Option<Uuid>,
     pub issuing_branch_id: Option<Uuid>,
-    pub collection_method: String,
 }
 
 pub async fn repair_order_context(
@@ -675,8 +678,7 @@ pub async fn repair_order_context(
         SELECT m.customer_id,
                o.order_number AS "order_number!",
                i.branch_id,
-               i.issuing_branch_id,
-               i.collection_method
+               i.issuing_branch_id
         FROM orders o
         JOIN measurements m ON m.id = o.measurement_id
         JOIN invoices i ON i.id = o.invoice_id

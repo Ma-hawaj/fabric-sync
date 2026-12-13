@@ -28,6 +28,15 @@ export function stockHistorySearch(item: { id: string; name: string }) {
   return { [ITEM_KEY]: item.id, [ITEM_NAME_KEY]: item.name }
 }
 
+/**
+ * The Stock History page narrowed to the stocktake movements at a location,
+ * through the table's own filter keys (`reason`, `location`), so the rules
+ * show as ordinary filter chips that staff can widen.
+ */
+export function stocktakeHistorySearch(location: string) {
+  return { reason: 'stocktake', location }
+}
+
 /** A signed quantity as staff read it: "+5", "−2.5". */
 export function formatChange(value: number): string {
   const magnitude = Math.abs(value).toLocaleString('en-US', {

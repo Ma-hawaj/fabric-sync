@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE stocktakes SET\n            status = 'abandoned', note = COALESCE($2, note),\n            closed_at = clock_timestamp(), closed_by_id = $3, closed_by_name = $4,\n            sheet_items = $5\n        WHERE id = $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8a0daaf1cfdd19e1041e8782f9a4f3d0df855f2df2ae68136466fb54254dac93"
+}

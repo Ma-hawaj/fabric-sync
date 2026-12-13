@@ -69,3 +69,10 @@ CREATE INDEX stock_movements_product_idx
     ON stock_movements (product_id, branch_id, created_at) WHERE product_id IS NOT NULL;
 CREATE INDEX stock_movements_created_idx ON stock_movements (created_at DESC, id DESC);
 CREATE INDEX stock_movements_invoice_idx ON stock_movements (invoice_id) WHERE invoice_id IS NOT NULL;
+CREATE INDEX stock_movements_stocktake_idx ON stock_movements (stocktake_id) WHERE stocktake_id IS NOT NULL;
+
+-- Stocktakes: one open draft per location (the rule itself, not just an
+-- index — see stocktakes in 0001) and the stocktakes page newest first. The
+-- sheet's join from an item to its line uses stocktake_lines' UNIQUE keys.
+CREATE UNIQUE INDEX stocktakes_one_open_per_location ON stocktakes (branch_id) WHERE status = 'open';
+CREATE INDEX stocktakes_started_idx ON stocktakes (started_at DESC, id DESC);

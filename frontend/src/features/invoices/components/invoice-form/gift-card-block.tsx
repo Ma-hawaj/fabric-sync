@@ -49,7 +49,7 @@ export function GiftCardBlock({
           <DateField
             form={form}
             name={`${base}.expiresOn`}
-            label="Expires (optional)"
+            label="Expires (clear for no expiry)"
           />
         </div>
         <form.Subscribe
