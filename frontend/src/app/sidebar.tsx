@@ -51,11 +51,13 @@ import {
   BellIcon,
   HistoryIcon,
   ClipboardCheckIcon,
+  GaugeIcon,
 } from 'lucide-react'
 
 const navItems = [
   { to: '/invoices', label: 'Invoices', icon: ReceiptText },
   { to: '/notifications', label: 'Notifications', icon: BellIcon },
+  { to: '/production', label: 'Production', icon: GaugeIcon },
   { to: '/orders', label: 'Orders', icon: ShoppingCart },
   { to: '/repairs', label: 'Repairs', icon: WrenchIcon },
   { to: '/customers', label: 'Customers', icon: ContactIcon },
@@ -203,6 +205,7 @@ export function AppSidebar() {
             paths: [
               '/invoices',
               '/notifications',
+              '/production',
               '/orders',
               '/repairs',
               '/customers',

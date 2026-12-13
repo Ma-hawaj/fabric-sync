@@ -115,7 +115,13 @@ export function canVisit(user: Principal, pathname: string): boolean {
     return hasRole(user, 'inventory')
   if (section === 'customers' && editing)
     return hasRole(user, ['sales', 'production'])
-  const resource = section === 'inventory' ? 'materials' : section
+  // The production dashboard is a view over the orders list.
+  const resource =
+    section === 'inventory'
+      ? 'materials'
+      : section === 'production'
+        ? 'orders'
+        : section
   return Boolean(resource && canAccess(user, 'GET', `/${resource}`))
 }
 

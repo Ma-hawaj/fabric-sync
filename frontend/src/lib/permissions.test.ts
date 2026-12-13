@@ -14,6 +14,20 @@ import type { Role } from './permissions'
 
 const principal = (...roles: Role[]) => ({ roles })
 
+describe('production dashboard access', () => {
+  it('follows access to the orders list', () => {
+    for (const role of ['production', 'manager', 'admin'] as const) {
+      expect(canVisit(principal(role), '/production')).toBe(
+        canVisit(principal(role), '/orders'),
+      )
+    }
+    expect(canVisit(principal('production'), '/production')).toBe(true)
+    expect(canVisit(principal('inventory'), '/production')).toBe(
+      canAccess(principal('inventory'), 'GET', '/orders'),
+    )
+  })
+})
+
 describe('notification attention access', () => {
   it('permits sales staff and operational managers without granting production or inventory access', () => {
     for (const role of ['sales', 'manager', 'admin'] as const) {
