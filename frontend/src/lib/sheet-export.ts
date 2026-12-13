@@ -36,6 +36,15 @@ const MONEY_FORMAT = '#,##0.000'
 const HEADER_BACKGROUND = '#E7E6E6'
 const HIGHLIGHT_BACKGROUND = '#FCE4E4'
 const MIN_WIDTH = 8
+
+// Numbers line up on the right and Yes/No sits centred; a header follows its
+// column so it sits over its values.
+const ALIGN = {
+  text: 'left',
+  number: 'right',
+  money: 'right',
+  boolean: 'center',
+} as const
 const MAX_WIDTH = 40
 
 export function sheetToCsv(sheet: ExportSheet): string {
@@ -53,16 +62,23 @@ function xlsxCell(
     return backgroundColor ? { ...style } : null
   }
   if (typeof value === 'boolean') {
-    return { value: value ? 'Yes' : 'No', type: String, ...style }
+    return {
+      value: value ? 'Yes' : 'No',
+      type: String,
+      align: ALIGN.boolean,
+      ...style,
+    }
   }
   if (typeof value === 'number') {
     if (!Number.isFinite(value)) return backgroundColor ? { ...style } : null
     return kind === 'money'
-      ? { value, type: Number, format: MONEY_FORMAT, ...style }
-      : { value, type: Number, ...style }
+      ? { value, type: Number, format: MONEY_FORMAT, align: 'right', ...style }
+      : { value, type: Number, align: 'right', ...style }
   }
   // `@` marks the cell as text, so Excel doesn't turn "3-4" into a date.
-  return { value, type: String, format: '@', ...style }
+  // Left-aligned explicitly: Excel right-aligns Arabic text by default,
+  // which runs an Arabic name into the next column's value.
+  return { value, type: String, format: '@', align: 'left', ...style }
 }
 
 function displayLength(value: SheetCell, kind: ColumnKind): number {
@@ -92,6 +108,7 @@ export function sheetToXlsxRows(sheet: ExportSheet): Row[] {
     type: String,
     fontWeight: 'bold',
     backgroundColor: HEADER_BACKGROUND,
+    align: ALIGN[column.kind],
   }))
   const rows = sheet.rows.map((row, rowIndex): Row => {
     const tint = sheet.highlight?.[rowIndex] ? HIGHLIGHT_BACKGROUND : undefined

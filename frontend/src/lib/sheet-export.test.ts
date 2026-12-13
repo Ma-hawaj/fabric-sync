@@ -35,21 +35,24 @@ describe('sheetToCsv', () => {
 describe('sheetToXlsxRows', () => {
   const [header, plain, tinted] = sheetToXlsxRows(SHEET)
 
-  it('makes the header bold and shaded', () => {
+  it('makes the header bold, shaded and aligned with its column', () => {
     expect(header[0]).toMatchObject({
       value: 'Product',
       fontWeight: 'bold',
+      align: 'left',
     })
+    expect(header[2]).toMatchObject({ value: 'Price', align: 'right' })
+    expect(header[4]).toMatchObject({ value: 'Low stock', align: 'center' })
   })
 
   it('types every cell: text stays text, money gets three decimals', () => {
     expect(plain).toEqual([
-      { value: 'Cufflinks', type: String, format: '@' },
+      { value: 'Cufflinks', type: String, format: '@', align: 'left' },
       // "0012" is text, so Excel keeps its zeros.
-      { value: '0012', type: String, format: '@' },
-      { value: 4.5, type: Number, format: '#,##0.000' },
-      { value: 3, type: Number },
-      { value: 'No', type: String },
+      { value: '0012', type: String, format: '@', align: 'left' },
+      { value: 4.5, type: Number, format: '#,##0.000', align: 'right' },
+      { value: 3, type: Number, align: 'right' },
+      { value: 'No', type: String, align: 'center' },
     ])
   })
 
