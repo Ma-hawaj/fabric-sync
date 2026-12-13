@@ -60,7 +60,6 @@ const SPEC: ListSpec = ListSpec {
             oc.restored_material_quantity::float8 AS restored_material_quantity,
             o.collected_at,
             o.ready_at,
-            o.ready_at::date AS ready_on,
             o.ready_by,
             o.thobe_type,
             o.f_pocket,
@@ -200,17 +199,13 @@ const SPEC: ListSpec = ListSpec {
         ("status", ColumnDef::new("status", ColumnKind::Text)),
         // The quick filters' columns: the promised date (Overdue, Due this
         // week), the urgent flag, and when the garment became ready (Ready
-        // for pickup sorts oldest first, to the minute; a date filter on it
-        // compares calendar days).
+        // for pickup sorts oldest first).
         (
             "targetDate",
             ColumnDef::new("target_date", ColumnKind::Date),
         ),
         ("isUrgent", ColumnDef::new("is_urgent", ColumnKind::Bool)),
-        (
-            "readyAt",
-            ColumnDef::new("ready_at", ColumnKind::Date).filtered_on("ready_on"),
-        ),
+        ("readyAt", ColumnDef::new("ready_at", ColumnKind::Date)),
         ("outcome", ColumnDef::new("outcome", ColumnKind::Text)),
         (
             "collectedAt",
@@ -1050,27 +1045,6 @@ mod quick_filter_tests {
         )
         .await;
         assert_eq!(owing, vec![orders[2]]);
-
-        // A ready date filters by calendar day: an order made ready at noon
-        // is in a range ending that day and equal to that day.
-        sqlx::query("UPDATE orders SET ready_at = $2::date + time '12:00' WHERE id = $1")
-            .bind(orders[2])
-            .bind(day(-1))
-            .execute(&db)
-            .await
-            .unwrap();
-        for (operator, value) in [
-            ("eq", json!(day(-1))),
-            ("lte", json!(day(-1))),
-            ("isBetween", json!([day(-3), day(-1)])),
-        ] {
-            let ready = ids(
-                &state,
-                params(json!([rule("readyAt", operator, value)]), None),
-            )
-            .await;
-            assert_eq!(ready, vec![orders[2]], "{operator}");
-        }
 
         // Due this week: a promise three days out is in, overdue is then empty.
         sqlx::query("UPDATE invoices SET target_date = $2::date WHERE id = $1")

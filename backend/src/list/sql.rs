@@ -135,17 +135,13 @@ fn predicate(
     binds: &mut Vec<BindValue>,
 ) -> Result<String, AppError> {
     let column = spec.column(&filter.id)?;
-    // A text column's `filter_sql` widens what a "contains" search can hit
-    // (the inventory's name also searches its colours' SKUs). Every other text
+    // A column's `filter_sql` widens what a "contains" search can hit (the
+    // inventory's name also searches its colours' SKUs). Every other
     // comparison — exact, emptiness, and "does not contain", which would
     // otherwise hide a row for text it never shows — means the column as
-    // displayed. A date column's `filter_sql` is the calendar day of a
-    // timestamp it sorts by, and every comparison uses it: a bound of
-    // 11 December must take an order made ready at noon that day, which the
-    // timestamp, compared with a date as midnight, would not.
-    let searched = match (filter.operator, column.kind, column.filter_sql) {
-        (_, ColumnKind::Date, Some(filter_sql)) => filter_sql,
-        (FilterOperator::ILike, _, Some(filter_sql)) => filter_sql,
+    // displayed.
+    let searched = match (filter.operator, column.filter_sql) {
+        (FilterOperator::ILike, Some(filter_sql)) => filter_sql,
         _ => column.sql,
     };
     let name = quote(searched);
@@ -517,46 +513,6 @@ mod tests {
             "{}",
             built.sql
         );
-    }
-
-    #[test]
-    fn a_timestamp_filters_on_its_day_and_sorts_on_its_time() {
-        const STAMPED: ListSpec = ListSpec {
-            base_sql: "SELECT id, ready_at, ready_at::date AS ready_on FROM widgets",
-            columns: &[(
-                "readyAt",
-                ColumnDef::new("ready_at", ColumnKind::Date).filtered_on("ready_on"),
-            )],
-            default_order: "id DESC",
-        };
-        for (operator, value) in [
-            ("eq", json!("2026-12-11")),
-            ("lte", json!("2026-12-11")),
-            ("isBetween", json!(["2026-12-10", "2026-12-11"])),
-        ] {
-            let built = build(
-                &STAMPED,
-                &params(json!({
-                    "sort": json!([{ "id": "readyAt", "desc": false }]).to_string(),
-                    "filters": json!([
-                        { "id": "readyAt", "value": value, "variant": "dateRange", "operator": operator }
-                    ])
-                    .to_string(),
-                })),
-            )
-            .unwrap();
-            assert!(
-                built.sql.contains("base.\"ready_on\"")
-                    && !built.sql.contains("WHERE base.\"ready_at\""),
-                "{operator}: {}",
-                built.sql
-            );
-            assert!(
-                built.sql.contains("ORDER BY base.\"ready_at\" ASC"),
-                "{operator}: {}",
-                built.sql
-            );
-        }
     }
 
     #[test]

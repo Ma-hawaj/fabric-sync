@@ -22,10 +22,7 @@ pub struct ColumnDef {
     pub kind: ColumnKind,
     /// A different output column to filter on, when what a column is searched
     /// by isn't what it sorts by (a fabric family sorts by its name but is
-    /// found by any of its colours' names too) — a "contains" search only.
-    /// On a `Date` column it is the calendar day of a timestamp `sql`, and
-    /// every comparison uses it (see `list::sql::predicate`). `None` filters
-    /// on `sql`.
+    /// found by any of its colours' names too). `None` filters on `sql`.
     pub filter_sql: Option<&'static str>,
 }
 
