@@ -73,8 +73,8 @@ describe('toFilterDsl', () => {
   })
 
   it('treats a single value from a range control as an exact match', () => {
-    // The date filter emits one timestamp when a single day is picked.
-    expect(dsl('invoiceDate', 1785369600000).operator).toBe('eq')
+    // The date filter emits one day when a single day is picked.
+    expect(dsl('invoiceDate', '2026-07-30').operator).toBe('eq')
     expect(dsl('totalPrice', 42).operator).toBe('eq')
   })
 
@@ -84,10 +84,33 @@ describe('toFilterDsl', () => {
     expect(dsl('totalPrice', [10, 500]).variant).toBe('range')
   })
 
-  it('serializes every value as a string, including numbers and timestamps', () => {
+  it('serializes every value as a string, including numbers', () => {
     expect(dsl('itemCount', 3).value).toBe('3')
     expect(dsl('totalPrice', [10, 500]).value).toEqual(['10', '500'])
-    expect(dsl('invoiceDate', 1785369600000).value).toBe('1785369600000')
+  })
+
+  it('sends dates as calendar days, not instants', () => {
+    expect(dsl('invoiceDate', '2026-07-30').value).toBe('2026-07-30')
+    expect(dsl('invoiceDate', ['2026-07-01', '']).value).toEqual([
+      '2026-07-01',
+      '',
+    ])
+  })
+
+  it("turns an old URL's timestamps into the local day they were picked on", () => {
+    // Local midnight, as the date controls used to write it. In a UTC+3
+    // browser this instant is still the previous day in UTC.
+    const midnight = new Date(2026, 6, 30).getTime()
+    expect(dsl('invoiceDate', midnight).value).toBe('2026-07-30')
+    expect(dsl('invoiceDate', String(midnight)).value).toBe('2026-07-30')
+    expect(
+      dsl('invoiceDate', [String(midnight), new Date(2026, 7, 2).getTime()])
+        .value,
+    ).toEqual(['2026-07-30', '2026-08-02'])
+  })
+
+  it('passes an unreadable date on for the server to reject', () => {
+    expect(dsl('invoiceDate', 'yesterday').value).toBe('yesterday')
   })
 
   it('keeps an unset side of a range as a blank rather than dropping it', () => {

@@ -8,7 +8,9 @@ use axum::{
 use serde::de::{self, Deserializer, SeqAccess, Visitor};
 use serde::Deserialize;
 
-use crate::error::AppError;
+use chrono_tz::Tz;
+
+use crate::{error::AppError, state::AppState};
 
 /// Upper bound on an explicitly requested page size. A client asking for more
 /// gets this many rows rather than an error, so a stray `perPage` can't be used
@@ -238,7 +240,7 @@ pub struct RawListParams {
     pub join_operator: Option<JoinOperator>,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct ListParams {
     pub page: i64,
     /// `None` means "no limit" — see the module docs on why an absent `perPage`
@@ -252,9 +254,33 @@ pub struct ListParams {
     /// must not be able to widen a request beyond its scope. Empty unless a
     /// handler adds to it; the query string never fills it.
     pub scope: Vec<FilterItem>,
+    /// The business time zone, in which a date filter's calendar day is read.
+    /// The HTTP extractor fills it from `TIMEZONE`; `parse` and `Default`
+    /// leave it at UTC, which only tests and filterless internal calls see.
+    pub timezone: Tz,
+}
+
+impl Default for ListParams {
+    fn default() -> Self {
+        Self {
+            page: 0,
+            per_page: None,
+            sort: Vec::new(),
+            filters: Vec::new(),
+            join: JoinOperator::default(),
+            scope: Vec::new(),
+            timezone: Tz::UTC,
+        }
+    }
 }
 
 impl ListParams {
+    /// Reads date filters as calendar days in `timezone`.
+    pub fn in_timezone(mut self, timezone: Tz) -> Self {
+        self.timezone = timezone;
+        self
+    }
+
     /// Restricts the request to rows whose `id` column equals `value`, ANDed
     /// with whatever the client filtered on (see `scope`).
     pub fn scoped_eq(mut self, id: &str, value: impl Into<String>) -> Self {
@@ -318,6 +344,7 @@ pub fn parse(raw: RawListParams) -> Result<ListParams, AppError> {
         filters,
         join: raw.join_operator.unwrap_or_default(),
         scope: Vec::new(),
+        timezone: Tz::UTC,
     })
 }
 
@@ -334,10 +361,13 @@ fn parse_json_param<T: for<'de> Deserialize<'de>>(
 }
 
 #[async_trait]
-impl<S: Send + Sync> FromRequestParts<S> for ListParams {
+impl FromRequestParts<AppState> for ListParams {
     type Rejection = AppError;
 
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
         // Deliberately not `Query<ListParams>`: a `Query` rejection renders its
         // own response and would bypass `AppError`, so the raw form is extracted
         // first and every failure after that is an `AppError::BadRequest`.
@@ -345,7 +375,10 @@ impl<S: Send + Sync> FromRequestParts<S> for ListParams {
             .await
             .map_err(|error| AppError::BadRequest(error.body_text()))?;
 
-        parse(raw)
+        // Date filters name calendar days, and a day only means a range of
+        // instants once it has a zone: the business's, the same one printed
+        // documents use, never the database session's (UTC).
+        Ok(parse(raw)?.in_timezone(state.timezone()?))
     }
 }
 

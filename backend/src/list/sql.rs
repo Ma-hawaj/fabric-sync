@@ -1,4 +1,5 @@
-use chrono::{DateTime, NaiveDate};
+use chrono::{DateTime, Duration, LocalResult, NaiveDate, NaiveTime, TimeZone, Utc};
+use chrono_tz::Tz;
 use uuid::Uuid;
 
 use crate::error::AppError;
@@ -18,6 +19,7 @@ pub enum BindValue {
     Number(f64),
     Bool(bool),
     Date(NaiveDate),
+    Timestamp(DateTime<Utc>),
     Uuid(Uuid),
     UuidList(Vec<Uuid>),
     Int(i64),
@@ -82,12 +84,12 @@ fn build_filtered(
     let scope = params
         .scope
         .iter()
-        .map(|filter| predicate(spec, filter, &mut binds))
+        .map(|filter| predicate(spec, filter, params.timezone, &mut binds))
         .collect::<Result<Vec<_>, _>>()?;
     let predicates = params
         .filters
         .iter()
-        .map(|filter| predicate(spec, filter, &mut binds))
+        .map(|filter| predicate(spec, filter, params.timezone, &mut binds))
         .collect::<Result<Vec<_>, _>>()?;
 
     // The client's filters are joined by its own operator and grouped, so an
@@ -132,6 +134,7 @@ fn quote(identifier: &str) -> String {
 fn predicate(
     spec: &ListSpec,
     filter: &FilterItem,
+    zone: Tz,
     binds: &mut Vec<BindValue>,
 ) -> Result<String, AppError> {
     let column = spec.column(&filter.id)?;
@@ -171,7 +174,10 @@ fn predicate(
         {
             text_predicate(&name, column, filter, binds)
         }
-        ColumnKind::Number | ColumnKind::Date => scalar_predicate(&name, column, filter, binds),
+        ColumnKind::Number | ColumnKind::Date => {
+            scalar_predicate(&name, column, filter, zone, binds)
+        }
+        ColumnKind::Timestamp => day_predicate(&name, filter, zone, binds),
     }
 }
 
@@ -301,6 +307,7 @@ fn scalar_predicate(
     name: &str,
     column: ColumnDef,
     filter: &FilterItem,
+    zone: Tz,
     binds: &mut Vec<BindValue>,
 ) -> Result<String, AppError> {
     let comparison = match filter.operator {
@@ -314,12 +321,12 @@ fn scalar_predicate(
     };
 
     if let Some(comparison) = comparison {
-        binds.push(scalar_bind(column, filter.value.as_one()?)?);
+        binds.push(scalar_bind(column, filter.value.as_one()?, zone)?);
         return Ok(format!("{name} {comparison} ${}", binds.len()));
     }
 
     if filter.operator == FilterOperator::Ne {
-        binds.push(scalar_bind(column, filter.value.as_one()?)?);
+        binds.push(scalar_bind(column, filter.value.as_one()?, zone)?);
         return Ok(format!("{name} IS DISTINCT FROM ${}", binds.len()));
     }
 
@@ -329,11 +336,11 @@ fn scalar_predicate(
     let mut parts = Vec::new();
 
     if let Some(lower) = lower {
-        binds.push(scalar_bind(column, lower)?);
+        binds.push(scalar_bind(column, lower, zone)?);
         parts.push(format!("{name} >= ${}", binds.len()));
     }
     if let Some(upper) = upper {
-        binds.push(scalar_bind(column, upper)?);
+        binds.push(scalar_bind(column, upper, zone)?);
         parts.push(format!("{name} <= ${}", binds.len()));
     }
 
@@ -365,26 +372,127 @@ fn text_list_bind(column: ColumnDef, value: &FilterValue) -> Result<BindValue, A
     }
 }
 
-fn scalar_bind(column: ColumnDef, raw: &str) -> Result<BindValue, AppError> {
+fn scalar_bind(column: ColumnDef, raw: &str, zone: Tz) -> Result<BindValue, AppError> {
     match column.kind {
         ColumnKind::Number => raw
             .trim()
             .parse::<f64>()
             .map(BindValue::Number)
             .map_err(|_| AppError::BadRequest(format!("`{raw}` is not a number"))),
-        ColumnKind::Date => parse_date(raw).map(BindValue::Date),
+        ColumnKind::Date => parse_date(raw, zone).map(BindValue::Date),
         _ => Ok(BindValue::Text(raw.to_string())),
     }
+}
+
+/// A `timestamptz` column compared by calendar day in `zone`. Every day
+/// becomes the half-open range `[start of day, start of next day)`, so each
+/// comparison is a plain range on the stored instant — exact at local
+/// midnight, and able to use the column's index, which a `::date` cast is not.
+fn day_predicate(
+    name: &str,
+    filter: &FilterItem,
+    zone: Tz,
+    binds: &mut Vec<BindValue>,
+) -> Result<String, AppError> {
+    let mut bind = |instant: DateTime<Utc>| {
+        binds.push(BindValue::Timestamp(instant));
+        binds.len()
+    };
+    let day = |raw: &str| parse_date(raw, zone);
+
+    let sql = match filter.operator {
+        FilterOperator::Eq => {
+            let date = day(filter.value.as_one()?)?;
+            let start = bind(start_of_day(date, zone));
+            let end = bind(start_of_day(next_day(date)?, zone));
+            format!("({name} >= ${start} AND {name} < ${end})")
+        }
+        // Matches the other kinds' `IS DISTINCT FROM`: a row with no value is
+        // not on the day, so it stays in.
+        FilterOperator::Ne => {
+            let date = day(filter.value.as_one()?)?;
+            let start = bind(start_of_day(date, zone));
+            let end = bind(start_of_day(next_day(date)?, zone));
+            format!("({name} IS NULL OR {name} < ${start} OR {name} >= ${end})")
+        }
+        FilterOperator::Lt => {
+            let date = day(filter.value.as_one()?)?;
+            format!("{name} < ${}", bind(start_of_day(date, zone)))
+        }
+        FilterOperator::Lte => {
+            let date = day(filter.value.as_one()?)?;
+            format!("{name} < ${}", bind(start_of_day(next_day(date)?, zone)))
+        }
+        FilterOperator::Gt => {
+            let date = day(filter.value.as_one()?)?;
+            format!("{name} >= ${}", bind(start_of_day(next_day(date)?, zone)))
+        }
+        FilterOperator::Gte => {
+            let date = day(filter.value.as_one()?)?;
+            format!("{name} >= ${}", bind(start_of_day(date, zone)))
+        }
+        // Both ends are whole days: from the start of the first to the end of
+        // the last. Either side may be blank, as for the other range filters.
+        FilterOperator::IsBetween => {
+            let (lower, upper) = filter.value.as_pair()?;
+            let mut parts = Vec::new();
+            if let Some(lower) = lower {
+                let date = day(lower)?;
+                parts.push(format!("{name} >= ${}", bind(start_of_day(date, zone))));
+            }
+            if let Some(upper) = upper {
+                let date = day(upper)?;
+                parts.push(format!(
+                    "{name} < ${}",
+                    bind(start_of_day(next_day(date)?, zone))
+                ));
+            }
+            if parts.is_empty() {
+                return Ok("TRUE".to_string());
+            }
+            format!("({})", parts.join(" AND "))
+        }
+        other => return Err(unsupported(other, ColumnKind::Timestamp)),
+    };
+
+    Ok(sql)
+}
+
+fn next_day(date: NaiveDate) -> Result<NaiveDate, AppError> {
+    date.succ_opt()
+        .ok_or_else(|| AppError::BadRequest(format!("`{date}` is out of range")))
+}
+
+/// The first instant of `date` in `zone`. Midnight is normally that instant;
+/// where a daylight-saving change skips midnight, the day starts at the first
+/// local time that exists, and where midnight happens twice, at the earlier.
+fn start_of_day(date: NaiveDate, zone: Tz) -> DateTime<Utc> {
+    let midnight = date.and_time(NaiveTime::MIN);
+    let mut local = midnight;
+    // DST gaps are at most a few hours; stepping by minutes finds the end of
+    // one without assuming its length.
+    while local < midnight + Duration::days(1) {
+        match zone.from_local_datetime(&local) {
+            LocalResult::Single(instant) | LocalResult::Ambiguous(instant, _) => {
+                return instant.with_timezone(&Utc);
+            }
+            LocalResult::None => local += Duration::minutes(1),
+        }
+    }
+    // Unreachable for any real zone; fall back to reading midnight as UTC.
+    Utc.from_utc_datetime(&midnight)
 }
 
 fn parse_uuid(raw: &str) -> Result<Uuid, AppError> {
     Uuid::parse_str(raw.trim()).map_err(|_| AppError::BadRequest(format!("`{raw}` is not an id")))
 }
 
-/// Dates arrive in two spellings: the date-picker controls emit epoch
-/// milliseconds, while a hand-written or shared URL carries `YYYY-MM-DD`. Both
-/// are accepted, and epoch values are read in UTC.
-fn parse_date(raw: &str) -> Result<NaiveDate, AppError> {
+/// Dates arrive as `YYYY-MM-DD`, the calendar day the user picked — what the
+/// frontend's date controls send. Epoch milliseconds, which older shared URLs
+/// still carry, are accepted too and read as a day in the business `zone`:
+/// they were the browser's local midnight, and reading them in UTC would move
+/// a Bahrain midnight (21:00 UTC) to the previous day.
+fn parse_date(raw: &str, zone: Tz) -> Result<NaiveDate, AppError> {
     let raw = raw.trim();
 
     if !raw.is_empty() && raw.bytes().all(|byte| byte.is_ascii_digit()) {
@@ -392,7 +500,7 @@ fn parse_date(raw: &str) -> Result<NaiveDate, AppError> {
             .parse::<i64>()
             .ok()
             .and_then(DateTime::from_timestamp_millis)
-            .map(|timestamp| timestamp.date_naive())
+            .map(|timestamp| timestamp.with_timezone(&zone).date_naive())
             .ok_or_else(|| AppError::BadRequest(format!("`{raw}` is not a date")));
     }
 
@@ -869,6 +977,143 @@ mod tests {
 
         assert!(built.sql.contains("WHERE TRUE"), "{}", built.sql);
         assert!(built.binds.is_empty());
+    }
+
+    const STAMPED: ListSpec = ListSpec {
+        base_sql: "SELECT id, created_at FROM widgets",
+        columns: &[(
+            "createdAt",
+            ColumnDef::new("created_at", ColumnKind::Timestamp),
+        )],
+        default_order: "id DESC",
+    };
+
+    fn in_bahrain(filters: serde_json::Value) -> Result<BuiltQuery, AppError> {
+        let request =
+            params(json!({ "filters": filters.to_string() })).in_timezone(chrono_tz::Asia::Bahrain);
+        build(&STAMPED, &request)
+    }
+
+    /// An instant, from RFC 3339 text, as a bind.
+    fn at(text: &str) -> BindValue {
+        BindValue::Timestamp(DateTime::parse_from_rfc3339(text).unwrap().to_utc())
+    }
+
+    #[test]
+    fn a_timestamp_day_is_the_range_of_instants_it_covers_in_the_business_zone() {
+        // 10 December in Bahrain (UTC+3) runs from 21:00 UTC on the 9th.
+        let built = in_bahrain(json!([
+            { "id": "createdAt", "value": "2026-12-10", "variant": "date", "operator": "eq" }
+        ]))
+        .unwrap();
+        assert!(
+            built
+                .sql
+                .contains("WHERE (base.\"created_at\" >= $1 AND base.\"created_at\" < $2)"),
+            "{}",
+            built.sql
+        );
+        assert!(!built.sql.contains("::date"), "{}", built.sql);
+        assert_eq!(
+            built.binds,
+            vec![at("2026-12-09T21:00:00Z"), at("2026-12-10T21:00:00Z")]
+        );
+    }
+
+    #[test]
+    fn timestamp_comparisons_round_to_whole_local_days() {
+        let cases = [
+            ("ne", "(base.\"created_at\" IS NULL OR base.\"created_at\" < $1 OR base.\"created_at\" >= $2)", vec![at("2026-12-09T21:00:00Z"), at("2026-12-10T21:00:00Z")]),
+            ("lt", "base.\"created_at\" < $1", vec![at("2026-12-09T21:00:00Z")]),
+            ("lte", "base.\"created_at\" < $1", vec![at("2026-12-10T21:00:00Z")]),
+            ("gt", "base.\"created_at\" >= $1", vec![at("2026-12-10T21:00:00Z")]),
+            ("gte", "base.\"created_at\" >= $1", vec![at("2026-12-09T21:00:00Z")]),
+        ];
+
+        for (operator, sql, binds) in cases {
+            let built = in_bahrain(json!([
+                { "id": "createdAt", "value": "2026-12-10", "variant": "date", "operator": operator }
+            ]))
+            .unwrap();
+            assert!(built.sql.contains(sql), "{operator}: {}", built.sql);
+            assert_eq!(built.binds, binds, "{operator}");
+        }
+    }
+
+    #[test]
+    fn a_timestamp_range_includes_the_whole_of_its_last_day() {
+        let built = in_bahrain(json!([
+            { "id": "createdAt", "value": ["2026-12-01", "2026-12-10"], "variant": "dateRange", "operator": "isBetween" }
+        ]))
+        .unwrap();
+        assert!(
+            built
+                .sql
+                .contains("(base.\"created_at\" >= $1 AND base.\"created_at\" < $2)"),
+            "{}",
+            built.sql
+        );
+        assert_eq!(
+            built.binds,
+            vec![at("2026-11-30T21:00:00Z"), at("2026-12-10T21:00:00Z")]
+        );
+
+        let open = in_bahrain(json!([
+            { "id": "createdAt", "value": ["", "2026-12-10"], "variant": "dateRange", "operator": "isBetween" }
+        ]))
+        .unwrap();
+        assert!(
+            open.sql.contains("(base.\"created_at\" < $1)"),
+            "{}",
+            open.sql
+        );
+        assert_eq!(open.binds, vec![at("2026-12-10T21:00:00Z")]);
+
+        let none = in_bahrain(json!([
+            { "id": "createdAt", "value": ["", ""], "variant": "dateRange", "operator": "isBetween" }
+        ]))
+        .unwrap();
+        assert!(none.sql.contains("WHERE TRUE"), "{}", none.sql);
+        assert!(none.binds.is_empty());
+    }
+
+    #[test]
+    fn epoch_milliseconds_are_read_as_a_day_in_the_business_zone() {
+        // Midnight on 10 December in a Bahrain browser: 21:00 UTC on the 9th.
+        // Read in UTC that would be the 9th.
+        let built = in_bahrain(json!([
+            { "id": "createdAt", "value": "1796850000000", "variant": "date", "operator": "eq" }
+        ]))
+        .unwrap();
+        assert_eq!(
+            built.binds,
+            vec![at("2026-12-09T21:00:00Z"), at("2026-12-10T21:00:00Z")]
+        );
+    }
+
+    #[test]
+    fn a_timestamp_rejects_text_operators_and_bad_dates() {
+        for (operator, value) in [("iLike", "2026"), ("eq", "10/12/2026")] {
+            assert!(
+                matches!(
+                    in_bahrain(json!([
+                        { "id": "createdAt", "value": value, "variant": "date", "operator": operator }
+                    ])),
+                    Err(AppError::BadRequest(_))
+                ),
+                "{operator} {value}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_day_whose_midnight_is_skipped_starts_at_its_first_real_instant() {
+        // Clocks in Santiago jumped from 00:00 to 01:00 on 7 September 2025.
+        let start = start_of_day(
+            NaiveDate::from_ymd_opt(2025, 9, 7).unwrap(),
+            chrono_tz::America::Santiago,
+        );
+        assert_eq!(BindValue::Timestamp(start), at("2025-09-07T04:00:00Z"));
     }
 
     #[test]

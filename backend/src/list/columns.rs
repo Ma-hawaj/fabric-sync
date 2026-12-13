@@ -7,7 +7,14 @@ use crate::error::AppError;
 pub enum ColumnKind {
     Text,
     Number,
+    /// A `DATE`: a calendar day already, compared as one.
     Date,
+    /// A `timestamptz` filtered by calendar day. A filter's day is turned into
+    /// the instants it covers in the business time zone (`ListParams::timezone`)
+    /// rather than casting the column to `date`, which would read it in the
+    /// database session's zone (UTC) and put a row from 01:30 local time on the
+    /// previous day. Sorting is by the instant itself.
+    Timestamp,
     Bool,
     Uuid,
     /// A Postgres `text[]`, filtered with array overlap rather than equality.

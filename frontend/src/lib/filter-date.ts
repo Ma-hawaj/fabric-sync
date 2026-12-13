@@ -23,3 +23,17 @@ export function parseFilterDate(
   const date = new Date(Number(value))
   return Number.isNaN(date.getTime()) ? undefined : date
 }
+
+/**
+ * A date filter value as the API takes it: the calendar day, `YYYY-MM-DD`.
+ * The controls already write that, but a URL saved before they did still
+ * carries epoch milliseconds of the browser's local midnight, which the server
+ * could only guess a day from. Reading it here, in the zone it was written in,
+ * keeps the request unambiguous. A blank (an open side of a range) stays
+ * blank, and anything unreadable is passed on for the server to reject.
+ */
+export function toCalendarDate(value: string): string {
+  if (value === '' || /^\d{4}-\d{2}-\d{2}$/.test(value)) return value
+  const date = parseFilterDate(value)
+  return date ? serializeFilterDate(date) : value
+}

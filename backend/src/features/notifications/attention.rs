@@ -36,7 +36,7 @@ const SPEC: ListSpec = ListSpec {
         ),
         (
             "waitingSince",
-            ColumnDef::new("waiting_since", ColumnKind::Date),
+            ColumnDef::new("waiting_since", ColumnKind::Timestamp),
         ),
     ],
     default_order: "waiting_since ASC, entity_id ASC, kind ASC",

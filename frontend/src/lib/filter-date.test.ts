@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { parseFilterDate, serializeFilterDate } from './filter-date'
+import {
+  parseFilterDate,
+  serializeFilterDate,
+  toCalendarDate,
+} from './filter-date'
 
 describe('calendar filter dates', () => {
   it('sends the selected local calendar day without converting through UTC', () => {
@@ -30,5 +34,16 @@ describe('calendar filter dates', () => {
     }
     expect(serializeFilterDate(undefined)).toBe('')
     expect(serializeFilterDate(new Date(Number.NaN))).toBe('')
+  })
+
+  it('turns a stored timestamp into the local calendar day', () => {
+    const midnight = new Date(2026, 11, 10)
+    expect(toCalendarDate(String(midnight.getTime()))).toBe('2026-12-10')
+    // Late in the evening is still the same local day.
+    const evening = new Date(2026, 11, 10, 23, 30)
+    expect(toCalendarDate(String(evening.getTime()))).toBe('2026-12-10')
+    expect(toCalendarDate('2026-12-10')).toBe('2026-12-10')
+    expect(toCalendarDate('')).toBe('')
+    expect(toCalendarDate('not-a-date')).toBe('not-a-date')
   })
 })

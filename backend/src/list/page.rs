@@ -46,6 +46,7 @@ fn bind_all<'q>(mut query: PgQuery<'q>, binds: &'q [BindValue]) -> PgQuery<'q> {
             BindValue::Number(value) => query.bind(value),
             BindValue::Bool(value) => query.bind(value),
             BindValue::Date(value) => query.bind(value),
+            BindValue::Timestamp(value) => query.bind(value),
             BindValue::Uuid(value) => query.bind(value),
             BindValue::UuidList(values) => query.bind(values),
             BindValue::Int(value) => query.bind(value),
