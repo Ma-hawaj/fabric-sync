@@ -1,3 +1,4 @@
+import { FILTERS_KEY, JOIN_OPERATOR_KEY } from '@/lib/list-params'
 import type { ExportSheet, SheetColumn } from '@/lib/sheet-export'
 import {
   stockCells,
@@ -5,6 +6,50 @@ import {
   stockLocations,
 } from '@/features/stock/lib/stock-export'
 import type { Material, MaterialGroup } from '../types/inventory'
+
+/**
+ * The inventory table's filters, as a `/materials` request that checks them
+ * against each colour rather than its whole family, or `null` when nothing is
+ * filtered. `/material-groups` matches a family when any of its colours
+ * does (one low colour makes the family low), so a filtered export re-asks
+ * per colour. The name search reads family name, colour name and SKU on both
+ * lists — `searchText` is the colour-level spelling of the groups' `name`.
+ */
+export function colourFilterRequest(
+  request: URLSearchParams,
+): URLSearchParams | null {
+  const raw = request.get(FILTERS_KEY)
+  if (!raw) return null
+  const filters = JSON.parse(raw) as { id: string }[]
+  if (filters.length === 0) return null
+  const colourRequest = new URLSearchParams()
+  colourRequest.set(
+    FILTERS_KEY,
+    JSON.stringify(
+      filters.map((filter) =>
+        filter.id === 'name' ? { ...filter, id: 'searchText' } : filter,
+      ),
+    ),
+  )
+  const join = request.get(JOIN_OPERATOR_KEY)
+  if (join) colourRequest.set(JOIN_OPERATOR_KEY, join)
+  return colourRequest
+}
+
+/**
+ * `groups` cut down to the colours (and ungrouped materials) in `matching`,
+ * keeping the table's order. A family left with no colours is dropped.
+ */
+export function keepMatching(
+  groups: MaterialGroup[],
+  matching: ReadonlySet<string>,
+): MaterialGroup[] {
+  return groups.flatMap((group) => {
+    if (group.kind !== 'family') return matching.has(group.id) ? [group] : []
+    const colours = group.colours.filter((colour) => matching.has(colour.id))
+    return colours.length > 0 ? [{ ...group, colours }] : []
+  })
+}
 
 /** The groups' materials in table order: a family's colours, then the next row. */
 export function exportMaterials(groups: MaterialGroup[]): Material[] {

@@ -1,10 +1,14 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { captureDownloads } from './download-fixtures'
 import {
   columnWidths,
   datedFilename,
+  downloadBlob,
+  downloadSheet,
   sheetToCsv,
   sheetToXlsx,
   sheetToXlsxRows,
+  uniqueHeaders,
 } from './sheet-export'
 import type { ExportSheet } from './sheet-export'
 
@@ -68,7 +72,78 @@ describe('sheetToXlsxRows', () => {
 
 describe('columnWidths', () => {
   it('fits the longest value, with a floor', () => {
-    expect(columnWidths(SHEET)).toEqual([14, 8, 10, 8, 11])
+    expect(columnWidths(SHEET)).toEqual([14, 8, 8, 8, 11])
+  })
+
+  it('counts the thousands separators money is shown with', () => {
+    const sheet: ExportSheet = {
+      name: 'Prices',
+      columns: [{ header: 'Price', kind: 'money' }],
+      rows: [[1234567.5]],
+    }
+    // "1,234,567.500" is 13 characters, plus padding.
+    expect(columnWidths(sheet)).toEqual([15])
+  })
+})
+
+describe('uniqueHeaders', () => {
+  it('numbers a repeated header, ignoring case', () => {
+    expect(
+      uniqueHeaders([
+        { header: 'SKU', kind: 'text' },
+        { header: 'Main Store', kind: 'number' },
+        { header: 'main store', kind: 'number' },
+        { header: 'sku', kind: 'number' },
+        { header: 'Main Store (2)', kind: 'number' },
+      ]),
+    ).toEqual([
+      'SKU',
+      'Main Store',
+      'main store (2)',
+      'sku (2)',
+      'Main Store (2) (2)',
+    ])
+  })
+
+  it('writes unique headers to both formats', () => {
+    const sheet: ExportSheet = {
+      name: 'Stock',
+      columns: [
+        { header: 'Main Store', kind: 'number' },
+        { header: 'Main Store', kind: 'number' },
+      ],
+      rows: [[1, 2]],
+    }
+    expect(sheetToCsv(sheet).split('\r\n')[0]).toBe('Main Store,Main Store (2)')
+    expect(sheetToXlsxRows(sheet)[0].map((cell) => cell?.value)).toEqual([
+      'Main Store',
+      'Main Store (2)',
+    ])
+  })
+})
+
+describe('downloadSheet', () => {
+  it('starts a CSV with the UTF-8 byte-order mark', async () => {
+    const { blobs } = captureDownloads()
+    await downloadSheet(SHEET, 'csv', 'products')
+    const bytes = new Uint8Array(await blobs[0].arrayBuffer())
+    expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
+  })
+})
+
+describe('downloadBlob', () => {
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  it('keeps the object URL long enough for a slow download to read it', () => {
+    vi.useFakeTimers()
+    captureDownloads()
+    downloadBlob('a.csv', new Blob(['x']))
+    vi.advanceTimersByTime(5_000)
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(60_000)
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:download-1')
   })
 })
 

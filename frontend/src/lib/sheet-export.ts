@@ -47,8 +47,27 @@ const ALIGN = {
 } as const
 const MAX_WIDTH = 40
 
+/**
+ * The header row with every header made unique: a repeat gets " (2)", " (3)"…
+ * Headers are partly data (one column per location, by name), so two
+ * locations sharing a name, or one named like a fixed column ("SKU"), would
+ * otherwise give a sheet two columns a pivot or lookup can't tell apart.
+ * Compared ignoring case, as Excel does for table headers.
+ */
+export function uniqueHeaders(columns: SheetColumn[]): string[] {
+  const taken = new Set<string>()
+  return columns.map(({ header }) => {
+    let unique = header
+    for (let n = 2; taken.has(unique.toLowerCase()); n++) {
+      unique = `${header} (${n})`
+    }
+    taken.add(unique.toLowerCase())
+    return unique
+  })
+}
+
 export function sheetToCsv(sheet: ExportSheet): string {
-  return toCsv([sheet.columns.map((column) => column.header), ...sheet.rows])
+  return toCsv([uniqueHeaders(sheet.columns), ...sheet.rows])
 }
 
 function xlsxCell(
@@ -85,17 +104,24 @@ function displayLength(value: SheetCell, kind: ColumnKind): number {
   if (value == null) return 0
   if (typeof value === 'boolean') return 3
   if (typeof value === 'number') {
-    return kind === 'money' ? value.toFixed(3).length + 2 : String(value).length
+    // Money is shown as #,##0.000, separators included.
+    return kind === 'money'
+      ? value.toLocaleString('en-US', {
+          minimumFractionDigits: 3,
+          maximumFractionDigits: 3,
+        }).length
+      : String(value).length
   }
   return value.length
 }
 
 /** Fits each column to its longest value, within reason. */
 export function columnWidths(sheet: ExportSheet): number[] {
+  const headers = uniqueHeaders(sheet.columns)
   return sheet.columns.map((column, index) => {
     const longest = sheet.rows.reduce(
       (max, row) => Math.max(max, displayLength(row[index], column.kind)),
-      column.header.length,
+      headers[index].length,
     )
     return Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, longest + 2))
   })
@@ -103,8 +129,9 @@ export function columnWidths(sheet: ExportSheet): number[] {
 
 /** The xlsx cells: a bold header, then typed, formatted, tinted data rows. */
 export function sheetToXlsxRows(sheet: ExportSheet): Row[] {
-  const header: Row = sheet.columns.map((column) => ({
-    value: column.header,
+  const headers = uniqueHeaders(sheet.columns)
+  const header: Row = sheet.columns.map((column, index) => ({
+    value: headers[index],
     type: String,
     fontWeight: 'bold',
     backgroundColor: HEADER_BACKGROUND,
@@ -151,6 +178,8 @@ export function datedFilename(
   return `${name}-${day}.${format}`
 }
 
+const REVOKE_DELAY_MS = 60_000
+
 export function downloadBlob(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
@@ -161,9 +190,15 @@ export function downloadBlob(filename: string, blob: Blob): void {
     link.click()
   } finally {
     link.remove()
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    // The click only starts the download; the browser reads the blob after
+    // it returns, and Safari or a large file on a slow disk can take seconds.
+    // Revoking early fails the download, so the URL is kept for a minute.
+    window.setTimeout(() => URL.revokeObjectURL(url), REVOKE_DELAY_MS)
   }
 }
+
+/** Written escaped: as a literal it's invisible and reads as `''`. */
+export const UTF8_BOM = '\uFEFF'
 
 /** Writes `sheet` in `format` and saves it as `name-YYYY-MM-DD.<format>`. */
 export async function downloadSheet(
@@ -176,7 +211,7 @@ export async function downloadSheet(
       ? await sheetToXlsx(sheet)
       : // The byte-order mark is what makes Excel read a CSV as UTF-8 —
         // without it, Arabic names open as mojibake.
-        new Blob(['﻿', sheetToCsv(sheet)], {
+        new Blob([UTF8_BOM, sheetToCsv(sheet)], {
           type: 'text/csv;charset=utf-8',
         })
   downloadBlob(datedFilename(name, format), blob)

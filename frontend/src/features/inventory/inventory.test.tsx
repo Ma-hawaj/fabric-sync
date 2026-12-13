@@ -4,6 +4,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { apiClient } from '@/lib/api'
+import { captureDownloads } from '@/lib/download-fixtures'
 import { apiGetMock } from '@/lib/list-fixtures'
 import { InventoryPage } from './inventory'
 import type { Material, MaterialGroup } from './types/inventory'
@@ -118,15 +119,7 @@ describe('InventoryPage', () => {
     vi.mocked(apiClient.get).mockImplementation(
       apiGetMock({ '/material-groups': GROUPS, '/locations': [] }),
     )
-    const blobs: Blob[] = []
-    URL.createObjectURL = vi.fn((blob: Blob) => {
-      blobs.push(blob)
-      return 'blob:inventory'
-    })
-    URL.revokeObjectURL = vi.fn()
-    const click = vi
-      .spyOn(HTMLAnchorElement.prototype, 'click')
-      .mockImplementation(() => {})
+    const { blobs, click } = captureDownloads()
 
     render(
       <QueryClientProvider
@@ -157,6 +150,59 @@ describe('InventoryPage', () => {
     const csv = await blobs[0].text()
     expect(csv.split('\r\n')).toHaveLength(4) // header + three materials
     expect(csv).toContain('Zabrjad,Zabrjad 2,GS-c2,meters,18,25,27,Yes,4')
-    click.mockRestore()
+    // Nothing filtered, so no per-colour check was needed.
+    expect(
+      vi
+        .mocked(apiClient.get)
+        .mock.calls.some(([url]) => url.startsWith('/materials')),
+    ).toBe(false)
+  })
+
+  it('exports only the colours of a matched family that match the filter', async () => {
+    vi.mocked(apiClient.get).mockReset()
+    const low = { ...colour('c1', 'Zabrjad 1', false), lowStock: true }
+    const fine = colour('c2', 'Zabrjad 2', false)
+    const family: MaterialGroup = {
+      ...GROUPS[1],
+      lowStock: true,
+      lowStockCount: 1,
+      colours: [low, fine],
+    }
+    vi.mocked(apiClient.get).mockImplementation(
+      apiGetMock({
+        // One low colour makes the whole family low.
+        '/material-groups': [family],
+        '/materials': [low, fine],
+        '/locations': [],
+      }),
+    )
+    const { blobs, click } = captureDownloads()
+
+    render(
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
+        <NuqsTestingAdapter searchParams="?lowStock=true">
+          <InventoryPage />
+        </NuqsTestingAdapter>
+      </QueryClientProvider>,
+    )
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Export' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'CSV (.csv)' }))
+    await vi.waitFor(() => expect(click).toHaveBeenCalled())
+
+    const colourRequest = vi
+      .mocked(apiClient.get)
+      .mock.calls.map(([url]) => url)
+      .find((url) => url.startsWith('/materials'))
+    expect(colourRequest).toContain('lowStock')
+
+    const csv = await blobs[0].text()
+    expect(csv.split('\r\n')).toHaveLength(2) // header + the low colour
+    expect(csv).toContain('Zabrjad 1')
+    expect(csv).not.toContain('Zabrjad 2')
   })
 })

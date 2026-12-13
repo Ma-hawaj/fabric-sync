@@ -4,7 +4,8 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { apiClient } from '@/lib/api'
-import { apiGetMock } from '@/lib/list-fixtures'
+import { captureDownloads } from '@/lib/download-fixtures'
+import { allRowsKey, listResponse } from '@/lib/list-fixtures'
 import { ProductsPage } from './products'
 import type { Product } from './types/product'
 
@@ -31,24 +32,21 @@ const PRODUCTS: Product[] = [
 
 describe('ProductsPage', () => {
   it('exports every matching product as an Excel file', async () => {
-    vi.mocked(apiClient.get).mockImplementation(
-      apiGetMock({ '/products': PRODUCTS, '/locations': [] }),
+    // The table reads its page from the cache; the only request is the
+    // export's own, which asks for every row.
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    })
+    client.setQueryData(
+      ['products', 'page=1&perPage=10'],
+      listResponse(PRODUCTS),
     )
-    URL.createObjectURL = vi.fn(() => 'blob:products')
-    URL.revokeObjectURL = vi.fn()
-    const downloads: string[] = []
-    const click = vi
-      .spyOn(HTMLAnchorElement.prototype, 'click')
-      .mockImplementation(function (this: HTMLAnchorElement) {
-        downloads.push(this.download)
-      })
+    client.setQueryData(allRowsKey('locations'), listResponse([]))
+    vi.mocked(apiClient.get).mockResolvedValue({ data: listResponse(PRODUCTS) })
+    const { filenames, click } = captureDownloads()
 
     render(
-      <QueryClientProvider
-        client={
-          new QueryClient({ defaultOptions: { queries: { retry: false } } })
-        }
-      >
+      <QueryClientProvider client={client}>
         <NuqsTestingAdapter searchParams="?perPage=10">
           <ProductsPage />
         </NuqsTestingAdapter>
@@ -62,14 +60,10 @@ describe('ProductsPage', () => {
     )
     await vi.waitFor(() => expect(click).toHaveBeenCalled())
 
-    expect(downloads[0]).toMatch(/^products-\d{4}-\d{2}-\d{2}\.xlsx$/)
-    const exported =
-      vi
-        .mocked(apiClient.get)
-        .mock.calls.map(([url]) => url)
-        .filter((url) => url.startsWith('/products'))
-        .at(-1) ?? ''
-    expect(exported).not.toContain('perPage=')
-    click.mockRestore()
+    expect(filenames[0]).toMatch(/^products-\d{4}-\d{2}-\d{2}\.xlsx$/)
+    const urls = vi.mocked(apiClient.get).mock.calls.map(([url]) => url)
+    expect(urls).toHaveLength(1)
+    expect(urls[0]).toMatch(/^\/products\?/)
+    expect(urls[0]).not.toContain('perPage=')
   })
 })

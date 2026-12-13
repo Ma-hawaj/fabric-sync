@@ -13,6 +13,11 @@ interface UseListExportOptions<T> {
   filename: string
   /** Turns every matching row into the sheet to write. */
   toSheet: (rows: T[]) => ExportSheet
+  /**
+   * Loads the rows instead of one GET of `endpoint`, for an export that needs
+   * more than the table's own request. Given that request with paging dropped.
+   */
+  fetchRows?: (request: URLSearchParams) => Promise<T[]>
 }
 
 export interface ListExportRequest {
@@ -31,6 +36,7 @@ export function useListExport<T>({
   endpoint,
   filename,
   toSheet,
+  fetchRows,
 }: UseListExportOptions<T>) {
   return useMutation({
     mutationFn: async ({ searchParams, format }: ListExportRequest) => {
@@ -38,12 +44,23 @@ export function useListExport<T>({
       request.delete(PAGE_KEY)
       request.delete(PER_PAGE_KEY)
 
-      const { data } = await apiClient.get<ListResponse<T>>(
-        `${endpoint}?${request.toString()}`,
-      )
-      const sheet = toSheet(data.data)
+      const rows = fetchRows
+        ? await fetchRows(request)
+        : await fetchListRows<T>(endpoint, request)
+      const sheet = toSheet(rows)
       await downloadSheet(sheet, format, filename)
       return sheet.rows.length
     },
   })
+}
+
+/** Every row `endpoint` returns for `request` (which should carry no paging). */
+export async function fetchListRows<T>(
+  endpoint: string,
+  request: URLSearchParams,
+): Promise<T[]> {
+  const { data } = await apiClient.get<ListResponse<T>>(
+    `${endpoint}?${request.toString()}`,
+  )
+  return data.data
 }
