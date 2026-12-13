@@ -145,6 +145,9 @@ pub struct OrderRow {
     pub collected_at: Option<DateTime<Utc>>,
     pub ready_at: Option<DateTime<Utc>>,
     pub ready_by: Option<String>,
+    /// The invoice's promised date (`invoices.target_date`), when staff set
+    /// one. What the Overdue and Due-this-week quick filters compare against.
+    pub target_date: Option<NaiveDate>,
     /// The made-to-measure design choices, as stored on `orders` — the same
     /// columns the invoice document already renders per line. Exposed here so
     /// the order detail page and the printed order sheet can show them without
@@ -269,6 +272,9 @@ pub struct OrderListItem {
     pub collected_at: Option<DateTime<Utc>>,
     pub ready_at: Option<DateTime<Utc>>,
     pub ready_by: Option<String>,
+    /// The invoice's promised date (`invoices.target_date`), when staff set
+    /// one. What the Overdue and Due-this-week quick filters compare against.
+    pub target_date: Option<NaiveDate>,
     /// The made-to-measure design choices, as stored on `orders` — the same
     /// values the invoice document renders as chips per line. Carried on the
     /// list row (not just the detail) so the tracking sheet and the printed

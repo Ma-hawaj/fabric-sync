@@ -6,6 +6,7 @@ import { DataTableAdvancedToolbar } from '@/components/data-table/data-table-adv
 import { getOrderColumns } from './components/order-columns'
 import { CollectOrderDialog } from './components/collect-order-dialog'
 import { OrderManageDialog } from './components/order-manage-dialog'
+import { OrderQuickFilters } from './components/order-quick-filters'
 import { useAllInventory } from '@/features/inventory/hooks/use-inventory'
 import { useOrderStages } from '@/features/order-stages/hooks/use-order-stages'
 import { useAllLocations } from '@/features/locations/hooks/use-locations'
@@ -96,6 +97,8 @@ export function OrdersPage() {
         invoicePaymentStatus: false,
         paymentMethod: false,
         price: false,
+        readyAt: false,
+        isUrgent: false,
       },
       columnPinning: { left: ['orderNumber'], right: ['actions'] },
     },
@@ -119,10 +122,10 @@ export function OrdersPage() {
       </div>
 
       <DataTable isLoading={isLoading} isFetching={isFetching} table={table}>
+        <OrderQuickFilters table={table} stages={stages} />
         <DataTableAdvancedToolbar
           table={table}
           defaultSearchColumnId="customerMobile"
-          quickFilter={{ columnId: 'status', allLabel: 'All statuses' }}
         />
       </DataTable>
 

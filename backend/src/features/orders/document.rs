@@ -1387,6 +1387,7 @@ fn services_order() -> crate::features::orders::types::OrderListItem {
         collected_at: None,
         ready_at: None,
         ready_by: None,
+        target_date: None,
         thobe_type: None,
         f_pocket: None,
         s_pocket: None,

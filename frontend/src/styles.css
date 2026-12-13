@@ -51,6 +51,13 @@ body {
   --chart-3: #7a95a8;
   --chart-4: #28392f;
   --chart-5: #625c56;
+  /* Production stages, by position in the checklist (see stage-colors.ts). */
+  --stage-1: #2f5f8a;
+  --stage-2: #6a4c93;
+  --stage-3: #8a5a12;
+  --stage-4: #a23f5f;
+  --stage-5: #1f6f6b;
+  --stage-6: #5b6b1f;
   --radius: 0.5rem;
   --sidebar: #233029;
   --sidebar-foreground: #e2dbd5;
@@ -91,6 +98,12 @@ body {
   --chart-3: #9bc4e0;
   --chart-4: #e3bf77;
   --chart-5: #bbb8ac;
+  --stage-1: #9bc4e0;
+  --stage-2: #c6a8ec;
+  --stage-3: #e3bf77;
+  --stage-4: #f0a3bb;
+  --stage-5: #8fd3cc;
+  --stage-6: #c4d68a;
   --sidebar: #233029;
   --sidebar-foreground: #e2dbd5;
   --sidebar-primary: #c09457;
@@ -119,6 +132,12 @@ body {
   --color-chart-3: var(--chart-3);
   --color-chart-2: var(--chart-2);
   --color-chart-1: var(--chart-1);
+  --color-stage-1: var(--stage-1);
+  --color-stage-2: var(--stage-2);
+  --color-stage-3: var(--stage-3);
+  --color-stage-4: var(--stage-4);
+  --color-stage-5: var(--stage-5);
+  --color-stage-6: var(--stage-6);
   --color-ring: var(--ring);
   --color-input: var(--input);
   --color-border: var(--border);

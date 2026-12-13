@@ -1,5 +1,6 @@
-import { FlagIcon } from 'lucide-react'
+import { ZapIcon } from 'lucide-react'
 
+/** The urgent mark beside an order number: a lightning bolt, for a rush job. */
 export function OrderPriorityIndicator({ isUrgent }: { isUrgent: boolean }) {
   if (!isUrgent) return null
 
@@ -8,9 +9,9 @@ export function OrderPriorityIndicator({ isUrgent }: { isUrgent: boolean }) {
       role="img"
       aria-label="Urgent order"
       title="Urgent order"
-      className="inline-flex shrink-0 text-destructive"
+      className="inline-flex shrink-0 text-warning"
     >
-      <FlagIcon className="size-3.5" aria-hidden="true" />
+      <ZapIcon className="size-3.5 fill-current" aria-hidden="true" />
     </span>
   )
 }
