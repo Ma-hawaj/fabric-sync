@@ -674,7 +674,13 @@ pub async fn collect_order(
     }
 
     let invoice_id = locked.invoice_id;
+    let before =
+        crate::features::notifications::repository::readiness_status(&mut tx, invoice_id).await?;
     repository::mark_collected(&mut tx, order_id).await?;
+    crate::features::notifications::repository::request_if_newly_collected(
+        &mut tx, invoice_id, &before,
+    )
+    .await?;
 
     if amount > 0.0 {
         let payment_type = payment_type.expect("validated: payment type is set");

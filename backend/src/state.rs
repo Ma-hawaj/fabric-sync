@@ -80,6 +80,10 @@ impl AppState {
         self.config.ready_artwork_path.as_deref()
     }
 
+    pub fn collected_artwork_path(&self) -> Option<&str> {
+        self.config.collected_artwork_path.as_deref()
+    }
+
     pub fn customer_material_base_price(&self) -> Result<Option<f64>, crate::error::AppError> {
         self.config
             .customer_material_base_price()

@@ -86,7 +86,22 @@ function Preview({
     }
   }, [prepare, discard, invoiceId, kind, requestId, resendOf, repairId])
   const attachment = useNotificationDocument(draft?.artifactId)
-  const isReadyCard = draft?.kind === 'invoice_ready'
+  const card =
+    draft?.kind === 'invoice_ready'
+      ? {
+          name: 'ready card',
+          loading: 'order ready card',
+          alt: 'Order ready card',
+          file: 'ready-card.jpg',
+        }
+      : draft?.kind === 'invoice_collected'
+        ? {
+            name: 'thank-you card',
+            loading: 'thank-you card',
+            alt: 'Order collected card',
+            file: 'collected-card.jpg',
+          }
+        : null
   useEffect(() => {
     if (!attachment.data) {
       setAttachmentPreview(null)
@@ -122,9 +137,11 @@ function Preview({
         ? repairId || draft?.snapshot.repairId
           ? 'Repair ready for pickup — notify customer'
           : 'Ready for pickup — notify customers'
-        : kind === 'invoice_created'
-          ? 'Invoice saved — preview WhatsApp notification'
-          : 'Resend invoice via WhatsApp'
+        : kind === 'invoice_collected'
+          ? 'Order collected — send a thank-you'
+          : kind === 'invoice_created'
+            ? 'Invoice saved — preview WhatsApp notification'
+            : 'Resend invoice via WhatsApp'
   return (
     <Dialog
       open
@@ -232,32 +249,32 @@ function Preview({
               <div className="space-y-2">
                 {attachment.isLoading && (
                   <p>
-                    {isReadyCard
-                      ? 'Loading the order ready card…'
+                    {card
+                      ? `Loading the ${card.loading}…`
                       : 'Loading the invoice PDF…'}
                   </p>
                 )}
                 {attachment.isError && (
                   <p role="alert" className="text-destructive">
-                    {isReadyCard
-                      ? 'Could not load the approved ready card. Refresh the preview to try again.'
+                    {card
+                      ? `Could not load the approved ${card.name}. Refresh the preview to try again.`
                       : 'Could not load the approved PDF. Refresh the preview to try again.'}
                   </p>
                 )}
                 {attachmentUrl &&
-                  (isReadyCard ? (
+                  (card ? (
                     <>
                       <img
                         src={attachmentUrl}
-                        alt="Order ready card"
+                        alt={card.alt}
                         className="mx-auto max-h-96 w-auto rounded border"
                       />
                       <a
                         href={attachmentUrl}
-                        download="ready-card.jpg"
+                        download={card.file}
                         className="text-sm underline"
                       >
-                        Open or download the ready card
+                        Open or download the {card.name}
                       </a>
                     </>
                   ) : (

@@ -5,7 +5,7 @@ mod readiness_repository;
 mod repair_document;
 pub(crate) mod repository;
 mod routes;
-mod service;
+pub(crate) mod service;
 pub(crate) mod types;
 
 pub use routes::router;

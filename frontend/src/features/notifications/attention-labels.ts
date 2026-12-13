@@ -7,6 +7,7 @@ export const notificationTypeLabels: Record<
 > = {
   invoice: 'Invoice send',
   invoice_ready: 'Ready',
+  invoice_collected: 'Collected',
   repair_ready: 'Repair ready',
   gift_card: 'Gift card',
 }
@@ -21,6 +22,7 @@ export const unsentNotificationLabels: Record<
 > = {
   invoice: 'Invoice message outstanding',
   invoice_ready: 'Ready but not notified',
+  invoice_collected: 'Collected but not thanked',
   repair_ready: 'Repair ready but not notified',
   gift_card: 'Gift card not sent',
 }

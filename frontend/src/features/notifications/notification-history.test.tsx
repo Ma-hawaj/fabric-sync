@@ -134,9 +134,27 @@ describe('compact notification history', () => {
     expect(screen.queryByText(/Excluded customer/)).toBeNull()
   })
 
+  it('keeps the thank-you for collecting apart from the invoice and pickup summaries', () => {
+    mount([
+      row('thanks', { kind: 'invoice_collected', deliveredCount: 1 }),
+      row('latest-invoice', { failedCount: 1 }),
+    ])
+    const collected = screen.getByText(
+      'Thank you for collecting',
+    ).parentElement!
+    expect(within(collected).getByText('1 delivered')).toBeTruthy()
+    const invoice = screen.getByText('Invoice').parentElement!
+    expect(within(invoice).getByText('1 failed')).toBeTruthy()
+    expect(
+      within(screen.getByText('Ready for pickup').parentElement!).getByText(
+        'Not sent',
+      ),
+    ).toBeTruthy()
+  })
+
   it('shows an empty summary without a history list when no send has been approved', () => {
     mount([])
-    expect(screen.getAllByText('Not sent')).toHaveLength(2)
+    expect(screen.getAllByText('Not sent')).toHaveLength(3)
     expect(screen.queryByText(/View history/)).toBeNull()
     expect(screen.queryByRole('button', { name: 'Preview resend' })).toBeNull()
   })

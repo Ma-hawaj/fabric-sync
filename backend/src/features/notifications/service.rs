@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 use uuid::Uuid;
 
-use super::{phone, ready_image, repository, types::*};
+use super::{collected_image, phone, ready_image, repository, types::*};
 use crate::{error::AppError, features::invoices, state::AppState};
 
 const MAX_PDF_BYTES: usize = 20 * 1024 * 1024;
@@ -27,6 +27,7 @@ pub(crate) struct Source {
     pub html: String,
     pub artifact_hash: String,
     pub card: Option<ready_image::ReadyCard>,
+    pub collected_card: Option<collected_image::CollectedCard>,
     pub card_artwork: Option<Arc<Vec<u8>>>,
     pub recipients: Vec<Destination>,
 }
@@ -49,6 +50,7 @@ pub(crate) async fn source(
         "invoice_created",
         "invoice_updated",
         "invoice_ready",
+        "invoice_collected",
         "manual_resend",
     ]
     .contains(&kind)
@@ -67,6 +69,11 @@ pub(crate) async fn source(
             "This invoice is not ready for pickup. Refresh its orders first.".into(),
         ));
     }
+    if kind == "invoice_collected" && detail.readiness.readiness_status != "collected" {
+        return Err(AppError::Conflict(
+            "This invoice has not been fully collected. Refresh its orders first.".into(),
+        ));
+    }
     let customers = repository::customers(state.db(), invoice_id).await?;
     let config = state.notifications();
     let (recipients, exclusions) = phone::destinations(customers.clone(), &config.default_region);
@@ -83,6 +90,8 @@ pub(crate) async fn source(
             return Err(AppError::BadRequest("Choose a pickup branch first.".into()));
         }
         (&config.ready_template, &config.ready_body)
+    } else if kind == "invoice_collected" {
+        (&config.collected_template, &config.collected_body)
     } else {
         (&config.invoice_template, &config.invoice_body)
     };
@@ -91,12 +100,12 @@ pub(crate) async fn source(
         "The WhatsApp template must not contain variables.",
     )?;
     let body = body_template.clone();
-    let artwork = if kind == "invoice_ready" {
-        Some(Arc::new(ready_image::artwork_bytes(state)?))
-    } else {
-        None
+    let artwork = match kind {
+        "invoice_ready" => Some(Arc::new(ready_image::artwork_bytes(state)?)),
+        "invoice_collected" => Some(Arc::new(collected_image::artwork_bytes(state)?)),
+        _ => None,
     };
-    let card = if artwork.is_some() {
+    let card = if kind == "invoice_ready" {
         let entries = repository::ready_card_customers(state.db(), invoice_id).await?;
         let date = crate::document::format_date(
             &detail.date.with_timezone(&state.timezone()?).date_naive(),
@@ -114,14 +123,37 @@ pub(crate) async fn source(
     } else {
         None
     };
-    let card_fingerprint = match (&card, &artwork) {
-        (Some(card), Some(artwork)) => Some(ready_image::fingerprint(
+    let collected_card = if kind == "invoice_collected" {
+        let names = repository::ready_card_customers(state.db(), invoice_id)
+            .await?
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect();
+        let collected_at = repository::collected_at(state.db(), invoice_id)
+            .await?
+            .ok_or_else(|| AppError::Conflict("The invoice has no collection date.".into()))?;
+        Some(collected_image::CollectedCard::new(
+            names,
+            reference.clone(),
+            crate::document::format_date(
+                &collected_at.with_timezone(&state.timezone()?).date_naive(),
+            ),
+        ))
+    } else {
+        None
+    };
+    let card_fingerprint = match (&card, &collected_card, &artwork) {
+        (Some(card), _, Some(artwork)) => Some(ready_image::fingerprint(
+            card,
+            &ready_image::artwork_sha(artwork),
+        )?),
+        (_, Some(card), Some(artwork)) => Some(collected_image::fingerprint(
             card,
             &ready_image::artwork_sha(artwork),
         )?),
         _ => None,
     };
-    let source_hash = hash(&serde_json::to_vec(&json!({"detail":detail,"html":html,"customers":customers,"revision":revision,"kind":if kind == "invoice_ready" { "ready" } else { "document" },"template":template_name,"body":body_template,"language":config.language,"profile":config.renderer_profile,"card":card_fingerprint})).map_err(|e| AppError::Config(e.to_string()))?);
+    let source_hash = hash(&serde_json::to_vec(&json!({"detail":detail,"html":html,"customers":customers,"revision":revision,"kind":match kind { "invoice_ready" => "ready", "invoice_collected" => "collected", _ => "document" },"template":template_name,"body":body_template,"language":config.language,"profile":config.renderer_profile,"card":card_fingerprint})).map_err(|e| AppError::Config(e.to_string()))?);
     let artifact_hash = hash(format!("{}\n{}", config.renderer_profile, html).as_bytes());
     if repository::revision(state.db(), invoice_id).await?.0 != revision {
         return Err(AppError::Conflict(
@@ -143,6 +175,7 @@ pub(crate) async fn source(
         html,
         artifact_hash,
         card,
+        collected_card,
         card_artwork: artwork,
         recipients,
     })
@@ -211,6 +244,7 @@ async fn repair_source(
         html: String::new(),
         artifact_hash: String::new(),
         card: Some(card),
+        collected_card: None,
         card_artwork: Some(artwork),
         recipients,
     })
@@ -225,23 +259,29 @@ pub(crate) fn http_client() -> Result<reqwest::Client, AppError> {
         .map_err(|e| AppError::External(e.to_string()))
 }
 
-pub(crate) async fn ready_artifact(
+/// Stores the JPEG card (ready or collected) a notification attaches.
+pub(crate) async fn card_artifact(
     state: &AppState,
     invoice_id: Uuid,
     source: &Source,
 ) -> Result<Uuid, AppError> {
-    let card = source
-        .card
+    let artwork = source
+        .card_artwork
         .as_ref()
-        .ok_or_else(|| AppError::BadRequest("This notification has no ready card.".into()))?;
-    let artwork = source.card_artwork.as_ref().ok_or_else(|| {
-        AppError::BadRequest("This notification has no ready card artwork.".into())
-    })?;
+        .ok_or_else(|| AppError::BadRequest("This notification has no card artwork.".into()))?;
     let artifact_hash = format!("card:{}", source.snapshot.source_hash);
     if let Some(id) = repository::artifact_id(state.db(), invoice_id, &artifact_hash).await? {
         return Ok(id);
     }
-    let image = ready_image::for_card(card, Arc::clone(artwork)).await?;
+    let image = match (&source.card, &source.collected_card) {
+        (Some(card), _) => ready_image::for_card(card, Arc::clone(artwork)).await?,
+        (_, Some(card)) => collected_image::for_card(card, Arc::clone(artwork)).await?,
+        _ => {
+            return Err(AppError::BadRequest(
+                "This notification has no card.".into(),
+            ))
+        }
+    };
     repository::store_invoice_image(
         state.db(),
         invoice_id,
@@ -394,8 +434,8 @@ pub async fn prepare(
             }
         }
     }
-    let artifact_id = if input.kind == "invoice_ready" {
-        Some(ready_artifact(state, invoice_id, &source).await?)
+    let artifact_id = if input.kind == "invoice_ready" || input.kind == "invoice_collected" {
+        Some(card_artifact(state, invoice_id, &source).await?)
     } else {
         Some(artifact(state, invoice_id, &source).await?)
     };
@@ -575,11 +615,11 @@ async fn validate_resend(
             "Choose an approved notification from this invoice to resend.".into(),
         ));
     }
-    if repository::latest_approved(conn, invoice_id, kind == "invoice_ready", original).await?
+    if repository::latest_approved(conn, invoice_id, repository::kind_group(kind), original).await?
         != Some(original)
     {
         return Err(AppError::Conflict(
-            "Only the latest invoice or pickup notification can be resent. Refresh the notification history.".into(),
+            "Only the latest invoice, pickup or collection notification can be resent. Refresh the notification history.".into(),
         ));
     }
     Ok(())
@@ -625,10 +665,10 @@ pub async fn resend(
     actor: &str,
 ) -> Result<Notification, AppError> {
     let previous = repository::get(state.db(), id).await?;
-    let kind = if previous.kind == "invoice_ready" {
-        "invoice_ready"
-    } else {
-        "manual_resend"
+    let kind = match previous.kind.as_str() {
+        "invoice_ready" => "invoice_ready",
+        "invoice_collected" => "invoice_collected",
+        _ => "manual_resend",
     };
     prepare(
         state,

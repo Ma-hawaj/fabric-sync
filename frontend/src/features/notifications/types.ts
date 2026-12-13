@@ -1,5 +1,9 @@
 export type NotificationKind =
-  'invoice_created' | 'invoice_updated' | 'invoice_ready' | 'manual_resend'
+  | 'invoice_created'
+  | 'invoice_updated'
+  | 'invoice_ready'
+  | 'invoice_collected'
+  | 'manual_resend'
 export interface NotificationSelectionInput {
   id: string
   previewVersion: string
@@ -86,7 +90,12 @@ export interface NotificationAttentionRow {
     name: string
     mobileNo: string
   }[]
-  kind: 'invoice' | 'invoice_ready' | 'repair_ready' | 'gift_card'
+  kind:
+    | 'invoice'
+    | 'invoice_ready'
+    | 'invoice_collected'
+    | 'repair_ready'
+    | 'gift_card'
   status: AttentionStatus
   eligible: boolean
   needsAttention: boolean

@@ -25,6 +25,7 @@ const kindLabels = {
   invoice_updated: 'Updated invoice',
   manual_resend: 'Invoice resend',
   invoice_ready: 'Ready for pickup',
+  invoice_collected: 'Thank you for collecting',
 }
 
 export function NotificationHistory({ invoiceId }: { invoiceId: string }) {
@@ -32,10 +33,16 @@ export function NotificationHistory({ invoiceId }: { invoiceId: string }) {
   const [historyOpen, setHistoryOpen] = useState(false)
   const query = useNotificationHistory(invoiceId)
   const latestInvoice = query.data?.find(
-    (row) => row.kind !== 'invoice_ready' && !row.repairId,
+    (row) =>
+      row.kind !== 'invoice_ready' &&
+      row.kind !== 'invoice_collected' &&
+      !row.repairId,
   )
   const latestReady = query.data?.find(
     (row) => row.kind === 'invoice_ready' && !row.repairId,
+  )
+  const latestCollected = query.data?.find(
+    (row) => row.kind === 'invoice_collected' && !row.repairId,
   )
   const latestRepairs =
     query.data?.filter(
@@ -62,6 +69,7 @@ export function NotificationHistory({ invoiceId }: { invoiceId: string }) {
             {[
               { label: 'Invoice', row: latestInvoice },
               { label: 'Ready for pickup', row: latestReady },
+              { label: 'Thank you for collecting', row: latestCollected },
               ...latestRepairs.map((row) => ({ label: 'Repair ready', row })),
             ].map(({ label, row }) => (
               <div
@@ -132,7 +140,10 @@ export function NotificationHistory({ invoiceId }: { invoiceId: string }) {
       <NotificationDialog
         invoiceId={resend ? invoiceId : null}
         kind={
-          resend?.kind === 'invoice_ready' ? 'invoice_ready' : 'manual_resend'
+          resend?.kind === 'invoice_ready' ||
+          resend?.kind === 'invoice_collected'
+            ? resend.kind
+            : 'manual_resend'
         }
         resendOf={resend?.id}
         repairId={resend?.repairId ?? undefined}

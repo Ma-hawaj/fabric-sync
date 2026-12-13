@@ -441,7 +441,13 @@ pub async fn collect_invoice(
         .await?
         .ok_or_else(|| AppError::NotFound(format!("invoice {invoice_id} not found")))?;
 
+    let before =
+        crate::features::notifications::repository::readiness_status(&mut tx, invoice_id).await?;
     repository::mark_orders_collected(&mut tx, invoice_id).await?;
+    crate::features::notifications::repository::request_if_newly_collected(
+        &mut tx, invoice_id, &before,
+    )
+    .await?;
 
     let balance = returns_repository::settlement(&mut tx, invoice_id).await?;
     let summary = PaymentSummary {
