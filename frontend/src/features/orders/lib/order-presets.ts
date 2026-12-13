@@ -5,7 +5,8 @@ import type {
   FilterOperator,
   FilterVariant,
 } from '@/types/data-table'
-import { COMPLETED } from './order-tracking'
+import { COMPLETED, NOT_STARTED } from './order-tracking'
+import { checklistOrder } from './stage-colors'
 import type { Order } from '../types/orders'
 
 /**
@@ -40,10 +41,13 @@ interface PresetRule {
 }
 
 export interface OrderPreset {
-  id: OrderPresetId
+  /** One of `OrderPresetId`, or `stage-<stage id>` for a stage preset. */
+  id: string
   label: string
-  group: 'production' | 'front-desk'
+  group: 'production' | 'front-desk' | 'stage'
   tone: OrderPresetTone
+  /** A stage preset's stage, whose colour its chip carries. */
+  stageName?: string
   rules: (today: Date) => PresetRule[]
   sort: { id: string; desc: boolean }[]
 }
@@ -195,6 +199,50 @@ export const ORDER_PRESETS: OrderPreset[] = [
   },
 ]
 
+interface CatalogStage {
+  id: string
+  name: string
+  sortOrder: number
+  isActive: boolean
+}
+
+/**
+ * One preset per active stage, in checklist order. Picking a stage shows every
+ * open order that hasn't got past it: its current stage is that one or any
+ * earlier one, or it hasn't started — so "Stitching" is everything still
+ * waiting on stitching. Built from the live catalog, so a stage staff add,
+ * retire or reorder changes the chips with no code change.
+ */
+export function stagePresets(stages: CatalogStage[]): OrderPreset[] {
+  const ordered = checklistOrder(stages)
+  return ordered.map((stage, index) => ({
+    id: `stage-${stage.id}`,
+    label: stage.name,
+    group: 'stage',
+    tone: 'neutral',
+    stageName: stage.name,
+    rules: () => [
+      {
+        id: 'stage',
+        value: [
+          NOT_STARTED,
+          ...ordered.slice(0, index + 1).map((entry) => entry.name),
+        ],
+        variant: 'multiSelect',
+        operator: 'inArray',
+      },
+      {
+        id: 'status',
+        value: ['pending', 'ready'],
+        variant: 'multiSelect',
+        operator: 'inArray',
+      },
+      active,
+    ],
+    sort: [{ id: 'targetDate', desc: false }],
+  }))
+}
+
 const PREFIX = 'preset:'
 
 /** The preset's rules as table filter state, tagged with where they came from. */
@@ -246,12 +294,13 @@ export function matchPreset(
   >[],
   joinOperator: 'and' | 'or',
   today: Date,
+  presets: OrderPreset[] = ORDER_PRESETS,
 ): PresetMatch {
   if (filters.length === 0) return { kind: 'all' }
 
   const current = filters.map(ruleKey).sort()
   if (joinOperator === 'and') {
-    for (const preset of ORDER_PRESETS) {
+    for (const preset of presets) {
       const expected = preset.rules(today).map(ruleKey).sort()
       if (
         expected.length === current.length &&
@@ -267,6 +316,6 @@ export function matchPreset(
     .find((filterId) => filterId.startsWith(PREFIX))
     ?.slice(PREFIX.length)
     .split(':')[0]
-  const preset = ORDER_PRESETS.find((entry) => entry.id === origin)
+  const preset = presets.find((entry) => entry.id === origin)
   return preset ? { kind: 'edited', preset } : { kind: 'custom' }
 }

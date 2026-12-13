@@ -17,7 +17,9 @@ import {
   matchPreset,
   presetFilters,
   presetSort,
+  stagePresets,
 } from '../lib/order-presets'
+import { stageColor } from '../lib/stage-colors'
 import type { OrderPreset, OrderPresetTone } from '../lib/order-presets'
 import type { Order } from '../types/orders'
 
@@ -34,8 +36,25 @@ function startOfToday() {
   return new Date(now.getFullYear(), now.getMonth(), now.getDate())
 }
 
-/** The row of preset chips above the orders table. */
-export function OrderQuickFilters({ table }: { table: Table<Order> }) {
+interface CatalogStage {
+  id: string
+  name: string
+  sortOrder: number
+  isActive: boolean
+}
+
+/**
+ * The preset chips above the orders table: the fixed presets on one row and,
+ * beneath them, one "up to this stage" chip per active production stage.
+ */
+export function OrderQuickFilters({
+  table,
+  stages = [],
+}: {
+  table: Table<Order>
+  /** The stage catalog, for the stage row. */
+  stages?: CatalogStage[]
+}) {
   const queryKeys = table.options.meta?.queryKeys
   const tableColumns = table.getAllColumns()
   const definitions = React.useMemo(
@@ -56,13 +75,16 @@ export function OrderQuickFilters({ table }: { table: Table<Order> }) {
     parseAsStringLiteral(['and', 'or']).withDefault('and'),
   )
 
+  const byStage = React.useMemo(() => stagePresets(stages), [stages])
+  const presets = React.useMemo(() => [...ORDER_PRESETS, ...byStage], [byStage])
+
   // Recomputed each render, so the date-based presets follow the calendar.
   const today = startOfToday()
   const todayKey = today.getTime()
-  const counts = useOrderPresetCounts(today)
+  const counts = useOrderPresetCounts(presets, today)
   const match = React.useMemo(
-    () => matchPreset(filters, join, new Date(todayKey)),
-    [filters, join, todayKey],
+    () => matchPreset(filters, join, new Date(todayKey), presets),
+    [filters, join, todayKey, presets],
   )
   const selected = match.kind === 'preset' ? match.preset.id : null
   const edited = match.kind === 'edited' ? match.preset.id : null
@@ -78,82 +100,101 @@ export function OrderQuickFilters({ table }: { table: Table<Order> }) {
     void setFilters(presetFilters(preset, today))
   }
 
+  function renderChip(preset: OrderPreset) {
+    const count = counts[preset.id]
+    const isSelected = selected === preset.id
+    const isEdited = edited === preset.id
+    return (
+      <React.Fragment key={preset.id}>
+        <Chip
+          pressed={isSelected}
+          edited={isEdited}
+          muted={count === 0 && !isSelected}
+          // Tighter on the end, where the count's pill sits.
+          className={isEdited ? undefined : 'pe-1.5'}
+          aria-label={
+            isEdited
+              ? `${preset.label}, edited`
+              : count === undefined
+                ? preset.label
+                : `${preset.label}, ${count} ${count === 1 ? 'order' : 'orders'}`
+          }
+          // Clicking the selected chip again goes back to everything.
+          onClick={() => apply(isSelected ? null : preset)}
+        >
+          {preset.stageName !== undefined && (
+            <span
+              aria-hidden="true"
+              className={cn(
+                'size-2 shrink-0 rounded-full',
+                stageColor(preset.stageName, stages).dot,
+              )}
+            />
+          )}
+          {preset.label}
+          {isEdited ? (
+            <span className="font-normal text-muted-foreground">· edited</span>
+          ) : count === undefined ? (
+            <Skeleton aria-hidden="true" className="h-5 w-6 rounded-full" />
+          ) : (
+            <StatusBadge
+              tone={count > 0 ? countTone[preset.tone] : 'neutral'}
+              className="min-w-6 tabular-nums"
+            >
+              {count}
+            </StatusBadge>
+          )}
+        </Chip>
+        {isEdited && (
+          <Button
+            variant="link"
+            size="xs"
+            className="shrink-0 px-1"
+            onClick={() => apply(preset)}
+          >
+            Reset
+          </Button>
+        )}
+      </React.Fragment>
+    )
+  }
+
   const groups = [
     ORDER_PRESETS.filter((preset) => preset.group === 'production'),
     ORDER_PRESETS.filter((preset) => preset.group === 'front-desk'),
   ]
+  const row =
+    'flex items-center gap-2 overflow-x-auto [scrollbar-width:none] sm:flex-wrap sm:overflow-visible'
 
   return (
-    <div
-      role="group"
-      aria-label="Quick filters"
-      className="flex shrink-0 items-center gap-2 overflow-x-auto border-b p-3 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible"
-    >
-      <Chip pressed={match.kind === 'all'} onClick={() => apply(null)}>
-        All orders
-      </Chip>
-      {groups.map((presets, index) => (
-        <React.Fragment key={index}>
-          <Separator orientation="vertical" className="mx-1 my-1.5" />
-          {presets.map((preset) => {
-            const count = counts[preset.id]
-            const isSelected = selected === preset.id
-            const isEdited = edited === preset.id
-            return (
-              <React.Fragment key={preset.id}>
-                <Chip
-                  pressed={isSelected}
-                  edited={isEdited}
-                  muted={count === 0 && !isSelected}
-                  // Tighter on the end, where the count's pill sits.
-                  className={isEdited ? undefined : 'pe-1.5'}
-                  aria-label={
-                    isEdited
-                      ? `${preset.label}, edited`
-                      : count === undefined
-                        ? preset.label
-                        : `${preset.label}, ${count} ${count === 1 ? 'order' : 'orders'}`
-                  }
-                  // Clicking the selected chip again goes back to everything.
-                  onClick={() => apply(isSelected ? null : preset)}
-                >
-                  {preset.label}
-                  {isEdited ? (
-                    <span className="font-normal text-muted-foreground">
-                      · edited
-                    </span>
-                  ) : count === undefined ? (
-                    <Skeleton
-                      aria-hidden="true"
-                      className="h-5 w-6 rounded-full"
-                    />
-                  ) : (
-                    <StatusBadge
-                      tone={count > 0 ? countTone[preset.tone] : 'neutral'}
-                      className="min-w-6 tabular-nums"
-                    >
-                      {count}
-                    </StatusBadge>
-                  )}
-                </Chip>
-                {isEdited && (
-                  <Button
-                    variant="link"
-                    size="xs"
-                    className="shrink-0 px-1"
-                    onClick={() => apply(preset)}
-                  >
-                    Reset
-                  </Button>
-                )}
-              </React.Fragment>
-            )
-          })}
-        </React.Fragment>
-      ))}
+    <div className="flex shrink-0 flex-col gap-2 border-b p-3">
+      <div role="group" aria-label="Quick filters" className={row}>
+        <Chip pressed={match.kind === 'all'} onClick={() => apply(null)}>
+          All orders
+        </Chip>
+        {groups.map((group, index) => (
+          <React.Fragment key={index}>
+            <Separator orientation="vertical" className="mx-1 my-1.5" />
+            {group.map(renderChip)}
+          </React.Fragment>
+        ))}
+      </div>
+      {byStage.length > 0 && (
+        <div role="group" aria-labelledby={stageLabelId} className={row}>
+          <span
+            id={stageLabelId}
+            className="shrink-0 pe-1 text-xs font-medium text-muted-foreground"
+          >
+            Up to stage
+          </span>
+          {byStage.map(renderChip)}
+        </div>
+      )}
     </div>
   )
 }
+
+const stageLabelId = 'order-quick-filters-stage-label'
 
 /**
  * A preset chip: the house `Button`, rounded into a pill, with `aria-pressed`

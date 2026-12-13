@@ -3,8 +3,8 @@ import { useQueries } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
 import { toApiSearchParams } from '@/lib/list-params'
 import type { ListResponse } from '@/hooks/use-list-query'
-import { ORDER_PRESETS, presetFilters } from '../lib/order-presets'
-import type { OrderPresetId } from '../lib/order-presets'
+import { presetFilters } from '../lib/order-presets'
+import type { OrderPreset } from '../lib/order-presets'
 
 /**
  * How many orders each quick filter would show. Each count is the same
@@ -13,9 +13,9 @@ import type { OrderPresetId } from '../lib/order-presets'
  * key sits under `['orders']`, so every order mutation's invalidation refreshes
  * the counts too.
  */
-export function useOrderPresetCounts(today: Date) {
+export function useOrderPresetCounts(presets: OrderPreset[], today: Date) {
   const results = useQueries({
-    queries: ORDER_PRESETS.map((preset) => {
+    queries: presets.map((preset) => {
       const search = toApiSearchParams({
         page: 1,
         perPage: 1,
@@ -35,6 +35,6 @@ export function useOrderPresetCounts(today: Date) {
   })
 
   return Object.fromEntries(
-    ORDER_PRESETS.map((preset, index) => [preset.id, results[index]?.data]),
-  ) as Record<OrderPresetId, number | undefined>
+    presets.map((preset, index) => [preset.id, results[index]?.data]),
+  ) as Record<string, number | undefined>
 }

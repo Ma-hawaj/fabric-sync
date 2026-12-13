@@ -9,12 +9,9 @@ import { DataTableColumnHeader } from '@/components/data-table/data-table-column
 import { CURRENCY } from '@/lib/currency'
 import { OrderPriorityIndicator } from './order-priority-indicator'
 import { OrderTableActions } from './order-table-actions'
-import {
-  COMPLETED,
-  currentStageLabel,
-  openRepairCount,
-} from '../lib/order-tracking'
+import { currentStageLabel, openRepairCount } from '../lib/order-tracking'
 import { NextStageCell } from './next-stage-cell'
+import { StageBadge } from './stage-badge'
 import type { Order } from '../types/orders'
 import { parseFilterDate } from '@/lib/filter-date'
 import { cn } from '@/lib/utils'
@@ -447,9 +444,7 @@ export function getOrderColumns(
         )
         return (
           <div className="flex items-center gap-2 overflow-hidden">
-            <StatusBadge tone={label === COMPLETED ? 'success' : 'info'}>
-              {label}
-            </StatusBadge>
+            <StageBadge label={label} />
             {current?.assigneeName && (
               <span
                 className="truncate text-xs text-muted-foreground"

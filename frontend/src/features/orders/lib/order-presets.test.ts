@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest'
 
 import { toApiSearchParams } from '@/lib/list-params'
-import { ORDER_PRESETS, matchPreset, presetFilters } from './order-presets'
+import {
+  ORDER_PRESETS,
+  matchPreset,
+  presetFilters,
+  stagePresets,
+} from './order-presets'
 import type { OrderPresetId } from './order-presets'
 
 const today = new Date(2026, 11, 11)
@@ -139,5 +144,55 @@ describe('order presets', () => {
         today,
       ).kind,
     ).toBe('custom')
+  })
+})
+
+describe('stage presets', () => {
+  const stages = [
+    { id: 's3', name: 'Stitching', sortOrder: 3, isActive: true },
+    { id: 's1', name: 'Order cutting', sortOrder: 1, isActive: true },
+    { id: 's2', name: 'Cutting', sortOrder: 2, isActive: true },
+    { id: 'old', name: 'Hemming', sortOrder: 4, isActive: false },
+    { id: 's5', name: 'Ironing', sortOrder: 5, isActive: true },
+  ]
+
+  it('offers one chip per active stage, in checklist order', () => {
+    expect(stagePresets(stages).map((entry) => entry.label)).toEqual([
+      'Order cutting',
+      'Cutting',
+      'Stitching',
+      'Ironing',
+    ])
+  })
+
+  it('includes every earlier stage and not-started orders in a stage', () => {
+    const stitching = stagePresets(stages).find(
+      (entry) => entry.label === 'Stitching',
+    )!
+    expect(presetFilters(stitching, today)[0]).toMatchObject({
+      id: 'stage',
+      operator: 'inArray',
+      value: ['Not started', 'Order cutting', 'Cutting', 'Stitching'],
+    })
+  })
+
+  it('leaves out collected and closed orders', () => {
+    const first = stagePresets(stages)[0]
+    expect(presetFilters(first, today).slice(1)).toMatchObject([
+      { id: 'status', value: ['pending', 'ready'] },
+      { id: 'outcome', value: ['active'] },
+    ])
+  })
+
+  it('recognises a stage preset when matching against the stage list', () => {
+    const presets = [...ORDER_PRESETS, ...stagePresets(stages)]
+    const cutting = presets.find((entry) => entry.label === 'Cutting')!
+    const match = matchPreset(
+      presetFilters(cutting, today),
+      'and',
+      today,
+      presets,
+    )
+    expect(match.kind === 'preset' && match.preset.id).toBe('stage-s2')
   })
 })

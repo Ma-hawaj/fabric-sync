@@ -112,7 +112,7 @@ export function OrdersPage() {
       </div>
 
       <DataTable isLoading={isLoading} isFetching={isFetching} table={table}>
-        <OrderQuickFilters table={table} />
+        <OrderQuickFilters table={table} stages={stages} />
         <DataTableAdvancedToolbar
           table={table}
           defaultSearchColumnId="customerMobile"
