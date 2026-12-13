@@ -179,6 +179,10 @@ const SPEC: ListSpec = ListSpec {
             ColumnDef::new("customer_name", ColumnKind::Text),
         ),
         (
+            "customerNumber",
+            ColumnDef::new("customer_number", ColumnKind::Number),
+        ),
+        (
             "customerMobile",
             ColumnDef::new("customer_mobile", ColumnKind::Text),
         ),

@@ -474,6 +474,7 @@ const SPEC: ListSpec = ListSpec {
                 CASE
                     WHEN ic.id IS NOT NULL THEN json_build_array(jsonb_build_object(
                         'customerId', ic.id,
+                        'customerNumber', ic.customer_number,
                         'name', ic.name,
                         'mobileNo', ic.mobile_no
                     ))
@@ -491,6 +492,13 @@ const SPEC: ListSpec = ListSpec {
                 CASE WHEN ic.id IS NOT NULL THEN ic.mobile_no END,
                 ''
             ) AS customer_mobiles,
+            -- Customer numbers as text, so the list layer's array overlap
+            -- (`&&` against a `text[]` bind) answers "Customer ID is C-23".
+            COALESCE(
+                agg.customer_numbers,
+                CASE WHEN ic.id IS NOT NULL THEN ARRAY[ic.customer_number::text] END,
+                ARRAY[]::text[]
+            ) AS customer_numbers,
             ARRAY(SELECT DISTINCT unnest(COALESCE(agg.material_names, ARRAY[]::text[]) || COALESCE(items.material_names, ARRAY[]::text[]))) AS material_names
         FROM invoices i
         LEFT JOIN branch recv ON recv.id = i.branch_id
@@ -503,11 +511,13 @@ const SPEC: ListSpec = ListSpec {
                 count(*) FILTER (WHERE o.status = 'collected') AS collected_order_count,
                 json_agg(DISTINCT jsonb_build_object(
                     'customerId', c.id,
+                    'customerNumber', c.customer_number,
                     'name', c.name,
                     'mobileNo', c.mobile_no
                 )) AS customers,
                 string_agg(DISTINCT c.name, ', ') AS customer_names,
                 string_agg(DISTINCT c.mobile_no, ', ') AS customer_mobiles,
+                array_agg(DISTINCT c.customer_number::text) AS customer_numbers,
                 array_agg(DISTINCT CASE WHEN o.material_source = 'customer' THEN 'Customer material' ELSE COALESCE(mat.name, 'Unknown material') END) AS material_names,
                 json_agg(DISTINCT prod.name) FILTER (WHERE prod.name IS NOT NULL) AS production_locations,
                 array_agg(DISTINCT prod.name) FILTER (WHERE prod.name IS NOT NULL) AS production_location_names,
@@ -568,6 +578,10 @@ const SPEC: ListSpec = ListSpec {
         (
             "customerMobile",
             ColumnDef::new("customer_mobiles", ColumnKind::Text),
+        ),
+        (
+            "customerNumber",
+            ColumnDef::new("customer_numbers", ColumnKind::TextArray),
         ),
         (
             "materials",

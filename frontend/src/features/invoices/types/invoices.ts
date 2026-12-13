@@ -6,6 +6,8 @@ export type PaymentType = 'benefit' | 'cash' | 'card' | 'coupon'
 export interface InvoiceCustomer {
   /** The stored customer; links to their page. */
   customerId?: string | null
+  /** Shown as `C-<n>`; absent on parties that aren't stored customers. */
+  customerNumber?: number | null
   name: string
   mobileNo: string
   address?: string | null

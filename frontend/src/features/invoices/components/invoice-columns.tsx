@@ -194,6 +194,49 @@ export const getInvoiceColumns = (
       enableColumnFilter: true,
     },
     {
+      // An invoice can carry several customers, so this matches when any of
+      // them has the number (`&&` on the server's `customer_numbers` array).
+      id: 'customerNumber',
+      accessorFn: (invoice) =>
+        invoice.customers
+          .flatMap((c) =>
+            c.customerNumber == null ? [] : [`C-${c.customerNumber}`],
+          )
+          .join(', '),
+      size: 120,
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} label="Customer ID" />
+      ),
+      cell: ({ row }) => {
+        const numbered = row.original.customers.filter(
+          (customer) => customer.customerNumber != null,
+        )
+        if (numbered.length === 0)
+          return <span className="text-muted-foreground">—</span>
+        return (
+          <div className="space-y-1">
+            {numbered.map((customer) => (
+              <div key={customer.customerNumber}>
+                <CustomerLink
+                  customerId={customer.customerId}
+                  className="font-mono font-medium"
+                >
+                  C-{customer.customerNumber}
+                </CustomerLink>
+              </div>
+            ))}
+          </div>
+        )
+      },
+      enableSorting: false,
+      enableColumnFilter: true,
+      meta: {
+        label: 'Customer ID',
+        placeholder: 'Filter customer number...',
+        variant: 'number',
+      },
+    },
+    {
       id: 'customerName',
       accessorFn: (invoice) => invoice.customers.map((c) => c.name).join(', '),
       size: 190,
