@@ -10,6 +10,7 @@ import { useDataTable } from '@/hooks/use-data-table'
 import { Button } from '@/components/ui/button'
 import { DataTable } from '@/components/data-table/data-table'
 import { DataTableAdvancedToolbar } from '@/components/data-table/data-table-advanced-toolbar'
+import { DataTableQuickFilters } from '@/components/data-table/data-table-quick-filters'
 import { getInvoiceColumns } from './components/invoice-columns'
 import { InvoiceOrderBreakdown } from './components/invoice-order-breakdown'
 import { CollectInvoiceDialog } from './components/collect-invoice-dialog'
@@ -26,6 +27,7 @@ import {
   productionLocations as productionLocationOptions,
 } from '@/features/locations/lib/location-filters'
 import { downloadInvoicePdf } from './lib/print-invoice'
+import { INVOICE_PRESETS } from './lib/invoice-presets'
 import type { Invoice } from './types/invoices'
 
 /** List invoices with merchandise-sales totals, transaction totals, and till actions. */
@@ -190,10 +192,17 @@ export function InvoicesPage() {
           />
         )}
       >
+        <DataTableQuickFilters
+          table={table}
+          queryName="invoices"
+          endpoint="/invoices"
+          allLabel="All invoices"
+          noun={{ one: 'invoice', other: 'invoices' }}
+          groups={invoicePresetGroups}
+        />
         <DataTableAdvancedToolbar
           table={table}
           defaultSearchColumnId="customerMobile"
-          quickFilter={{ columnId: 'paymentStatus', allLabel: 'All statuses' }}
         />
       </DataTable>
 
@@ -229,3 +238,5 @@ export function InvoicesPage() {
     </div>
   )
 }
+
+const invoicePresetGroups = [INVOICE_PRESETS]
