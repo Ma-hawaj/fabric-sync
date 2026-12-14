@@ -6,7 +6,11 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use super::{phone, ready_image, repository, types::*};
-use crate::{error::AppError, features::invoices, state::AppState};
+use crate::{
+    error::AppError,
+    features::{invoices, tracking},
+    state::AppState,
+};
 
 const MAX_PDF_BYTES: usize = 20 * 1024 * 1024;
 static RENDER_SLOTS: Semaphore = Semaphore::const_new(2);
@@ -76,6 +80,21 @@ pub(crate) async fn source(
         "{} BHD",
         crate::document::format_amount(detail.totals.balance_due)
     );
+    // Invoice-document messages carry a "Track order" button once a tracking
+    // URL is configured. Not the pickup notice (nothing left to track), and
+    // not a repair invoice, whose garments are tracked by the repair itself.
+    let tracking_token = if kind != "invoice_ready" && detail.kind != "repair" {
+        match &config.tracking_base_url {
+            Some(_) => Some(tracking::service::token_for_invoice(state, invoice_id).await?),
+            None => None,
+        }
+    } else {
+        None
+    };
+    let tracking_url = tracking_token
+        .as_ref()
+        .zip(config.tracking_base_url.as_ref())
+        .map(|(token, base)| format!("{base}{token}"));
     let (template_name, body_template) = if kind == "invoice_ready" {
         // The pickup branch is still required for the delivery-stage rules and
         // the card, even though the message body has no variables.
@@ -83,6 +102,8 @@ pub(crate) async fn source(
             return Err(AppError::BadRequest("Choose a pickup branch first.".into()));
         }
         (&config.ready_template, &config.ready_body)
+    } else if tracking_token.is_some() {
+        (&config.invoice_tracking_template, &config.invoice_body)
     } else {
         (&config.invoice_template, &config.invoice_body)
     };
@@ -139,6 +160,8 @@ pub(crate) async fn source(
             template_name: template_name.clone(),
             language: config.language.clone(),
             exclusions,
+            tracking_token,
+            tracking_url,
         },
         html,
         artifact_hash,
@@ -207,6 +230,8 @@ async fn repair_source(
             template_name: config.ready_template.clone(),
             language: config.language.clone(),
             exclusions,
+            tracking_token: None,
+            tracking_url: None,
         },
         html: String::new(),
         artifact_hash: String::new(),

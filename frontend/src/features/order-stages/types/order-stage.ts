@@ -14,6 +14,12 @@ export interface OrderStage {
   requiresDelivery: boolean
   isActive: boolean
   /**
+   * The stage from which the customer tracking page (the invoice message's
+   * "Track order" button) shows a garment as Stitching. At most one stage has
+   * it; flagging one unflags the others.
+   */
+  customerMilestone: boolean
+  /**
    * Zitadel user ids of the people who can be assigned to this stage. Empty
    * means nobody can be assigned yet. Edited per person on the Users page.
    */

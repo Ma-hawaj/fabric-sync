@@ -15,6 +15,10 @@ pub struct OrderStage {
     /// rather than left as an unfinished step.
     pub requires_delivery: bool,
     pub is_active: bool,
+    /// The stage from which the customer tracking page shows an order as
+    /// "Stitching". At most one stage carries it (a partial unique index);
+    /// setting it on one stage clears it on the others.
+    pub customer_milestone: bool,
     /// Zitadel subjects of the people who may be assigned to this stage. Only
     /// ids are stored — names and avatars come from the user directory. An
     /// empty list means nobody can be assigned to the stage yet. Edited per
@@ -34,6 +38,7 @@ pub struct OrderStageRecord {
     pub sort_order: i32,
     pub requires_delivery: bool,
     pub is_active: bool,
+    pub customer_milestone: bool,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -43,6 +48,8 @@ pub struct CreateOrderStageInput {
     pub sort_order: i32,
     #[serde(default)]
     pub requires_delivery: bool,
+    #[serde(default)]
+    pub customer_milestone: bool,
 }
 
 /// Every field is optional so the same endpoint serves the edit form (which
@@ -55,4 +62,5 @@ pub struct UpdateOrderStageInput {
     pub sort_order: Option<i32>,
     pub requires_delivery: Option<bool>,
     pub is_active: Option<bool>,
+    pub customer_milestone: Option<bool>,
 }

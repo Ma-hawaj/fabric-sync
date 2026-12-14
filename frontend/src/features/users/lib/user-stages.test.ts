@@ -12,6 +12,7 @@ const stage = (
   name: id,
   sortOrder,
   requiresDelivery: false,
+  customerMilestone: false,
   isActive,
   workerIds,
 })

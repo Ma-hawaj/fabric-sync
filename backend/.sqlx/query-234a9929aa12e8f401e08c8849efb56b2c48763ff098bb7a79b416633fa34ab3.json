@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT i.id, i.kind, i.invoice_number, i.invoice_date, i.target_date,\n               i.collection_method, b.name AS \"pickup_location?\"\n        FROM invoice_tracking_links t\n        JOIN invoices i ON i.id = t.invoice_id\n        LEFT JOIN branch b ON b.id = i.branch_id\n        WHERE t.token = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 2,
+        "name": "invoice_number",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "invoice_date",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 4,
+        "name": "target_date",
+        "type_info": "Date"
+      },
+      {
+        "ordinal": 5,
+        "name": "collection_method",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "pickup_location?",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "234a9929aa12e8f401e08c8849efb56b2c48763ff098bb7a79b416633fa34ab3"
+}

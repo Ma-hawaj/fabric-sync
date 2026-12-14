@@ -28,6 +28,14 @@ pub struct Config {
     pub default_region: String,
     pub language: String,
     pub invoice_template: String,
+    /// The invoice-document template with a "Track order" URL button. Used
+    /// in place of `invoice_template` once `tracking_base_url` is set.
+    pub invoice_tracking_template: String,
+    /// The public tracking page's base URL, ending where the token goes (e.g.
+    /// `https://shop.example/api/track/`). It must match the URL configured on
+    /// the approved WhatsApp template's button; unset leaves invoice messages
+    /// exactly as before, with no button.
+    pub tracking_base_url: Option<String>,
     pub ready_template: String,
     pub invoice_body: String,
     pub ready_body: String,
@@ -67,6 +75,11 @@ impl Config {
             default_region: value("WHATSAPP_DEFAULT_REGION", "BH"),
             language: value("WHATSAPP_TEMPLATE_LANGUAGE", "en_US"),
             invoice_template: value("WHATSAPP_INVOICE_TEMPLATE", "invoice_document_v1"),
+            invoice_tracking_template: value(
+                "WHATSAPP_INVOICE_TRACKING_TEMPLATE",
+                "invoice_document_tracking_v1",
+            ),
+            tracking_base_url: optional("TRACKING_BASE_URL"),
             ready_template: value("WHATSAPP_READY_TEMPLATE", "invoice_ready_image_v1"),
             invoice_body: value("WHATSAPP_INVOICE_BODY", "Your invoice is attached."),
             ready_body: value(

@@ -146,6 +146,8 @@ pub async fn approve(
         template_name: state.notifications().gift_card_template.clone(),
         language: state.notifications().language.clone(),
         exclusions: vec![],
+        tracking_token: None,
+        tracking_url: None,
     };
     let notification = store::insert_send(
         &mut tx,

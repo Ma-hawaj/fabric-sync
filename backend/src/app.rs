@@ -9,7 +9,7 @@ use crate::{
     features::{
         customers, design_options, gift_cards, health, invoices, locations, material_families,
         materials, notifications, order_stages, orders, packages, preferences, pricing, products,
-        returns, stock, stocktakes, users,
+        returns, stock, stocktakes, tracking, users,
     },
     request_log,
     state::AppState,
@@ -122,6 +122,9 @@ pub fn router(state: AppState) -> Router {
         // The illustration bytes ride no bearer token (an `<img>` can't send
         // one), so they are deliberately public — see public_router.
         .merge(design_options::public_router())
+        // The customer tracking page is opened from a WhatsApp link by
+        // someone with no account; its unguessable token is the credential.
+        .merge(tracking::public_router())
         .merge(users::router().route_layer(middleware::from_fn_with_state(
             state.clone(),
             auth::require_auth,

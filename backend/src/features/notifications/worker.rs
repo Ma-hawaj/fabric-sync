@@ -184,6 +184,17 @@ async fn finish(
     Ok(())
 }
 
+/// The dynamic part of the approved template's "Track order" URL button: the
+/// template holds `<TRACKING_BASE_URL>{{1}}` and this fills in `{{1}}`.
+fn tracking_button(token: &str) -> serde_json::Value {
+    json!({
+        "type": "button",
+        "sub_type": "url",
+        "index": "0",
+        "parameters": [{"type": "text", "text": token}],
+    })
+}
+
 async fn send(
     state: &AppState,
     job: &Job,
@@ -197,8 +208,9 @@ async fn send(
         .as_deref()
         .ok_or_else(|| failure("WhatsApp is not configured", false, false))?;
     let root = graph_root(config);
-    // Approved templates have no variables: the PDF or card carries the live
-    // values, so only a media header is ever sent.
+    // Approved templates have no body variables: the PDF or card carries the
+    // live values, so only a media header is sent, plus the tracking button's
+    // URL suffix on the invoice template that has one.
     let mut components = Vec::new();
     if let Some(artifact_id) = notification.artifact_id {
         let artifact = repository::attachment(state.db(), artifact_id)
@@ -243,6 +255,9 @@ async fn send(
             json!({"id":media_id})
         };
         components.push(json!({"type":"header","parameters":[{"type":header,header:media}]}));
+    }
+    if let Some(token) = &notification.snapshot.tracking_token {
+        components.push(tracking_button(token));
     }
     repository::request_started(state.db(), job)
         .await

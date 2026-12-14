@@ -37,6 +37,15 @@ pub struct Snapshot {
     pub template_name: String,
     pub language: String,
     pub exclusions: Vec<Destination>,
+    /// The invoice's tracking token, sent as the dynamic suffix of the
+    /// template's "Track order" URL button. Only invoice-document messages
+    /// carry one, and only when `TRACKING_BASE_URL` is configured.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracking_token: Option<String>,
+    /// The full link the button opens, for the staff preview. The worker
+    /// sends only the token; the base URL is baked into the approved template.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracking_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

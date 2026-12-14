@@ -1526,3 +1526,96 @@ async fn an_updated_preview_cannot_duplicate_an_approved_resend_for_the_same_req
         .bind(parent).fetch_one(&pool).await.unwrap();
     assert_eq!(approved, 1);
 }
+
+#[sqlx::test]
+async fn invoice_messages_carry_a_track_order_button_once_a_tracking_url_is_set(pool: PgPool) {
+    let (invoice, orders, _, pickup) = test_support::invoice(&pool, 1, false).await;
+    let (url, mock) = mock_server().await;
+    let state = test_support::state_with(pool.clone(), Some(url.clone()), Some(url), |config| {
+        config.notifications.tracking_base_url = Some("https://shop.test/api/track/".into());
+    })
+    .await;
+    let draft = service::prepare(&state, invoice, prepare("invoice_created"), "staff")
+        .await
+        .unwrap();
+    let token = draft
+        .snapshot
+        .tracking_token
+        .clone()
+        .expect("a tracking token");
+    assert_eq!(draft.snapshot.template_name, "invoice_document_tracking_v1");
+    assert_eq!(
+        draft.snapshot.tracking_url.as_deref(),
+        Some(format!("https://shop.test/api/track/{token}").as_str())
+    );
+    service::approve(&state, draft.id, send(&draft), "staff", true)
+        .await
+        .unwrap();
+    worker::tick(&state).await.unwrap();
+    {
+        let messages = mock.messages.lock().unwrap();
+        assert_eq!(
+            messages[0]["template"]["name"],
+            "invoice_document_tracking_v1"
+        );
+        let components = messages[0]["template"]["components"].as_array().unwrap();
+        assert_eq!(components.len(), 2);
+        assert_eq!(components[0]["type"], "header");
+        assert_eq!(components[1]["type"], "button");
+        assert_eq!(components[1]["sub_type"], "url");
+        assert_eq!(components[1]["parameters"][0]["text"], token.as_str());
+    }
+
+    // A later message for the same invoice links to the same page.
+    let resend = service::prepare(&state, invoice, prepare("invoice_updated"), "staff")
+        .await
+        .unwrap();
+    assert_eq!(
+        resend.snapshot.tracking_token.as_deref(),
+        Some(token.as_str())
+    );
+
+    // The pickup notice keeps its own template, with no button.
+    test_support::finish_stages(&pool, orders[0], pickup).await;
+    crate::features::orders::readiness::confirm(&pool, invoice, None, "staff", true)
+        .await
+        .unwrap();
+    let ready = service::prepare(&state, invoice, prepare("invoice_ready"), "staff")
+        .await
+        .unwrap();
+    assert!(ready.snapshot.tracking_token.is_none());
+    assert_eq!(ready.snapshot.template_name, "invoice_ready_image_v1");
+}
+
+#[sqlx::test]
+async fn without_a_tracking_url_invoice_messages_are_unchanged(pool: PgPool) {
+    let (invoice, _, _, _) = test_support::invoice(&pool, 1, false).await;
+    let (url, mock) = mock_server().await;
+    let state = test_support::state_with(pool.clone(), Some(url.clone()), Some(url), |config| {
+        config.notifications.tracking_base_url = None;
+    })
+    .await;
+    let draft = service::prepare(&state, invoice, prepare("invoice_created"), "staff")
+        .await
+        .unwrap();
+    assert!(draft.snapshot.tracking_token.is_none());
+    assert_eq!(draft.snapshot.template_name, "invoice_document_v1");
+    service::approve(&state, draft.id, send(&draft), "staff", true)
+        .await
+        .unwrap();
+    worker::tick(&state).await.unwrap();
+    let messages = mock.messages.lock().unwrap();
+    assert_eq!(messages[0]["template"]["name"], "invoice_document_v1");
+    assert_eq!(
+        messages[0]["template"]["components"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let links: i64 = sqlx::query_scalar("SELECT count(*) FROM invoice_tracking_links")
+        .fetch_one(&*state.db())
+        .await
+        .unwrap();
+    assert_eq!(links, 0);
+}

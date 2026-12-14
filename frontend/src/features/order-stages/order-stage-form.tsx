@@ -20,6 +20,10 @@ const EVERY_ORDER = 'Every order'
 const DELIVERIES_ONLY = 'Only when delivering'
 const APPLIES_OPTIONS = [EVERY_ORDER, DELIVERIES_ONLY] as const
 
+const MILESTONE = 'Stitching starts here'
+const NOT_MILESTONE = 'No'
+const MILESTONE_OPTIONS = [NOT_MILESTONE, MILESTONE] as const
+
 export function OrderStageFormPage({ stageId }: { stageId?: string }) {
   const { data: stages = [], isLoading } = useOrderStages()
   const existing = stageId
@@ -66,6 +70,7 @@ function OrderStageForm({ existing }: { existing?: OrderStage }) {
             sortOrder: Number(value.sortOrder),
             requiresDelivery: value.requiresDelivery,
             isActive: value.isActive,
+            customerMilestone: value.customerMilestone,
           })
         : createStage.mutateAsync(value)
 
@@ -128,6 +133,26 @@ function OrderStageForm({ existing }: { existing?: OrderStage }) {
                 <p className="text-xs text-muted-foreground">
                   A delivery stage is skipped automatically on orders produced
                   at the same location the customer collects from.
+                </p>
+              </Field>
+            )}
+          </form.Field>
+
+          <form.Field name="customerMilestone">
+            {(field) => (
+              <Field>
+                <FieldLabel htmlFor={field.name}>Customer Tracking</FieldLabel>
+                <SegmentedOptions
+                  id={field.name}
+                  options={MILESTONE_OPTIONS}
+                  value={field.state.value ? MILESTONE : NOT_MILESTONE}
+                  onChange={(label) => field.handleChange(label === MILESTONE)}
+                  columns={2}
+                />
+                <p className="text-xs text-muted-foreground">
+                  Customers following the link on their invoice see a garment as
+                  Stitching once it reaches this stage. Only one stage can be
+                  marked; choosing this one moves the mark from any other.
                 </p>
               </Field>
             )}

@@ -61,6 +61,15 @@ export const getOrderStageColumns = (
         >
           {row.getValue('name')}
         </Link>
+        {row.original.customerMilestone && (
+          <Badge
+            variant="outline"
+            className="ms-2"
+            title="Customers see Stitching from this stage"
+          >
+            Customer: Stitching
+          </Badge>
+        )}
       </PermissionGuard>
     ),
     enableSorting: true,

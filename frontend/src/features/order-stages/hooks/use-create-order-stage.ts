@@ -10,6 +10,7 @@ async function createOrderStage(
     name: values.name,
     sortOrder: Number(values.sortOrder),
     requiresDelivery: values.requiresDelivery,
+    customerMilestone: values.customerMilestone,
   })
   return data
 }

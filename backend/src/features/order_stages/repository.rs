@@ -21,6 +21,7 @@ const SPEC: ListSpec = ListSpec {
             sort_order,
             requires_delivery,
             is_active,
+            customer_milestone,
             CASE WHEN requires_delivery THEN 'deliveriesOnly' ELSE 'everyOrder' END AS applies_to,
             CASE WHEN is_active THEN 'active' ELSE 'retired' END AS status,
             COALESCE(
@@ -45,6 +46,10 @@ const SPEC: ListSpec = ListSpec {
             ColumnDef::new("requires_delivery", ColumnKind::Bool),
         ),
         ("isActive", ColumnDef::new("is_active", ColumnKind::Bool)),
+        (
+            "customerMilestone",
+            ColumnDef::new("customer_milestone", ColumnKind::Bool),
+        ),
         ("appliesTo", ColumnDef::new("applies_to", ColumnKind::Text)),
         ("status", ColumnDef::new("status", ColumnKind::Text)),
     ],
@@ -96,17 +101,19 @@ pub async fn create_stage(
     name: &str,
     sort_order: i32,
     requires_delivery: bool,
+    customer_milestone: bool,
 ) -> Result<OrderStageRecord, sqlx::Error> {
     sqlx::query_as!(
         OrderStageRecord,
         r#"
-        INSERT INTO order_stages (name, sort_order, requires_delivery)
-        VALUES ($1, $2, $3)
-        RETURNING id, name, sort_order, requires_delivery, is_active
+        INSERT INTO order_stages (name, sort_order, requires_delivery, customer_milestone)
+        VALUES ($1, $2, $3, $4)
+        RETURNING id, name, sort_order, requires_delivery, is_active, customer_milestone
         "#,
         name,
         sort_order,
         requires_delivery,
+        customer_milestone,
     )
     .fetch_one(&mut **tx)
     .await
@@ -122,6 +129,7 @@ pub async fn update_stage(
     sort_order: Option<i32>,
     requires_delivery: Option<bool>,
     is_active: Option<bool>,
+    customer_milestone: Option<bool>,
 ) -> Result<Option<OrderStageRecord>, sqlx::Error> {
     sqlx::query_as!(
         OrderStageRecord,
@@ -130,16 +138,46 @@ pub async fn update_stage(
         SET name = COALESCE($2, name),
             sort_order = COALESCE($3, sort_order),
             requires_delivery = COALESCE($4, requires_delivery),
-            is_active = COALESCE($5, is_active)
+            is_active = COALESCE($5, is_active),
+            customer_milestone = COALESCE($6, customer_milestone)
         WHERE id = $1
-        RETURNING id, name, sort_order, requires_delivery, is_active
+        RETURNING id, name, sort_order, requires_delivery, is_active, customer_milestone
         "#,
         stage_id,
         name,
         sort_order,
         requires_delivery,
         is_active,
+        customer_milestone,
     )
     .fetch_optional(&mut **tx)
     .await
+}
+
+/// Clears the customer milestone flag from every stage but `keep`, so the
+/// caller can then set it on `keep` without tripping the one-milestone index.
+/// Locks the flagged row first, so two concurrent moves serialise here rather
+/// than one failing on the index.
+pub async fn clear_other_milestones(
+    tx: &mut sqlx::PgTransaction<'_>,
+    keep: Option<Uuid>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        UPDATE order_stages
+        SET customer_milestone = FALSE
+        WHERE customer_milestone AND id IS DISTINCT FROM $1
+        "#,
+        keep,
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// The stage flagged as the customer tracking milestone, active or retired.
+pub async fn customer_milestone(db: &sqlx::PgPool) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!("SELECT id FROM order_stages WHERE customer_milestone")
+        .fetch_optional(db)
+        .await
 }

@@ -78,6 +78,12 @@ async fn replace_user_stages(
     Ok(stage_ids)
 }
 
+/// The stage flagged as the customer tracking page's "Stitching" milestone,
+/// active or retired, if staff have flagged one.
+pub(crate) async fn customer_milestone(state: &AppState) -> Result<Option<Uuid>, AppError> {
+    Ok(repository::customer_milestone(state.db()).await?)
+}
+
 pub async fn list_stages(
     state: &AppState,
     params: &ListParams,
@@ -93,8 +99,17 @@ pub async fn create_stage(
     validate_sort_order(input.sort_order)?;
 
     let mut tx = state.db().begin().await?;
-    let stage =
-        repository::create_stage(&mut tx, &name, input.sort_order, input.requires_delivery).await?;
+    if input.customer_milestone {
+        repository::clear_other_milestones(&mut tx, None).await?;
+    }
+    let stage = repository::create_stage(
+        &mut tx,
+        &name,
+        input.sort_order,
+        input.requires_delivery,
+        input.customer_milestone,
+    )
+    .await?;
     tx.commit().await?;
 
     tracing::info!(
@@ -118,6 +133,11 @@ pub async fn update_stage(
     }
 
     let mut tx = state.db().begin().await?;
+    // Moving the milestone is a single toggle in the form: flagging this stage
+    // unflags whichever stage had it.
+    if input.customer_milestone == Some(true) {
+        repository::clear_other_milestones(&mut tx, Some(stage_id)).await?;
+    }
     repository::update_stage(
         &mut tx,
         stage_id,
@@ -125,6 +145,7 @@ pub async fn update_stage(
         input.sort_order,
         input.requires_delivery,
         input.is_active,
+        input.customer_milestone,
     )
     .await?
     .ok_or_else(|| AppError::NotFound(format!("order stage {stage_id} not found")))?;
@@ -225,5 +246,63 @@ mod db_tests {
             .await
             .unwrap_err();
         assert!(matches!(unknown, AppError::BadRequest(_)), "{unknown:?}");
+    }
+
+    #[sqlx::test]
+    async fn flagging_a_milestone_moves_it_off_the_previous_stage(db: PgPool) {
+        crate::seed::run_reference_data(&db).await.unwrap();
+        let state = test_support::state(db.clone(), None, None).await;
+        // The reference seed flags its stitching stage, and running it again
+        // (as every startup does) neither duplicates nor moves the flag.
+        crate::seed::run_reference_data(&db).await.unwrap();
+        let seeded = repository::customer_milestone(&db).await.unwrap();
+        assert!(seeded.is_some());
+
+        let created = create_stage(
+            &state,
+            from_value(json!({"name": "Sewing", "sortOrder": 7, "customerMilestone": true}))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+        assert!(created.customer_milestone);
+        assert_eq!(
+            repository::customer_milestone(&db).await.unwrap(),
+            Some(created.id)
+        );
+
+        let moved = update_stage(
+            &state,
+            seeded.unwrap(),
+            from_value(json!({"customerMilestone": true})).unwrap(),
+        )
+        .await
+        .unwrap();
+        assert!(moved.customer_milestone);
+        assert!(
+            !load_stage(&state, created.id)
+                .await
+                .unwrap()
+                .customer_milestone
+        );
+
+        // A partial edit that doesn't mention the flag leaves it alone.
+        let renamed = update_stage(
+            &state,
+            moved.id,
+            from_value(json!({"name": "Sewing room"})).unwrap(),
+        )
+        .await
+        .unwrap();
+        assert!(renamed.customer_milestone);
+
+        update_stage(
+            &state,
+            moved.id,
+            from_value(json!({"customerMilestone": false})).unwrap(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(repository::customer_milestone(&db).await.unwrap(), None);
     }
 }

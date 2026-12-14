@@ -76,6 +76,12 @@ SQLx applies the files in version order:
    closure per garment, the stock ledger's per-item, newest-first,
    per-invoice and per-stocktake lookups, and the partial unique index that
    allows one open stocktake per location.
+5. `0005_invoice_tracking.sql` is the first change after the baseline: the
+   `invoice_tracking_links` table (one unguessable token per invoice, for the
+   customer's public tracking page) and `order_stages.customer_milestone`, the
+   staff-set flag (at most one stage, by a partial unique index) marking where
+   that page starts showing a garment as Stitching. It flags an existing
+   `stitching` stage once.
 
 The core schema also holds the stock ledger: `stock_movements` (one
 append-only table for materials and products: signed change, resulting balance,

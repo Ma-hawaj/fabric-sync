@@ -33,6 +33,9 @@ export interface NotificationDraft {
     invoiceKind?: 'sale' | 'repair'
     body: string
     language: string
+    /** The customer tracking page the message's "Track order" button opens;
+     * absent when the message has no button. */
+    trackingUrl?: string | null
     exclusions: {
       mobile: string
       customers: NotificationCustomer[]

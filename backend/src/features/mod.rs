@@ -16,4 +16,5 @@ pub mod products;
 pub mod returns;
 pub mod stock;
 pub mod stocktakes;
+pub mod tracking;
 pub mod users;

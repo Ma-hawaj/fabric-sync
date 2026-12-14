@@ -166,6 +166,25 @@ describe('notification preview and approval', () => {
       responseType: 'blob',
     })
   })
+  it('shows the Track order link when the message carries one', async () => {
+    draft = {
+      ...draft,
+      snapshot: {
+        ...draft.snapshot,
+        trackingUrl: 'https://shop.test/api/track/abc',
+      },
+    }
+    mount()
+    const link = await screen.findByRole('link', {
+      name: "open the customer's tracking page",
+    })
+    expect(link.getAttribute('href')).toBe('https://shop.test/api/track/abc')
+  })
+  it('has no Track order line when the message has no button', async () => {
+    mount()
+    await screen.findByTitle('Invoice PDF preview')
+    expect(screen.queryByText(/Track order button/)).toBeNull()
+  })
   it('persists a reviewed selection with a new version and permits deselecting every destination', async () => {
     mount()
     await screen.findByTitle('Invoice PDF preview')

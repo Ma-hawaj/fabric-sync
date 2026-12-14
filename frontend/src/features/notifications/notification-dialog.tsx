@@ -227,6 +227,19 @@ function Preview({
               <p dir="auto" className="whitespace-pre-wrap text-sm">
                 {draft.snapshot.body}
               </p>
+              {draft.snapshot.trackingUrl && (
+                <p className="mt-3 border-t pt-2 text-sm">
+                  Includes a Track order button:{' '}
+                  <a
+                    href={draft.snapshot.trackingUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="break-all text-info hover:underline"
+                  >
+                    open the customer's tracking page
+                  </a>
+                </p>
+              )}
             </div>
             {draft.artifactId && (
               <div className="space-y-2">

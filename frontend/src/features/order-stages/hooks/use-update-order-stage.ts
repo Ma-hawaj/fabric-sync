@@ -11,6 +11,7 @@ export interface UpdateOrderStageInput {
   sortOrder?: number
   requiresDelivery?: boolean
   isActive?: boolean
+  customerMilestone?: boolean
 }
 
 async function updateOrderStage({

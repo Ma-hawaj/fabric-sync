@@ -185,7 +185,9 @@ describe('role policy', () => {
         const [, path, body] = match
         if (
           path === '/design-options/:id/image' ||
-          path === '/webhooks/whatsapp'
+          path === '/webhooks/whatsapp' ||
+          // The customer tracking page: public, its token is the credential.
+          path === '/track/:token'
         )
           continue
         for (const method of body.matchAll(/\b(get|post|put|patch|delete)\(/g))

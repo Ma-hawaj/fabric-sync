@@ -31,6 +31,14 @@ describe('orderStageFormSchema', () => {
     ).toBeNull()
   })
 
+  it('accepts a stage marked as the customer Stitching milestone', () => {
+    expect(
+      firstError(
+        values({ name: 'Stitching', sortOrder: 3, customerMilestone: true }),
+      ),
+    ).toBeNull()
+  })
+
   it('requires a name', () => {
     const error = firstError(values({ name: '   ', sortOrder: 1 }))
     expect(error?.message).toMatch(/enter a stage name/i)

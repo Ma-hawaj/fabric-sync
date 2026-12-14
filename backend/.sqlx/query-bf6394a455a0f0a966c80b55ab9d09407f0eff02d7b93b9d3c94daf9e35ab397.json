@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE order_stages\n        SET customer_milestone = FALSE\n        WHERE customer_milestone AND id IS DISTINCT FROM $1\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bf6394a455a0f0a966c80b55ab9d09407f0eff02d7b93b9d3c94daf9e35ab397"
+}
