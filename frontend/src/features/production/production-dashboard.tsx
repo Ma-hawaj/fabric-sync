@@ -7,6 +7,7 @@ import {
   ArrowRightIcon,
   ClockAlertIcon,
   RefreshCwIcon,
+  WrenchIcon,
   ZapIcon,
 } from 'lucide-react'
 
@@ -33,22 +34,30 @@ import { useOrderStages } from '@/features/order-stages/hooks/use-order-stages'
 import { StageBadge } from '@/features/orders/components/stage-badge'
 import { useOrderPresetCounts } from '@/features/orders/hooks/use-order-preset-counts'
 import { useOrders } from '@/features/orders/hooks/use-orders'
-import { currentStageLabel } from '@/features/orders/lib/order-tracking'
+import { useRepairs } from '@/features/orders/hooks/use-repairs'
+import {
+  currentStageLabel,
+  repairStatusLabel,
+} from '@/features/orders/lib/order-tracking'
 import { presetFilters, presetSort } from '@/features/orders/lib/order-presets'
 import type { OrderPreset } from '@/features/orders/lib/order-presets'
 import { stageColor } from '@/features/orders/lib/stage-colors'
-import type { Order } from '@/features/orders/types/orders'
+import type { Order, RepairListItem } from '@/features/orders/types/orders'
 import { parseFilterDate } from '@/lib/filter-date'
 import { toApiSearchParams } from '@/lib/list-params'
 import { cn } from '@/lib/utils'
 import {
   DEFAULT_LATE_DAYS,
+  DEFAULT_REPAIR_DAYS,
   LATE_DAY_OPTIONS,
+  REPAIR_DAY_OPTIONS,
   URGENT_PRESET,
   clampLateDays,
   daysSince,
   latePreset,
+  lateRepairsRequest,
   ordersHref,
+  repairsHref,
   stageBuckets,
 } from './lib/production-dashboard'
 
@@ -113,6 +122,11 @@ export function ProductionDashboardPage() {
     parseAsInteger.withDefault(DEFAULT_LATE_DAYS),
   )
   const lateDays = clampLateDays(days)
+  const [rawRepairDays, setRepairDays] = useQueryState(
+    'repairDays',
+    parseAsInteger.withDefault(DEFAULT_REPAIR_DAYS),
+  )
+  const repairDays = clampLateDays(rawRepairDays, DEFAULT_REPAIR_DAYS)
 
   const [today, refreshToday] = useToday()
   // Without the catalog the buckets would miss every real stage, so a failed
@@ -155,7 +169,8 @@ export function ProductionDashboardPage() {
           </h1>
           <p className="mt-1.5 hidden text-sm leading-relaxed text-muted-foreground sm:block">
             Where every open order is in the workshop, what's urgent, and what's
-            been waiting too long.
+            been waiting too long. Garments back for a repair are counted
+            separately, from the day the repair was booked in.
           </p>
         </div>
         <Button
@@ -167,6 +182,7 @@ export function ProductionDashboardPage() {
             // orders already in a stage added elsewhere.
             void queryClient.invalidateQueries({ queryKey: ['order-stages'] })
             void queryClient.invalidateQueries({ queryKey: ['orders'] })
+            void queryClient.invalidateQueries({ queryKey: ['repairs'] })
           }}
         >
           <RefreshCwIcon />
@@ -273,38 +289,35 @@ export function ProductionDashboardPage() {
           headingId="late-heading"
           title="Waiting too long"
           icon={<ClockAlertIcon className="size-4 text-destructive" />}
-          description={`Ordered more than ${lateDays} ${lateDays === 1 ? 'day' : 'days'} ago and still not ready, oldest first.`}
+          description={`Ordered more than ${plural(lateDays, 'day')} ago and still not ready, oldest first.`}
           preset={late}
           total={counts[late.id]}
           tone="danger"
           today={today}
-          emptyMessage={`Nothing older than ${lateDays} days is waiting.`}
+          emptyMessage={`Nothing older than ${plural(lateDays, 'day')} is waiting.`}
           action={
-            <Select
-              items={LATE_DAY_OPTIONS.map((option) => ({
-                value: String(option),
-                label: `${option} days`,
-              }))}
-              value={String(lateDays)}
-              onValueChange={(value) => {
-                const next = clampLateDays(Number(value))
+            <DaysSelect
+              label="Older than"
+              options={LATE_DAY_OPTIONS}
+              value={lateDays}
+              onChange={(next) =>
                 void setDays(next === DEFAULT_LATE_DAYS ? null : next)
-              }}
-            >
-              <SelectTrigger size="sm" aria-label="Older than" className="w-28">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {/* Keep a value typed into the URL selectable. */}
-                {[...new Set<number>([...LATE_DAY_OPTIONS, lateDays])]
-                  .sort((a, b) => a - b)
-                  .map((option) => (
-                    <SelectItem key={option} value={String(option)}>
-                      {option} {option === 1 ? 'day' : 'days'}
-                    </SelectItem>
-                  ))}
-              </SelectContent>
-            </Select>
+              }
+            />
+          }
+        />
+        <RepairListPanel
+          days={repairDays}
+          today={today}
+          action={
+            <DaysSelect
+              label="Repairs older than"
+              options={REPAIR_DAY_OPTIONS}
+              value={repairDays}
+              onChange={(next) =>
+                void setRepairDays(next === DEFAULT_REPAIR_DAYS ? null : next)
+              }
+            />
           }
         />
       </div>
@@ -312,47 +325,87 @@ export function ProductionDashboardPage() {
   )
 }
 
-function OrderListPanel({
+function plural(count: number, unit: string) {
+  return `${count} ${count === 1 ? unit : `${unit}s`}`
+}
+
+/** A cut-off in days, offering `options` plus whatever the URL already holds. */
+function DaysSelect({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string
+  options: readonly number[]
+  value: number
+  onChange: (days: number) => void
+}) {
+  const choices = [...new Set<number>([...options, value])].sort(
+    (a, b) => a - b,
+  )
+  return (
+    <Select
+      items={choices.map((option) => ({
+        value: String(option),
+        label: plural(option, 'day'),
+      }))}
+      value={String(value)}
+      onValueChange={(next) => onChange(clampLateDays(Number(next), value))}
+    >
+      <SelectTrigger size="sm" aria-label={label} className="w-28">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {choices.map((option) => (
+          <SelectItem key={option} value={String(option)}>
+            {plural(option, 'day')}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  )
+}
+
+/**
+ * The frame every list on the page shares: a titled card with a count, a
+ * short table, and a link to the full list. `pending` covers both the first
+ * load and rows kept from a previous request (another cut-off), which aren't
+ * this list's answer and so are shown as loading rather than as results.
+ */
+function ListPanel({
   headingId,
   title,
   icon,
   description,
-  preset,
   total,
   tone,
-  today,
-  emptyMessage,
   action,
+  columns,
+  pending,
+  isError,
+  isEmpty,
+  emptyMessage,
+  errorMessage,
+  footer,
+  children,
 }: {
   headingId: string
   title: string
   icon: React.ReactNode
   description: string
-  preset: OrderPreset
   total: number | undefined
   tone: 'warning' | 'danger'
-  today: Date
-  emptyMessage: string
   action?: React.ReactNode
+  columns: string[]
+  pending: boolean
+  isError: boolean
+  isEmpty: boolean
+  emptyMessage: string
+  errorMessage: string
+  footer?: React.ReactNode
+  children: React.ReactNode
 }) {
-  // Rebuilt each render; the serialized request is the cache key.
-  const searchParams = toApiSearchParams({
-    page: 1,
-    perPage: LIST_SIZE,
-    sorting: presetSort(preset),
-    filters: presetFilters(preset, today),
-    joinOperator: 'and',
-  })
-  const {
-    data: orders,
-    isLoading,
-    isError,
-    isPlaceholderData,
-  } = useOrders(searchParams)
-  // Rows kept from the previous request (another cut-off) aren't this list's
-  // answer, so they're shown as loading rather than as results.
-  const pending = isLoading || isPlaceholderData
-
   return (
     <section
       aria-labelledby={headingId}
@@ -384,42 +437,89 @@ function OrderListPanel({
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Order</TableHead>
-              <TableHead>Customer</TableHead>
-              <TableHead>Stage</TableHead>
-              <TableHead>Ordered</TableHead>
-              <TableHead>Promised</TableHead>
+              {columns.map((column) => (
+                <TableHead key={column}>{column}</TableHead>
+              ))}
             </TableRow>
           </TableHeader>
           <TableBody>
             {pending ? (
               Array.from({ length: 3 }, (_, index) => (
                 <TableRow key={index}>
-                  <TableCell colSpan={5}>
+                  <TableCell colSpan={columns.length}>
                     <Skeleton className="h-5 w-full" />
                   </TableCell>
                 </TableRow>
               ))
-            ) : isError || orders.length === 0 ? (
+            ) : isError || isEmpty ? (
               <TableRow>
                 <TableCell
-                  colSpan={5}
+                  colSpan={columns.length}
                   className="h-20 text-center text-muted-foreground"
                 >
-                  {isError ? "Couldn't load these orders." : emptyMessage}
+                  {isError ? errorMessage : emptyMessage}
                 </TableCell>
               </TableRow>
             ) : (
-              orders.map((order) => (
-                <OrderRow key={order.id} order={order} today={today} />
-              ))
+              children
             )}
           </TableBody>
         </Table>
       </div>
 
-      {total !== undefined && total > 0 && (
+      {footer && (
         <footer className="mt-auto flex justify-end border-t px-4 py-2">
+          {footer}
+        </footer>
+      )}
+    </section>
+  )
+}
+
+function OrderListPanel({
+  preset,
+  today,
+  total,
+  ...panel
+}: {
+  headingId: string
+  title: string
+  icon: React.ReactNode
+  description: string
+  preset: OrderPreset
+  total: number | undefined
+  tone: 'warning' | 'danger'
+  today: Date
+  emptyMessage: string
+  action?: React.ReactNode
+}) {
+  // Rebuilt each render; the serialized request is the cache key.
+  const searchParams = toApiSearchParams({
+    page: 1,
+    perPage: LIST_SIZE,
+    sorting: presetSort(preset),
+    filters: presetFilters(preset, today),
+    joinOperator: 'and',
+  })
+  const {
+    data: orders,
+    isLoading,
+    isError,
+    isPlaceholderData,
+  } = useOrders(searchParams)
+
+  return (
+    <ListPanel
+      {...panel}
+      total={total}
+      columns={['Order', 'Customer', 'Stage', 'Ordered', 'Promised']}
+      pending={isLoading || isPlaceholderData}
+      isError={isError}
+      isEmpty={orders.length === 0}
+      errorMessage="Couldn't load these orders."
+      footer={
+        total !== undefined &&
+        total > 0 && (
           <Button
             variant="link"
             size="sm"
@@ -430,26 +530,117 @@ function OrderListPanel({
             {total > LIST_SIZE ? `View all ${total}` : 'Open in Orders'}
             <ArrowRightIcon className="rtl:rotate-180" />
           </Button>
-        </footer>
-      )}
-    </section>
+        )
+      }
+    >
+      {orders.map((order) => (
+        <OrderRow key={order.id} order={order} today={today} />
+      ))}
+    </ListPanel>
+  )
+}
+
+/**
+ * Repairs still in the workshop, booked in more than `days` days ago. Timed
+ * from the repair's own `reportedOn`, not the original order's date, and with
+ * its own cut-off: a repair is a shorter job than making a garment.
+ */
+function RepairListPanel({
+  days,
+  today,
+  action,
+}: {
+  days: number
+  today: Date
+  action: React.ReactNode
+}) {
+  const request = lateRepairsRequest(days, today)
+  const searchParams = toApiSearchParams({
+    page: 1,
+    perPage: LIST_SIZE,
+    sorting: request.sort,
+    filters: request.filters,
+    joinOperator: 'and',
+  })
+  const {
+    data: repairs,
+    total,
+    isLoading,
+    isError,
+    isPlaceholderData,
+  } = useRepairs(searchParams)
+  const pending = isLoading || isPlaceholderData
+
+  return (
+    <ListPanel
+      headingId="late-repairs-heading"
+      title="Repairs waiting too long"
+      icon={<WrenchIcon className="size-4 text-destructive" />}
+      description={`Booked in more than ${plural(days, 'day')} ago and not done yet, oldest first.`}
+      total={pending || isError ? undefined : total}
+      tone="danger"
+      action={action}
+      columns={['Order', 'Customer', 'Repair', 'Booked in', 'Status']}
+      pending={pending}
+      isError={isError}
+      isEmpty={repairs.length === 0}
+      emptyMessage={`No repair older than ${plural(days, 'day')} is waiting.`}
+      errorMessage="Couldn't load these repairs."
+      footer={
+        !pending &&
+        !isError &&
+        total > 0 && (
+          <Button
+            variant="link"
+            size="sm"
+            className="px-0"
+            nativeButton={false}
+            render={<Link to={repairsHref()} />}
+          >
+            {total > LIST_SIZE ? `View all ${total}` : 'Open in Repairs'}
+            <ArrowRightIcon className="rtl:rotate-180" />
+          </Button>
+        )
+      }
+    >
+      {repairs.map((repair) => (
+        <RepairRow key={repair.id} repair={repair} today={today} />
+      ))}
+    </ListPanel>
+  )
+}
+
+function OrderCell({ id, number }: { id: string; number: number }) {
+  return (
+    <Link
+      to="/orders/$orderId"
+      params={{ orderId: id }}
+      className="font-mono font-medium text-info hover:underline"
+    >
+      ORD-{number}
+    </Link>
+  )
+}
+
+function DateWithAge({ date, today }: { date: Date; today: Date }) {
+  const age = daysSince(date, today)
+  return (
+    <>
+      <div>{date.toLocaleDateString()}</div>
+      <div className="text-xs text-muted-foreground tabular-nums">
+        {age === 0 ? 'Today' : age === 1 ? '1 day ago' : `${age} days ago`}
+      </div>
+    </>
   )
 }
 
 function OrderRow({ order, today }: { order: Order; today: Date }) {
-  const age = daysSince(order.invoiceDate, today)
   const promised = parseFilterDate(order.targetDate ?? undefined)
   const overdue = promised !== undefined && promised < today
   return (
     <TableRow>
       <TableCell>
-        <Link
-          to="/orders/$orderId"
-          params={{ orderId: order.id }}
-          className="font-mono font-medium text-info hover:underline"
-        >
-          ORD-{order.orderNumber}
-        </Link>
+        <OrderCell id={order.id} number={order.orderNumber} />
       </TableCell>
       <TableCell className="max-w-44">
         <CustomerLink
@@ -466,13 +657,51 @@ function OrderRow({ order, today }: { order: Order; today: Date }) {
         <StageBadge label={currentStageLabel(order)} />
       </TableCell>
       <TableCell className="leading-tight">
-        <div>{order.invoiceDate.toLocaleDateString()}</div>
-        <div className="text-xs text-muted-foreground tabular-nums">
-          {age === 0 ? 'Today' : age === 1 ? '1 day ago' : `${age} days ago`}
-        </div>
+        <DateWithAge date={order.invoiceDate} today={today} />
       </TableCell>
       <TableCell className={cn(overdue && 'font-medium text-destructive')}>
         {promised ? promised.toLocaleDateString() : '—'}
+      </TableCell>
+    </TableRow>
+  )
+}
+
+function RepairRow({ repair, today }: { repair: RepairListItem; today: Date }) {
+  // A bare calendar day reads as local midnight, not UTC.
+  const bookedIn =
+    parseFilterDate(repair.reportedOn) ?? new Date(repair.reportedOn)
+  return (
+    <TableRow>
+      <TableCell>
+        <OrderCell id={repair.orderId} number={repair.orderNumber} />
+      </TableCell>
+      <TableCell className="max-w-44">
+        <CustomerLink
+          customerId={repair.customerId}
+          className="block truncate font-medium"
+        >
+          {repair.customerName}
+        </CustomerLink>
+        <span className="block truncate text-xs text-muted-foreground">
+          {repair.material}
+        </span>
+      </TableCell>
+      <TableCell className="max-w-48">
+        <span className="block truncate" title={repair.reason}>
+          {repair.reason}
+        </span>
+      </TableCell>
+      <TableCell className="leading-tight">
+        {Number.isNaN(bookedIn.getTime()) ? (
+          '—'
+        ) : (
+          <DateWithAge date={bookedIn} today={today} />
+        )}
+      </TableCell>
+      <TableCell>
+        <StatusBadge tone="warning">
+          {repairStatusLabel(repair.status)}
+        </StatusBadge>
       </TableCell>
     </TableRow>
   )
