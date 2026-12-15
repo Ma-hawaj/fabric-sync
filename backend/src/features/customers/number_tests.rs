@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 async fn customer(pool: &PgPool, name: &str, number: i64) -> Uuid {
     sqlx::query_scalar(
-        "INSERT INTO customers(name,mobile_no,customer_number) OVERRIDING SYSTEM VALUE VALUES($1,'33112233',$2) RETURNING id",
+        "INSERT INTO customers(name,mobile_no,customer_number) VALUES($1,'33112233',$2) RETURNING id",
     )
     .bind(name)
     .bind(number)

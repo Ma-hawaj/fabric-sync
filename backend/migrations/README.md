@@ -95,9 +95,12 @@ assigned to the stage; a stage with no rows can't be assigned.
 
 The core schema defines readable customer IDs (`C-6216`) and permanent
 per-customer measurement IDs (`C-6216-001`) alongside their UUID keys.
-Customer numbers use an identity sequence; the workbook importer preserves each
-customer's highest legacy Measurement No and advances the sequence beyond the
-workbook's range. A measurement counter and insert trigger serialize concurrent
+Customer numbers are assigned by a `BEFORE INSERT` trigger from a counter row
+(`customer_number_counter`), like invoice numbers, so they are gapless: an insert
+that rolls back returns its number, where a sequence would have skipped it. A
+second trigger refuses changes to a saved number. The workbook
+importer preserves each customer's highest legacy Measurement No and advances
+the counter beyond the workbook's range. A measurement counter and insert trigger serialize concurrent
 saves and retain used numbers after deletion. Imports and app-created snapshots
 use the same allocation trigger.
 

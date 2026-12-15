@@ -1514,9 +1514,12 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
         require_branch(conn, production_branch_id, "produces_orders")
     legacy_numbers, reserved_max = legacy_customer_numbers(workbook, report)
     with conn.cursor() as cur:
-        # The app locks sale invoices (by id) before measurement counters,
-        # repair rows and the repair number counter. Taking them all first
-        # makes a booking made during an import wait instead of deadlocking.
+        # The app takes the customer number counter first in any transaction
+        # that may create a customer, then locks sale invoices (by id) before
+        # measurement counters, repair rows and the repair number counter.
+        # Taking them all first, in that order, makes a booking made during an
+        # import wait instead of deadlocking.
+        cur.execute("SELECT 1 FROM customer_number_counter FOR UPDATE")
         cur.execute(
             "SELECT id FROM invoices WHERE kind = 'sale' ORDER BY id FOR UPDATE"
         )
@@ -1561,20 +1564,9 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
                 cur.execute("UPDATE customers SET name=%s WHERE id=%s", (name, customer_id))
                 report.count("customer names updated from measurement sheet")
         # Move above all workbook numbers before automatic inserts. Never
-        # rewind a sequence already advanced by an earlier import/app write.
+        # rewind a counter already advanced by an earlier import/app write.
         cur.execute(
-            """
-            WITH bounds AS (
-                SELECT GREATEST(
-                    COALESCE(MAX(customer_number), 0),
-                    COALESCE(pg_sequence_last_value(
-                        pg_get_serial_sequence('customers', 'customer_number')::regclass
-                    ), 0), %s
-                ) AS high FROM customers
-            )
-            SELECT setval(pg_get_serial_sequence('customers', 'customer_number'),
-                          GREATEST(high, 1), high > 0) FROM bounds
-            """,
+            "UPDATE customer_number_counter SET last_number = GREATEST(last_number, %s)",
             (reserved_max,),
         )
         cur.execute("SELECT customer_number FROM customers")
@@ -1587,15 +1579,19 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
                 number = None
             if number is None:
                 cur.execute(
-                    "INSERT INTO customers (name, mobile_no) VALUES (%s, %s) "
+                    # NOT EXISTS rather than ON CONFLICT alone: the numbering
+                    # trigger fires before a conflict is found, so a skipped
+                    # row would still use up a number.
+                    "INSERT INTO customers (name, mobile_no) SELECT %s, %s "
+                    "WHERE NOT EXISTS (SELECT 1 FROM customers WHERE name=%s AND mobile_no=%s) "
                     "ON CONFLICT (name, mobile_no) DO NOTHING",
-                    (name, phone),
+                    (name, phone, name, phone),
                 )
                 report.count("customers assigned automatic numbers")
             else:
                 cur.execute(
                     "INSERT INTO customers (name, mobile_no, customer_number) "
-                    "OVERRIDING SYSTEM VALUE VALUES (%s, %s, %s) "
+                    "VALUES (%s, %s, %s) "
                     "ON CONFLICT (name, mobile_no) DO NOTHING",
                     (name, phone, number),
                 )

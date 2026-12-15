@@ -288,6 +288,38 @@ mod tests {
     }
 
     #[sqlx::test]
+    async fn failed_customer_inserts_do_not_skip_numbers(pool: sqlx::PgPool) {
+        let state = crate::test_support::state(pool.clone(), None, None).await;
+        let input = |name: &str| {
+            serde_json::from_value(serde_json::json!({"name": name, "mobileNo": "33112233"}))
+                .unwrap()
+        };
+        let first = create_customer(&state, input("First")).await.unwrap();
+
+        // An invoice for a new customer that is refused after the customer
+        // row was written rolls the whole transaction back.
+        let mut tx = pool.begin().await.unwrap();
+        repository::insert_customer(&mut tx, "Abandoned", "33112233", true, None)
+            .await
+            .unwrap();
+        tx.rollback().await.unwrap();
+
+        // A duplicate name + phone is refused.
+        let duplicate = create_customer(&state, input("First")).await.unwrap_err();
+        assert!(matches!(duplicate, AppError::Conflict(_)), "{duplicate:?}");
+
+        let next = create_customer(&state, input("Second")).await.unwrap();
+        assert_eq!(next.customer_number, first.customer_number + 1);
+
+        // The number is permanent.
+        let changed = sqlx::query("UPDATE customers SET customer_number = 99 WHERE id = $1")
+            .bind(first.id)
+            .execute(&pool)
+            .await;
+        assert!(changed.is_err());
+    }
+
+    #[sqlx::test]
     async fn custom_fits_survive_save_and_reload(pool: sqlx::PgPool) {
         let state = crate::test_support::state(pool, None, None).await;
         for fit in ["Slim with extra chest room", "واسع", "42", "medium"] {

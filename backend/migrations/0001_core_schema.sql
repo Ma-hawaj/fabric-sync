@@ -16,15 +16,62 @@ CREATE TABLE branch (
 
 CREATE TABLE customers (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
-    -- Staff quote C-<number>; UUIDs remain relational keys. Imports may
-    -- override the identity with the customer's latest legacy Measurement No.
-    customer_number BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
+    -- Staff quote C-<number>; UUIDs remain relational keys. Assigned by the
+    -- insert trigger below; imports may supply the customer's latest legacy
+    -- Measurement No instead.
+    customer_number BIGINT NOT NULL UNIQUE,
     name TEXT NOT NULL,
     mobile_no TEXT NOT NULL,
     address TEXT,
     whatsapp_notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     UNIQUE (name, mobile_no)
 );
+
+-- Customer numbers come from a counter row rather than a sequence, as invoice
+-- numbers do. A sequence never gives a value back, so every insert that rolled
+-- back (an invoice for a new customer refused later in its transaction, a
+-- duplicate name + phone) would skip a number; the counter is updated inside
+-- the inserting transaction, so a rollback returns it. Concurrent customer
+-- creations serialise on the row until they commit, so it is a lock: a
+-- transaction that may create a customer takes it before any other lock
+-- (`customers::repository::lock_customer_numbers`, and first in the importer).
+CREATE TABLE customer_number_counter (
+    -- One row; the constant key keeps a second from being added.
+    id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+    last_number BIGINT NOT NULL DEFAULT 0 CHECK (last_number >= 0)
+);
+INSERT INTO customer_number_counter DEFAULT VALUES;
+
+-- An explicit number (imports) is kept, and the counter moves up to it so the
+-- app carries on from there.
+CREATE FUNCTION assign_customer_number() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.customer_number IS NULL THEN
+        UPDATE customer_number_counter SET last_number = last_number + 1
+        RETURNING last_number INTO NEW.customer_number;
+    ELSE
+        UPDATE customer_number_counter
+        SET last_number = GREATEST(last_number, NEW.customer_number);
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER customers_assign_number BEFORE INSERT ON customers
+    FOR EACH ROW EXECUTE FUNCTION assign_customer_number();
+
+-- The number is the customer's permanent identity: printed on measurement IDs
+-- (C-6216-001) and quoted by staff.
+CREATE FUNCTION preserve_customer_number() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.customer_number IS DISTINCT FROM OLD.customer_number THEN
+        RAISE EXCEPTION 'customer numbers cannot be changed'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER customers_preserve_number BEFORE UPDATE OF customer_number ON customers
+    FOR EACH ROW EXECUTE FUNCTION preserve_customer_number();
 
 -- A fabric family ("Zabrjad") groups the colours of one fabric ("Zabrjad 1",
 -- "Zabrjad 2", ...) and owns the junior/normal/large price they share.

@@ -1156,6 +1156,22 @@ fn validate(input: &CreateInvoiceInput) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Takes the customer number counter before anything else when the invoice
+/// adds a customer: see `customers_repository::lock_customer_numbers`.
+async fn lock_customer_numbers_if_needed(
+    tx: &mut sqlx::PgTransaction<'_>,
+    input: &CreateInvoiceInput,
+) -> Result<(), AppError> {
+    if input
+        .customers
+        .iter()
+        .any(|customer| customer.new_customer.is_some())
+    {
+        customers_repository::lock_customer_numbers(tx).await?;
+    }
+    Ok(())
+}
+
 async fn resolve_customer_id(
     tx: &mut sqlx::PgTransaction<'_>,
     customer: &InvoiceCustomerInput,
@@ -2679,6 +2695,7 @@ pub async fn create_invoice(
         card.code.clear();
     }
     let mut tx = state.db().begin().await?;
+    lock_customer_numbers_if_needed(&mut tx, &input).await?;
     normalize_fulfilment(&mut input);
     validate_invoice_locations(&mut tx, &input, None).await?;
     resolve_order_prices(
@@ -3140,6 +3157,7 @@ pub async fn update_invoice(
     // already legitimately held.
     input.payments = Vec::new();
     let mut tx = state.db().begin().await?;
+    lock_customer_numbers_if_needed(&mut tx, &input).await?;
     let locked = repository::lock_invoice(&mut tx, invoice_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("invoice {invoice_id} not found")))?;
