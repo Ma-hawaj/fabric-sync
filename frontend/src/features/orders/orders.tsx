@@ -99,6 +99,7 @@ export function OrdersPage() {
         price: false,
         readyAt: false,
         isUrgent: false,
+        hasActiveRepair: false,
       },
       columnPinning: { left: ['orderNumber'], right: ['actions'] },
     },

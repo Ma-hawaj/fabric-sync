@@ -9,7 +9,11 @@ import { DataTableColumnHeader } from '@/components/data-table/data-table-column
 import { CURRENCY } from '@/lib/currency'
 import { OrderPriorityIndicator } from './order-priority-indicator'
 import { OrderTableActions } from './order-table-actions'
-import { currentStageLabel, openRepairCount } from '../lib/order-tracking'
+import {
+  currentStageLabel,
+  hasActiveRepair,
+  openRepairCount,
+} from '../lib/order-tracking'
 import { NextStageCell } from './next-stage-cell'
 import { StageBadge } from './stage-badge'
 import type { Order } from '../types/orders'
@@ -451,6 +455,33 @@ export function getOrderColumns(
           <div className="text-muted-foreground">—</div>
         ),
       enableSorting: true,
+      enableColumnFilter: true,
+    },
+    {
+      // Hidden by default; it exists so the Production dashboard's links,
+      // which leave out garments back for a repair, open here with that rule
+      // in place and editable.
+      id: 'hasActiveRepair',
+      accessorFn: hasActiveRepair,
+      size: 110,
+      meta: {
+        label: 'Active repair',
+        variant: 'boolean',
+        options: [
+          { label: 'Yes', value: 'true' },
+          { label: 'No', value: 'false' },
+        ],
+      },
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} label="Active repair" />
+      ),
+      cell: ({ row }) =>
+        hasActiveRepair(row.original) ? (
+          <StatusBadge tone="warning">In repair</StatusBadge>
+        ) : (
+          <div className="text-muted-foreground">—</div>
+        ),
+      enableSorting: false,
       enableColumnFilter: true,
     },
     {
