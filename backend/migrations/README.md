@@ -76,6 +76,11 @@ SQLx applies the files in version order:
    closure per garment, the stock ledger's per-item, newest-first,
    per-invoice and per-stocktake lookups, and the partial unique index that
    allows one open stocktake per location.
+5. `0005_gapless_customer_numbers.sql` replaces the `customers.customer_number`
+   identity with a counter row and insert trigger (as invoice numbers work), so
+   a rolled-back insert — a refused invoice for a new customer, a duplicate
+   name + phone — no longer skips a number. It carries on from the highest
+   number already used and refuses changes to a saved number.
 
 The core schema also holds the stock ledger: `stock_movements` (one
 append-only table for materials and products: signed change, resulting balance,
@@ -95,9 +100,11 @@ assigned to the stage; a stage with no rows can't be assigned.
 
 The core schema defines readable customer IDs (`C-6216`) and permanent
 per-customer measurement IDs (`C-6216-001`) alongside their UUID keys.
-Customer numbers use an identity sequence; the workbook importer preserves each
-customer's highest legacy Measurement No and advances the sequence beyond the
-workbook's range. A measurement counter and insert trigger serialize concurrent
+Customer numbers are assigned by a `BEFORE INSERT` trigger from a counter row
+(`0005_gapless_customer_numbers.sql`, replacing the original identity sequence,
+which skipped a number for every insert that later rolled back); the workbook
+importer preserves each customer's highest legacy Measurement No and advances
+the counter beyond the workbook's range. A measurement counter and insert trigger serialize concurrent
 saves and retain used numbers after deletion. Imports and app-created snapshots
 use the same allocation trigger.
 
