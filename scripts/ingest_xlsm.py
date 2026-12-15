@@ -1514,9 +1514,12 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
         require_branch(conn, production_branch_id, "produces_orders")
     legacy_numbers, reserved_max = legacy_customer_numbers(workbook, report)
     with conn.cursor() as cur:
-        # The app locks sale invoices (by id) before measurement counters,
-        # repair rows and the repair number counter. Taking them all first
-        # makes a booking made during an import wait instead of deadlocking.
+        # The app takes the customer number counter first in any transaction
+        # that may create a customer, then locks sale invoices (by id) before
+        # measurement counters, repair rows and the repair number counter.
+        # Taking them all first, in that order, makes a booking made during an
+        # import wait instead of deadlocking.
+        cur.execute("SELECT 1 FROM customer_number_counter FOR UPDATE")
         cur.execute(
             "SELECT id FROM invoices WHERE kind = 'sale' ORDER BY id FOR UPDATE"
         )

@@ -32,7 +32,9 @@ CREATE TABLE customers (
 -- back (an invoice for a new customer refused later in its transaction, a
 -- duplicate name + phone) would skip a number; the counter is updated inside
 -- the inserting transaction, so a rollback returns it. Concurrent customer
--- creations serialise on the row until they commit.
+-- creations serialise on the row until they commit, so it is a lock: a
+-- transaction that may create a customer takes it before any other lock
+-- (`customers::repository::lock_customer_numbers`, and first in the importer).
 CREATE TABLE customer_number_counter (
     -- One row; the constant key keeps a second from being added.
     id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),

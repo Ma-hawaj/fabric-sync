@@ -310,8 +310,22 @@ pub async fn measurement_candidates(
         .collect())
 }
 
+// The customer number counter (see 0001_core_schema.sql) is a single row every
+// new customer's insert trigger updates, so it is a lock. A transaction that
+// may create a customer takes it first, before any other lock: an invoice
+// takes the invoice number counter and measurement counters as it goes, and
+// waiting for this one while holding those could deadlock with another
+// transaction (or an import) that holds it and wants them.
+pub async fn lock_customer_numbers(tx: &mut sqlx::PgTransaction<'_>) -> Result<(), sqlx::Error> {
+    sqlx::query!("SELECT 1 AS locked FROM customer_number_counter FOR UPDATE")
+        .fetch_one(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 // Tx-scoped so the invoices feature can create new customers as part of an
-// invoice's transaction.
+// invoice's transaction. Call `lock_customer_numbers` at the start of that
+// transaction first.
 pub async fn insert_customer(
     tx: &mut sqlx::PgTransaction<'_>,
     name: &str,
