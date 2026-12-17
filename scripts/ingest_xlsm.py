@@ -182,10 +182,14 @@ from ingest_locations import require_branch, select_branch
 from customer_identity import (CustomerIdentity, canon_key, canon_name, load_identity, norm_name,
                                norm_phone, save_decisions, save_review)
 
-ROOT = Path(__file__).resolve().parents[1]
+SCRIPT_DIR = Path(__file__).resolve().parent
+ROOT = SCRIPT_DIR.parent
 WORKBOOK = ROOT / "2026 Orders.xlsm"
-CUSTOMER_DECISIONS = ROOT / "scripts" / "customer-decisions.json"
-PARSING_REPORT = ROOT / "scripts" / "parsing-issues.csv"
+# Beside the script rather than under ROOT / "scripts": the same place in the
+# repository, and a copy run elsewhere (e.g. /data/ingest_xlsm.py) still
+# writes into its own folder instead of a missing /scripts.
+CUSTOMER_DECISIONS = SCRIPT_DIR / "customer-decisions.json"
+PARSING_REPORT = SCRIPT_DIR / "parsing-issues.csv"
 DEFAULT_MATERIAL = None
 PLACEHOLDER_DATE = dt.datetime(2026, 1, 1, 0, 0, 0)
 DEFAULT_BRANCH = "Main Branch"
@@ -644,6 +648,7 @@ class Report:
         destination = Path(path)
         fields = ("workbook", "sheet", "row", "cell", "column", "invoice_number",
                   "measurement_no", "customer_name", "phone", "raw_value", "issue", "action")
+        destination.parent.mkdir(parents=True, exist_ok=True)
         fd, temporary = tempfile.mkstemp(prefix=destination.name + ".", dir=destination.parent)
         try:
             with os.fdopen(fd, "w", encoding="utf-8-sig", newline="") as output:
@@ -2027,11 +2032,11 @@ def main() -> int:
     parser.add_argument("--dry-run", action="store_true",
                         help="read the workbook only; no database access (review output is allowed)")
     parser.add_argument("--customer-decisions", default=str(CUSTOMER_DECISIONS),
-                        help="saved JSON decisions (default: scripts/customer-decisions.json; "
+                        help="saved JSON decisions (default: customer-decisions.json beside this script; "
                              "created/refreshed by dry-run, required for import)")
     parser.add_argument("--customer-review", help="write customer questions and automatic separation evidence as JSON")
     parser.add_argument("--parsing-report", default=str(PARSING_REPORT),
-                        help="CSV of every parsing issue with Excel locations (default: scripts/parsing-issues.csv)")
+                        help="CSV of every parsing issue with Excel locations (default: parsing-issues.csv beside this script)")
     args = parser.parse_args()
     protected_paths = [args.workbook, args.customer_decisions, args.customer_review]
     if any(Path(args.parsing_report).resolve() == Path(path).resolve()
