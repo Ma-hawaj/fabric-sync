@@ -7,20 +7,24 @@
 -- intentional clear or replacement by staff is preserved on later runs.
 -- Thobe types are text-only choices and have no image backfill.
 
+-- Thobe types: Upline (+BHD 5), S.C.F.P (+BHD 3) and Hezazi / الحجازي
+-- (+BHD 2) carry a surcharge; reruns preserve staff-managed prices.
+INSERT INTO design_options (category, slug, label, sort_order, cost) VALUES
+    ('thob_type', '9-model', '9 Model', 1, 0.00),
+    ('thob_type', 'upline', 'Upline', 2, 5.00),
+    ('thob_type', 's-c-f-p', 'S.C.F.P', 3, 3.00),
+    ('thob_type', 'back-chepsa', 'Back Chepsa', 4, 0.00),
+    ('thob_type', 'front-chepsa', 'Front Chepsa', 5, 0.00),
+    ('thob_type', 'front-back-chepsa', 'Front & Back = Chepsa', 6, 0.00),
+    ('thob_type', '9-mode-front-back-chepsa', '9 mode + Front & Back = Chepsa', 7, 0.00),
+    ('thob_type', '9-mode-front-chepsa', '9 mode + Front Chepsa', 8, 0.00),
+    ('thob_type', 'tatriz', 'Tatriz', 9, 0.00),
+    ('thob_type', 'normal', 'Normal', 10, 0.00),
+    ('thob_type', 'b-h-t-v', 'B.H.T.V', 11, 0.00),
+    ('thob_type', 'hezazi', 'Hezazi', 12, 2.00),
+    ('thob_type', 'thobx', 'Thobx', 13, 0.00) ON CONFLICT (category, slug) DO NOTHING;
+
 INSERT INTO design_options (category, slug, label, sort_order) VALUES
-    ('thob_type', '9-model', '9 Model', 1),
-    ('thob_type', 'upline', 'Upline', 2),
-    ('thob_type', 's-c-f-p', 'S.C.F.P', 3),
-    ('thob_type', 'back-chepsa', 'Back Chepsa', 4),
-    ('thob_type', 'front-chepsa', 'Front Chepsa', 5),
-    ('thob_type', 'front-back-chepsa', 'Front & Back = Chepsa', 6),
-    ('thob_type', '9-mode-front-back-chepsa', '9 mode + Front & Back = Chepsa', 7),
-    ('thob_type', '9-mode-front-chepsa', '9 mode + Front Chepsa', 8),
-    ('thob_type', 'tatriz', 'Tatriz', 9),
-    ('thob_type', 'normal', 'Normal', 10),
-    ('thob_type', 'b-h-t-v', 'B.H.T.V', 11),
-    ('thob_type', 'hezazi', 'Hezazi', 12),
-    ('thob_type', 'thobx', 'Thobx', 13),
     ('neck', '1', '1', 1),
     ('neck', '1-n-1-b', '1 - N.1.B', 2),
     ('neck', '1-n-1-t', '1 - N.1.T', 3),
@@ -138,6 +142,23 @@ INSERT INTO design_options (category, slug, label, sort_order) VALUES
     ('side_pocket', 'type-4', '4', 4),
     ('side_pocket', 'type-5', '5', 5),
     ('side_pocket', 'type-6', '6', 6) ON CONFLICT (category, slug) DO NOTHING;
+
+-- Preselected choices on a new order: Normal thobe type, Normal front pocket,
+-- Open sleeve. Only applied to a category that has no default yet, so a
+-- default staff have since picked is never overwritten.
+UPDATE design_options d
+SET is_default = TRUE
+FROM (VALUES
+    ('thob_type', 'normal'),
+    ('front_pocket', 'normal'),
+    ('sleeve', 'open')
+) AS v (category, slug)
+WHERE d.category = v.category
+  AND d.slug = v.slug
+  AND NOT EXISTS (
+      SELECT 1 FROM design_options o
+      WHERE o.category = d.category AND o.is_default
+  );
 
 -- Backfill illustrations for the seeded design catalog rows.
 --
