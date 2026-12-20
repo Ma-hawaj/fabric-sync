@@ -119,6 +119,7 @@ export function InvoicesPage() {
     manualExpanding: true,
     initialState: {
       columnVisibility: {
+        search: false,
         customerMobile: false,
         materials: false,
         productionLocations: false,
@@ -192,7 +193,7 @@ export function InvoicesPage() {
       >
         <DataTableAdvancedToolbar
           table={table}
-          defaultSearchColumnId="customerMobile"
+          defaultSearchColumnId="search"
           quickFilter={{ columnId: 'paymentStatus', allLabel: 'All statuses' }}
         />
       </DataTable>

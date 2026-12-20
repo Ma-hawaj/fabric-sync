@@ -91,6 +91,7 @@ export function OrdersPage() {
     enableAdvancedFilter: true,
     initialState: {
       columnVisibility: {
+        search: false,
         customerMobile: false,
         invoiceDate: false,
         collectedAt: false,
@@ -125,7 +126,7 @@ export function OrdersPage() {
         <OrderQuickFilters table={table} stages={stages} />
         <DataTableAdvancedToolbar
           table={table}
-          defaultSearchColumnId="customerMobile"
+          defaultSearchColumnId="search"
         />
       </DataTable>
 

@@ -1,6 +1,7 @@
 import { CustomerLink } from '@/features/customers/components/customer-link'
 import { PermissionGuard } from '@/components/permission-guard'
 import { defineColumns } from '@/lib/define-columns'
+import { searchColumn } from '@/lib/search-column'
 import { Link } from '@tanstack/react-router'
 import { ZapIcon } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
@@ -63,6 +64,7 @@ export function getOrderColumns(
   onMarkReady?: (order: Order) => void,
 ) {
   return defineColumns<Order>()([
+    searchColumn<Order>('Order, invoice, customer ID, mobile or name…'),
     {
       accessorKey: 'orderNumber',
       size: 88,
