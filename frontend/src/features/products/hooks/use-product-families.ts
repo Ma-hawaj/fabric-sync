@@ -1,6 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ListResponse } from '@/hooks/use-list-query'
 import { apiClient } from '@/lib/api'
+import { newProductFamilyPayload } from '../lib/new-product-family-schema'
+import type { NewProductFamilyFormValues } from '../lib/new-product-family-schema'
 import type { ProductFamily } from '../types/product-family'
 
 /** One family by id — the price a following variant sells at. */
@@ -58,6 +60,24 @@ export function useSaveProductFamily() {
       void queryClient.invalidateQueries({ queryKey: ['product-families'] })
       void queryClient.invalidateQueries({ queryKey: ['products'] })
       void queryClient.invalidateQueries({ queryKey: ['packages'] })
+    },
+  })
+}
+
+/** Creates a family and its sizes (with their opening stock) in one go. */
+export function useCreateProductFamilyWithSizes() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async (values: NewProductFamilyFormValues) =>
+      (
+        await apiClient.post<ProductFamily>(
+          '/product-families',
+          newProductFamilyPayload(values),
+        )
+      ).data,
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['product-families'] })
+      void queryClient.invalidateQueries({ queryKey: ['products'] })
     },
   })
 }

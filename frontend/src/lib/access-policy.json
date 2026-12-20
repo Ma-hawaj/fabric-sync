@@ -116,6 +116,11 @@
   },
   {
     "method": "GET",
+    "path": "/product-groups",
+    "roles": ["sales", "inventory"]
+  },
+  {
+    "method": "GET",
     "path": "/product-families",
     "roles": ["sales", "inventory"]
   },

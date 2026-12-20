@@ -38,7 +38,7 @@ const SPEC: ListSpec = ListSpec {
                                     'name', v.name,
                                     'unitPrice', COALESCE(v.unit_price, pf.unit_price)
                                 )
-                                ORDER BY v.name
+                                ORDER BY v.id
                             )
                             FROM products v
                             WHERE v.family_id = pf.id AND v.is_active

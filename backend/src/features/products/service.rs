@@ -9,7 +9,10 @@ use crate::{
 
 use super::{
     repository,
-    types::{AddStockInput, CreateProductInput, Product, StockEntryInput, UpdateProductInput},
+    types::{
+        AddStockInput, CreateProductInput, Product, ProductGroup, StockEntryInput,
+        UpdateProductInput,
+    },
 };
 
 fn normalized_name(name: &str) -> Result<String, AppError> {
@@ -63,6 +66,28 @@ pub async fn list_products(
     params: &ListParams,
 ) -> Result<list::Page<Product>, AppError> {
     repository::list_products(state, params).await
+}
+
+/// The grouped products table. Pages over families and ungrouped products
+/// first, then loads the variants of just that page's families — the same
+/// paginate-then-enrich shape as the inventory's `list_groups`.
+pub async fn list_groups(
+    state: &AppState,
+    params: &ListParams,
+) -> Result<list::Page<ProductGroup>, AppError> {
+    let mut page = repository::list_groups(state, params).await?;
+    let family_ids: Vec<Uuid> = page.data.iter().filter_map(|row| row.family_id).collect();
+    let mut variants = repository::variants_of(state, &family_ids).await?;
+    for row in &mut page.data {
+        if let Some(family_id) = row.family_id {
+            let (mine, rest): (Vec<_>, Vec<_>) = variants
+                .into_iter()
+                .partition(|variant| variant.family_id == Some(family_id));
+            row.variants = mine;
+            variants = rest;
+        }
+    }
+    Ok(page)
 }
 
 pub async fn get_product(state: &AppState, product_id: Uuid) -> Result<Product, AppError> {

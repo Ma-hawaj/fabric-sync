@@ -92,3 +92,36 @@ pub struct AddStockInput {
     #[serde(default)]
     pub note: Option<String>,
 }
+
+/// One row of the grouped products table: a product family (its price,
+/// variant counts and stock summed across its variants) or a product outside
+/// any family. A family's variants are filled in after paging.
+#[derive(Clone, Debug, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductGroup {
+    pub id: Uuid,
+    /// `family` or `product`.
+    pub kind: String,
+    pub name: String,
+    /// A product's SKU; `None` on a family.
+    pub sku: Option<String>,
+    /// The family's own id on a family row; `None` on a product row.
+    pub family_id: Option<Uuid>,
+    /// A family's price, or an ungrouped product's own.
+    pub unit_price: f64,
+    pub variant_count: i64,
+    pub override_count: i64,
+    /// A product's status; a family is active while any variant is (or it
+    /// has none yet).
+    pub is_active: bool,
+    pub total_quantity: f64,
+    /// How many of the group's products are at or below a reorder level
+    /// somewhere, and whether any is.
+    pub low_stock_count: i64,
+    pub low_stock: bool,
+    /// Per location, summed across a family's variants.
+    #[sqlx(json)]
+    pub locations: Vec<ProductLocationStock>,
+    #[sqlx(skip)]
+    pub variants: Vec<Product>,
+}

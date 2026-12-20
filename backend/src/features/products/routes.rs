@@ -18,4 +18,5 @@ pub fn router() -> Router<AppState> {
             get(handlers::get_product).patch(handlers::update_product),
         )
         .route("/products/:id/stock", post(handlers::add_stock))
+        .route("/product-groups", get(handlers::list_groups))
 }

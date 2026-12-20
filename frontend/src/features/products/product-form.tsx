@@ -24,7 +24,14 @@ import {
 } from './types/product-form'
 import type { Product } from './types/product'
 
-export function ProductFormPage({ productId }: { productId?: string }) {
+export function ProductFormPage({
+  productId,
+  familyId,
+}: {
+  productId?: string
+  /** A new product's family, prefilled (the Products page's Add Size). */
+  familyId?: string
+}) {
   const { data: existing, isLoading, isError } = useProduct(productId ?? null)
 
   if (productId && isLoading) {
@@ -45,10 +52,22 @@ export function ProductFormPage({ productId }: { productId?: string }) {
 
   // Keyed so the form re-initialises if the underlying product changes —
   // defaultValues is only read on the first render.
-  return <ProductForm key={existing?.id ?? 'new'} existing={existing} />
+  return (
+    <ProductForm
+      key={existing?.id ?? `new:${familyId ?? ''}`}
+      existing={existing}
+      familyId={familyId}
+    />
+  )
 }
 
-function ProductForm({ existing }: { existing?: Product }) {
+function ProductForm({
+  existing,
+  familyId,
+}: {
+  existing?: Product
+  familyId?: string
+}) {
   const navigate = useNavigate()
   const createProduct = useCreateProduct()
   const updateProduct = useUpdateProduct()
@@ -57,7 +76,7 @@ function ProductForm({ existing }: { existing?: Product }) {
   const form = useForm({
     defaultValues: existing
       ? productToFormValues(existing)
-      : createEmptyProductForm(),
+      : { ...createEmptyProductForm(), familyId: familyId ?? '' },
     validators: { onSubmit: productFormSchema },
     onSubmit: async ({ value }) => {
       const pending = existing

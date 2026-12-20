@@ -65,7 +65,13 @@ export function PackageBlock({
         <div className="min-w-0">
           <p className="text-sm font-medium">{item.name}</p>
           <p className="text-xs text-muted-foreground">
-            {packageContents(item)}
+            {packageContents({
+              ...item,
+              products: [
+                ...item.products,
+                ...item.families.map((family) => ({ ...family })),
+              ],
+            })}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">

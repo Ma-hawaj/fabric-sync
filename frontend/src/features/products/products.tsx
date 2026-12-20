@@ -1,8 +1,9 @@
 import { PermissionGuard } from '@/components/permission-guard'
 import * as React from 'react'
 import { useState } from 'react'
-import { Link } from '@tanstack/react-router'
-import { LayersIcon, PlusIcon } from 'lucide-react'
+import { useNavigate } from '@tanstack/react-router'
+import { getExpandedRowModel } from '@tanstack/react-table'
+import { PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { useDataTable } from '@/hooks/use-data-table'
 import { Button } from '@/components/ui/button'
@@ -12,12 +13,15 @@ import { useAllLocations } from '@/features/locations/hooks/use-locations'
 import { useListParams } from '@/hooks/use-list-params'
 import { getProductColumns } from './components/product-columns'
 import { ProductFamilyDialog } from './components/product-family-dialog'
-import { useProductFamily } from './hooks/use-product-families'
-import { useProducts } from './hooks/use-products'
+import { NewProductDialog } from './components/new-product-dialog'
+import { useProductGroups } from './hooks/use-products'
+import { groupAsFamily, toProductRows } from './lib/product-rows'
 import { useExportProducts } from './hooks/use-export-products'
 import { ExportMenu } from '@/components/export-menu'
 import { useUpdateProduct } from './hooks/use-update-product'
 import type { Product } from './types/product'
+import type { ProductFamily } from './types/product-family'
+import type { ProductRow } from './types/product-group'
 import { ReorderLevelsDialog } from '@/features/stock/components/reorder-levels-dialog'
 import type { ReorderItem } from '@/features/stock/components/reorder-levels-dialog'
 
@@ -49,44 +53,58 @@ export function ProductsPage() {
     [updateProduct],
   )
 
+  const navigate = useNavigate()
   const [reorderItem, setReorderItem] = useState<ReorderItem | null>(null)
-  const [editingFamilyId, setEditingFamilyId] = useState<string | null>(null)
-  const [creatingFamily, setCreatingFamily] = useState(false)
-  const { data: editingFamily } = useProductFamily(editingFamilyId ?? '')
+  const [editingFamily, setEditingFamily] = useState<ProductFamily | null>(null)
+  const [creating, setCreating] = useState(false)
   const columns = React.useMemo(
     () =>
-      getProductColumns(
-        toggleActive,
-        updateProduct.isPending,
-        locations,
-        (product) =>
+      getProductColumns(locations, {
+        onToggleActive: toggleActive,
+        isToggling: updateProduct.isPending,
+        onReorderLevels: (product) =>
           setReorderItem({
             kind: 'product',
             id: product.id,
             name: product.name,
             locations: product.locations,
           }),
-        setEditingFamilyId,
-      ),
-    [toggleActive, updateProduct.isPending, locations],
+        onEditFamily: (group) => setEditingFamily(groupAsFamily(group)),
+        onAddSize: (group) =>
+          void navigate({
+            to: '/products/new',
+            search: { familyId: group.id },
+          }),
+      }),
+    [toggleActive, updateProduct.isPending, locations, navigate],
   )
 
+  // Paged by family, like the inventory: one row per family (its sizes
+  // ride along as sub-rows, so expanding needs no request) and one per
+  // product outside any family.
   const { searchParams } = useListParams({ columns })
   const {
-    data: products,
+    data: groups,
     pageCount,
     total,
     isLoading,
     isFetching,
-  } = useProducts(searchParams)
+  } = useProductGroups(searchParams)
+  const rows = React.useMemo(() => toProductRows(groups), [groups])
   const exportProducts = useExportProducts()
 
   const { table } = useDataTable({
-    data: products,
+    data: rows,
     columns,
     pageCount,
     rowCount: total,
     enableAdvancedFilter: true,
+    getRowId: (row: ProductRow) => row.id,
+    getSubRows: (row: ProductRow) =>
+      row.kind === 'family' ? row.variants : undefined,
+    getRowCanExpand: (row) =>
+      row.original.kind === 'family' && row.original.variants.length > 0,
+    getExpandedRowModel: getExpandedRowModel(),
     initialState: { columnPinning: { right: ['actions'] } },
   })
 
@@ -117,16 +135,10 @@ export function ProductsPage() {
               `${count.toLocaleString()} ${count === 1 ? 'product' : 'products'}`
             }
           />
-          <PermissionGuard method="POST" path="/product-families">
-            <Button variant="outline" onClick={() => setCreatingFamily(true)}>
-              <LayersIcon className="h-4 w-4" />
-              New Family
-            </Button>
-          </PermissionGuard>
           <PermissionGuard method="POST" path="/products">
-            <Button nativeButton={false} render={<Link to="/products/new" />}>
+            <Button onClick={() => setCreating(true)}>
               <PlusIcon className="h-4 w-4" />
-              Add Product
+              New Product
             </Button>
           </PermissionGuard>
         </div>
@@ -140,19 +152,11 @@ export function ProductsPage() {
         />
       </DataTable>
 
+      <NewProductDialog open={creating} onOpenChange={setCreating} />
+
       <ProductFamilyDialog
-        family={
-          creatingFamily
-            ? 'new'
-            : editingFamilyId && editingFamily
-              ? editingFamily
-              : null
-        }
-        onOpenChange={(open) => {
-          if (open) return
-          setCreatingFamily(false)
-          setEditingFamilyId(null)
-        }}
+        family={editingFamily}
+        onOpenChange={(open) => !open && setEditingFamily(null)}
       />
 
       <ReorderLevelsDialog

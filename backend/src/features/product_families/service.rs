@@ -202,6 +202,44 @@ mod tests {
         assert_eq!(family.override_count, 0);
         assert_eq!(prices().await[1].1, 22.0);
 
+        // The grouped table pages by family, with the variants nested, and
+        // a search for a variant's SKU finds its family.
+        sqlx::query("INSERT INTO products(name,unit_price) VALUES('Cap',5)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let params = |value: serde_json::Value| {
+            let raw: crate::list::RawListParams = serde_json::from_value(value).unwrap();
+            crate::list::parse(raw).unwrap()
+        };
+        let page = crate::features::products::service::list_groups(
+            &state,
+            &params(json!({ "perPage": 10 })),
+        )
+        .await
+        .unwrap();
+        let rows: Vec<(&str, &str, usize)> = page
+            .data
+            .iter()
+            .map(|row| (row.kind.as_str(), row.name.as_str(), row.variants.len()))
+            .collect();
+        assert_eq!(rows, vec![("product", "Cap", 0), ("family", "Shemagh", 2)]);
+        assert_eq!(page.data[1].total_quantity, 4.0);
+        let found = crate::features::products::service::list_groups(
+            &state,
+            &params(json!({
+                "perPage": 10,
+                "filters": json!([
+                    { "id": "name", "value": "SH-S", "variant": "text", "operator": "iLike" }
+                ])
+                .to_string(),
+            })),
+        )
+        .await
+        .unwrap();
+        assert_eq!(found.data.len(), 1);
+        assert_eq!(found.data[0].name, "Shemagh");
+
         // Names are unique ignoring case.
         let shouting: CreateProductFamilyInput =
             serde_json::from_value(json!({ "name": "SHEMAGH", "unitPrice": 1 })).unwrap();

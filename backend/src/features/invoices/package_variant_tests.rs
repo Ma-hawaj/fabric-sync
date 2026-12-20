@@ -136,7 +136,8 @@ async fn the_catalog_lists_a_family_item_with_its_variants(db: PgPool) {
         .iter()
         .map(|v| (v.name.as_str(), v.unit_price))
         .collect();
-    assert_eq!(variants, vec![("Shemagh L", 20.0), ("Shemagh S", 10.0)]);
+    // Sizes are offered in the order they were made (S before L), not by name.
+    assert_eq!(variants, vec![("Shemagh S", 10.0), ("Shemagh L", 20.0)]);
 
     // A package edit that leaves the contents alone keeps the family item.
     packages::service::update_package(
@@ -280,7 +281,7 @@ async fn an_edit_can_swap_a_size_and_keeps_the_other_shares(db: PgPool) {
         .iter()
         .map(|v| v.name.as_str())
         .collect();
-    assert_eq!(offered, vec!["Shemagh L", "Shemagh M", "Shemagh S"]);
+    assert_eq!(offered, vec!["Shemagh S", "Shemagh M", "Shemagh L"]);
     assert!(package
         .products
         .iter()

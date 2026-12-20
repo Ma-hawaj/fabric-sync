@@ -2271,7 +2271,7 @@ pub async fn edit_packages<'e>(
                             'productId', v.id,
                             'name', v.name,
                             'unitPrice', COALESCE(v.unit_price, f.unit_price)
-                        ) ORDER BY v.name), '[]')
+                        ) ORDER BY v.id), '[]')
                         FROM products v
                         WHERE v.family_id = f.id
                           AND (v.is_active OR EXISTS (
