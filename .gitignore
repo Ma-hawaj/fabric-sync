@@ -11,5 +11,5 @@
 __pycache__/
 *.pyc
 
-# Database dumps from scripts/pg_dump.py contain customer data.
+# Database dumps from scripts/pg_dump.sh contain customer data.
 /backups/

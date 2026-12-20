@@ -256,15 +256,15 @@ services:
     networks:
       - zitadel
 
-  # Python tools container for scripts/ (pg_dump.py, the ingest scripts).
-  # Only runs on demand:
-  #   docker compose run --rm scripts python scripts/pg_dump.py
-  # Override DATABASE_URL with -e to point a script at another server.
-  scripts:
-    build:
-      context: ./scripts
+  # Database dump on demand, in the stock Postgres image (its pg_dump
+  # matches the server, nothing to build). Writes to backups/:
+  #   docker compose run --rm pg-dump [pg_dump options]
+  # Override DATABASE_URL with -e to dump another server. See scripts/pg_dump.sh.
+  pg-dump:
+    image: ${POSTGRES_IMAGE}
     profiles:
       - tools
+    entrypoint: ["sh", "/work/scripts/pg_dump.sh"]
     environment:
       DATABASE_URL: postgresql://${POSTGRES_ADMIN_USER}:${POSTGRES_ADMIN_PASSWORD}@postgres:5432/fabric_sync
     volumes:
