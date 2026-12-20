@@ -7,10 +7,11 @@
 -- intentional clear or replacement by staff is preserved on later runs.
 -- Thobe types are text-only choices and have no image backfill.
 
--- Thobe types: Upline (+BHD 5), S.C.F.P (+BHD 3) and Hezazi / الحجازي
--- (+BHD 2) carry a surcharge; reruns preserve staff-managed prices.
+-- Thobe types: 9 Model, Upline and Thobx (+BHD 5), S.C.F.P (+BHD 3) and
+-- Hezazi / الحجازي (+BHD 2) carry a surcharge. Other surcharges are set in
+-- the price backfill further down.
 INSERT INTO design_options (category, slug, label, sort_order, cost) VALUES
-    ('thob_type', '9-model', '9 Model', 1, 0.00),
+    ('thob_type', '9-model', '9 Model', 1, 5.00),
     ('thob_type', 'upline', 'Upline', 2, 5.00),
     ('thob_type', 's-c-f-p', 'S.C.F.P', 3, 3.00),
     ('thob_type', 'back-chepsa', 'Back Chepsa', 4, 0.00),
@@ -22,7 +23,7 @@ INSERT INTO design_options (category, slug, label, sort_order, cost) VALUES
     ('thob_type', 'normal', 'Normal', 10, 0.00),
     ('thob_type', 'b-h-t-v', 'B.H.T.V', 11, 0.00),
     ('thob_type', 'hezazi', 'Hezazi', 12, 2.00),
-    ('thob_type', 'thobx', 'Thobx', 13, 0.00) ON CONFLICT (category, slug) DO NOTHING;
+    ('thob_type', 'thobx', 'Thobx', 13, 5.00) ON CONFLICT (category, slug) DO NOTHING;
 
 INSERT INTO design_options (category, slug, label, sort_order) VALUES
     ('neck', '1', '1', 1),
@@ -105,7 +106,7 @@ INSERT INTO design_options (category, slug, label, sort_order) VALUES
     ('patti', 'zip-street', 'Zip Street', 19),
     ('patti', 'no-canvas-no-stitching-show-button', 'No Canvas , No Stitching = Show Button', 20) ON CONFLICT (category, slug) DO NOTHING;
 
--- EMD options start at BHD 7; reruns preserve staff-managed prices.
+-- EMD options start at BHD 7.
 INSERT INTO design_options (category, slug, label, sort_order, cost) VALUES
     ('emd', '1', '1', 1, 7.00),
     ('emd', '2', '2', 2, 7.00),
@@ -131,7 +132,7 @@ INSERT INTO design_options (category, slug, label, sort_order, cost) VALUES
     ('emd', '22', '22', 22, 7.00),
     ('emd', 'Zik Zak', 'Zik Zak', 23, 17.00),
     ('emd', 'B.H.TV', 'B.H.TV', 24, 17.00),
-    ('emd', 'Bisht', 'Bisht', 25, 7.00),
+    ('emd', 'Bisht', 'Bisht', 25, 17.00),
     ('emd', 'Q.Q.Q Sayed', 'Q.Q.Q Sayed', 26, 45.00),
     ('emd', 'Q.Q.Q TV', 'Q.Q.Q TV', 27, 45.00) ON CONFLICT (category, slug) DO NOTHING;
 
@@ -142,6 +143,34 @@ INSERT INTO design_options (category, slug, label, sort_order) VALUES
     ('side_pocket', 'type-4', '4', 4),
     ('side_pocket', 'type-5', '5', 5),
     ('side_pocket', 'type-6', '6', 6) ON CONFLICT (category, slug) DO NOTHING;
+
+-- Surcharges. Each row is (category, slug, price, previously seeded price):
+-- a row still at its previously seeded price is moved to the new one, so a
+-- catalog seeded before these prices existed picks them up, while a price
+-- staff have since changed is left alone. Neck options with a T variant
+-- (N.1.T / N.2.T) cost BHD 2 extra.
+UPDATE design_options d
+SET cost = v.cost
+FROM (VALUES
+    ('thob_type', '9-model', 5.00, 0.00),
+    ('thob_type', 'upline', 5.00, 0.00),
+    ('thob_type', 'thobx', 5.00, 0.00),
+    ('thob_type', 's-c-f-p', 3.00, 0.00),
+    ('thob_type', 'hezazi', 2.00, 0.00),
+    ('neck', '1-n-1-t', 2.00, 0.00),
+    ('neck', '3-n-2-t', 2.00, 0.00),
+    ('neck', '5-n-2-t', 2.00, 0.00),
+    ('neck', '7-n-1-t', 2.00, 0.00),
+    ('front_pocket', 'cross-clip', 2.00, 0.00),
+    ('front_pocket', 'round-clip', 2.00, 0.00),
+    ('front_pocket', 'straight-clip', 2.00, 0.00),
+    ('front_pocket', 'v-clip', 2.00, 0.00),
+    ('patti', 'zip-thobx-steel', 3.00, 0.00),
+    ('emd', 'Bisht', 17.00, 7.00)
+) AS v (category, slug, cost, seeded_cost)
+WHERE d.category = v.category
+  AND d.slug = v.slug
+  AND d.cost = v.seeded_cost;
 
 -- Preselected choices on a new order: Normal thobe type, Normal front pocket,
 -- Open sleeve. Only applied to a category that has no default yet, so a
