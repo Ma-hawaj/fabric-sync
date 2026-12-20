@@ -256,25 +256,6 @@ services:
     networks:
       - zitadel
 
-  # Database dump on demand, in the stock Postgres image (its pg_dump
-  # matches the server, nothing to build). Writes to backups/:
-  #   docker compose run --rm pg-dump [pg_dump options]
-  # Override DATABASE_URL with -e to dump another server. See scripts/pg_dump.sh.
-  pg-dump:
-    image: ${POSTGRES_IMAGE}
-    profiles:
-      - tools
-    entrypoint: ["sh", "/work/scripts/pg_dump.sh"]
-    environment:
-      DATABASE_URL: postgresql://${POSTGRES_ADMIN_USER}:${POSTGRES_ADMIN_PASSWORD}@postgres:5432/fabric_sync
-    volumes:
-      - ./:/work
-    depends_on:
-      postgres:
-        condition: service_healthy
-    networks:
-      - zitadel
-
   otel-collector:
     image: ${OTEL_COLLECTOR_IMAGE}
     restart: unless-stopped
