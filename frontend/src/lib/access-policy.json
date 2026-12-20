@@ -116,6 +116,21 @@
   },
   {
     "method": "GET",
+    "path": "/product-families",
+    "roles": ["sales", "inventory"]
+  },
+  {
+    "method": "POST",
+    "path": "/product-families",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "PATCH",
+    "path": "/product-families/:id",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "GET",
     "path": "/stock-movements",
     "roles": ["inventory"]
   },

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE product_families\n        SET name = COALESCE($2, name), unit_price = COALESCE($3::float8, unit_price)\n        WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "81a9fbed4f4541cbd4313de3586c0c484f7dac51d43c10bafc28f179e0418107"
+}

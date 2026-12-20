@@ -57,7 +57,12 @@ fn validate_contents(
         if line.quantity < 0.01 || validate_amount(line.quantity).is_err() {
             return reject("a package product needs a quantity greater than zero");
         }
-        if !seen.insert(line.product_id) {
+        let item = match (line.product_id, line.family_id) {
+            (Some(product_id), None) => product_id,
+            (None, Some(family_id)) => family_id,
+            _ => return reject("a package item names either a product or a product family"),
+        };
+        if !seen.insert(item) {
             return reject("list each product once and raise its quantity instead");
         }
     }
@@ -129,6 +134,7 @@ pub async fn update_package(
             .iter()
             .map(|line| PackageProductInput {
                 product_id: line.product_id,
+                family_id: line.family_id,
                 quantity: line.quantity,
             })
             .collect()
@@ -166,7 +172,16 @@ mod tests {
 
     fn product(id: u128, quantity: f64) -> PackageProductInput {
         PackageProductInput {
-            product_id: Uuid::from_u128(id),
+            product_id: Some(Uuid::from_u128(id)),
+            family_id: None,
+            quantity,
+        }
+    }
+
+    fn family(id: u128, quantity: f64) -> PackageProductInput {
+        PackageProductInput {
+            product_id: None,
+            family_id: Some(Uuid::from_u128(id)),
             quantity,
         }
     }
@@ -179,6 +194,7 @@ mod tests {
     fn accepts_products_with_a_thobe() {
         let any = FabricPriceRange::default();
         assert!(validate_contents(30.0, 1, &[product(1, 2.0)], any).is_ok());
+        assert!(validate_contents(30.0, 0, &[product(1, 1.0), family(2, 2.0)], any).is_ok());
     }
 
     #[test]
@@ -230,6 +246,27 @@ mod tests {
             validate_contents(30.0, -1, &[product(1, 1.0)], any),
             validate_contents(30.0, 0, &[product(1, 0.0)], any),
             validate_contents(30.0, 0, &[product(1, 1.0), product(1, 1.0)], any),
+            validate_contents(30.0, 0, &[family(1, 1.0), family(1, 1.0)], any),
+            validate_contents(
+                30.0,
+                0,
+                &[PackageProductInput {
+                    product_id: Some(Uuid::from_u128(1)),
+                    family_id: Some(Uuid::from_u128(2)),
+                    quantity: 1.0,
+                }],
+                any,
+            ),
+            validate_contents(
+                30.0,
+                0,
+                &[PackageProductInput {
+                    product_id: None,
+                    family_id: None,
+                    quantity: 1.0,
+                }],
+                any,
+            ),
             validate_contents(30.0, 1, &[], range(Some(-1.0), None)),
             validate_contents(30.0, 1, &[], range(Some(40.0), Some(20.0))),
         ] {

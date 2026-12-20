@@ -6,13 +6,16 @@ use std::collections::{HashMap, HashSet};
 
 use uuid::Uuid;
 
-use crate::{error::AppError, features::packages::types::FabricPriceRange};
+use crate::{
+    error::AppError,
+    features::{packages::types::FabricPriceRange, products},
+};
 
 use super::{
     repository,
     types::{
-        CreateInvoiceInput, CreateProductLineInput, InvoiceEditPackage, MaterialSource,
-        SavedOrderPricing,
+        CreateInvoiceInput, CreatePackageLineInput, CreateProductLineInput, InvoiceEditPackage,
+        MaterialSource, SavedOrderPricing,
     },
 };
 
@@ -29,15 +32,51 @@ struct Terms {
     name: String,
     price: f64,
     thobe_count: i64,
-    products: Vec<(Uuid, f64)>,
-    /// The share each product line was sold at, for a package kept from the
-    /// invoice; `None` for one sold from the catalog now.
-    product_shares: Option<Vec<f64>>,
+    items: Vec<TermItem>,
     /// The invoice's own package row, for a package kept through an edit.
     original_package_id: Option<Uuid>,
     fabric_price: FabricPriceRange,
     /// Fabrics already on the invoice stay allowed through a repricing.
     kept_material_ids: Vec<Uuid>,
+}
+
+/// One item of a package: an exact product, or a quantity of any variant of
+/// a family, chosen at the sale.
+enum TermItem {
+    Product {
+        product_id: Uuid,
+        quantity: f64,
+        /// The share it was sold at, for a package kept from the invoice.
+        kept_share: Option<f64>,
+    },
+    Family {
+        family_id: Uuid,
+        name: String,
+        quantity: f64,
+        /// The variants it was sold as, with their shares, for a package
+        /// kept from the invoice; empty for one sold from the catalog now.
+        kept: Vec<KeptVariant>,
+    },
+}
+
+#[derive(Clone, Copy)]
+struct KeptVariant {
+    product_id: Uuid,
+    quantity: f64,
+    share: f64,
+}
+
+/// A product line a package expands into, before it is priced.
+struct Expanded {
+    product_id: Uuid,
+    quantity: f64,
+    family_id: Option<Uuid>,
+    kept_share: Option<f64>,
+}
+
+/// Quantities are NUMERIC(10, 2), so two hundredths apart is a difference.
+fn same_quantity(a: f64, b: f64) -> bool {
+    (a - b).abs() < 0.005
 }
 
 fn bad_request(message: impl Into<String>) -> AppError {
@@ -120,10 +159,6 @@ async fn catalog_terms(
             k.price::float8 AS "price!",
             k.thobe_count,
             k.is_active,
-            ARRAY(SELECT product_id FROM package_products
-                  WHERE package_id = k.id ORDER BY id) AS "product_ids!",
-            ARRAY(SELECT quantity::float8 FROM package_products
-                  WHERE package_id = k.id ORDER BY id) AS "quantities!: Vec<f64>",
             k.min_fabric_price::float8 AS min_fabric_price,
             k.max_fabric_price::float8 AS max_fabric_price
         FROM packages k
@@ -133,6 +168,41 @@ async fn catalog_terms(
     )
     .fetch_all(&mut **tx)
     .await?;
+    let items = sqlx::query!(
+        r#"
+        SELECT
+            kp.package_id,
+            kp.product_id,
+            kp.family_id,
+            f.name AS "family_name?",
+            kp.quantity::float8 AS "quantity!"
+        FROM package_products kp
+        LEFT JOIN product_families f ON f.id = kp.family_id
+        WHERE kp.package_id = ANY($1)
+        ORDER BY kp.id
+        "#,
+        ids,
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    let mut by_package: HashMap<Uuid, Vec<TermItem>> = HashMap::new();
+    for item in items {
+        let term = match (item.product_id, item.family_id) {
+            (Some(product_id), _) => TermItem::Product {
+                product_id,
+                quantity: item.quantity,
+                kept_share: None,
+            },
+            (None, Some(family_id)) => TermItem::Family {
+                family_id,
+                name: item.family_name.unwrap_or_default(),
+                quantity: item.quantity,
+                kept: Vec::new(),
+            },
+            (None, None) => continue,
+        };
+        by_package.entry(item.package_id).or_default().push(term);
+    }
     Ok(rows
         .into_iter()
         .map(|row| {
@@ -140,8 +210,7 @@ async fn catalog_terms(
                 name: row.name,
                 price: row.price,
                 thobe_count: row.thobe_count.into(),
-                products: row.product_ids.into_iter().zip(row.quantities).collect(),
-                product_shares: None,
+                items: by_package.remove(&row.id).unwrap_or_default(),
                 original_package_id: None,
                 fabric_price: FabricPriceRange {
                     min: row.min_fabric_price,
@@ -152,6 +221,177 @@ async fn catalog_terms(
             (row.id, (terms, row.is_active))
         })
         .collect())
+}
+
+/// The package as it was sold: exact lines keep their shares, and the lines
+/// chosen for an "any variant of" item are gathered back into that item.
+fn kept_terms(old: &InvoiceEditPackage) -> Terms {
+    let mut items: Vec<TermItem> = Vec::new();
+    for line in &old.products {
+        let Some(family_id) = line.family_id else {
+            items.push(TermItem::Product {
+                product_id: line.product_id,
+                quantity: line.quantity,
+                kept_share: Some(line.share_total),
+            });
+            continue;
+        };
+        let kept = KeptVariant {
+            product_id: line.product_id,
+            quantity: line.quantity,
+            share: line.share_total,
+        };
+        let existing = items.iter_mut().find_map(|item| match item {
+            TermItem::Family {
+                family_id: id,
+                quantity,
+                kept,
+                ..
+            } if *id == family_id => Some((quantity, kept)),
+            _ => None,
+        });
+        match existing {
+            Some((quantity, variants)) => {
+                *quantity += line.quantity;
+                variants.push(kept);
+            }
+            None => items.push(TermItem::Family {
+                family_id,
+                name: old
+                    .families
+                    .iter()
+                    .find(|family| family.family_id == family_id)
+                    .map(|family| family.name.clone())
+                    .unwrap_or_else(|| line.name.clone()),
+                quantity: line.quantity,
+                kept: vec![kept],
+            }),
+        }
+    }
+    Terms {
+        name: old.name.clone(),
+        price: old.price,
+        thobe_count: old.thobe_count,
+        items,
+        original_package_id: Some(old.original_package_id),
+        fabric_price: FabricPriceRange {
+            min: old.min_fabric_price,
+            max: old.max_fabric_price,
+        },
+        kept_material_ids: old.kept_material_ids.clone(),
+    }
+}
+
+/// A product a variant choice names, as the catalog holds it now.
+struct ChoiceProduct {
+    family_id: Option<Uuid>,
+    is_active: bool,
+}
+
+/// Turns a package's items into product lines, taking each "any variant of"
+/// item from the sale's choices. A kept package with no choice for an item
+/// keeps the variants it was sold as.
+fn expand(
+    terms: &Terms,
+    line: &CreatePackageLineInput,
+    catalog: &HashMap<Uuid, ChoiceProduct>,
+) -> Result<Vec<Expanded>, AppError> {
+    for choice in &line.choices {
+        let known = terms.items.iter().any(
+            |item| matches!(item, TermItem::Family { family_id, .. } if *family_id == choice.family_id),
+        );
+        if !known {
+            return Err(bad_request(format!(
+                "{} has no item to choose a variant for",
+                terms.name
+            )));
+        }
+        if choice.quantity < 0.01 {
+            return Err(bad_request("a chosen variant needs a quantity"));
+        }
+    }
+
+    let mut lines = Vec::new();
+    for item in &terms.items {
+        match item {
+            TermItem::Product {
+                product_id,
+                quantity,
+                kept_share,
+            } => lines.push(Expanded {
+                product_id: *product_id,
+                quantity: *quantity,
+                family_id: None,
+                kept_share: *kept_share,
+            }),
+            TermItem::Family {
+                family_id,
+                name,
+                quantity,
+                kept,
+            } => {
+                let chosen: Vec<_> = line
+                    .choices
+                    .iter()
+                    .filter(|choice| choice.family_id == *family_id)
+                    .collect();
+                if chosen.is_empty() {
+                    if kept.is_empty() {
+                        return Err(bad_request(format!(
+                            "choose which {name} goes in {}",
+                            terms.name
+                        )));
+                    }
+                    lines.extend(kept.iter().map(|old| Expanded {
+                        product_id: old.product_id,
+                        quantity: old.quantity,
+                        family_id: Some(*family_id),
+                        kept_share: Some(old.share),
+                    }));
+                    continue;
+                }
+                let total: f64 = chosen.iter().map(|choice| choice.quantity).sum();
+                if !same_quantity(total, *quantity) {
+                    return Err(bad_request(format!(
+                        "{} needs {quantity} {name}; {total} chosen",
+                        terms.name
+                    )));
+                }
+                // The same variant chosen twice is one line.
+                let mut merged: Vec<(Uuid, f64)> = Vec::new();
+                for choice in chosen {
+                    match merged.iter_mut().find(|(id, _)| *id == choice.product_id) {
+                        Some((_, quantity)) => *quantity += choice.quantity,
+                        None => merged.push((choice.product_id, choice.quantity)),
+                    }
+                }
+                for (product_id, chosen_quantity) in merged {
+                    let old = kept.iter().find(|old| old.product_id == product_id);
+                    let allowed = catalog.get(&product_id).is_some_and(|product| {
+                        product.family_id == Some(*family_id)
+                            && (product.is_active || old.is_some())
+                    });
+                    if !allowed {
+                        return Err(bad_request(format!(
+                            "choose a {name} variant that is still sold for {}",
+                            terms.name
+                        )));
+                    }
+                    // A variant kept at the same quantity keeps its share, so
+                    // swapping one size leaves the others' money where it was.
+                    lines.push(Expanded {
+                        product_id,
+                        quantity: chosen_quantity,
+                        family_id: Some(*family_id),
+                        kept_share: old
+                            .filter(|old| same_quantity(old.quantity, chosen_quantity))
+                            .map(|old| old.share),
+                    });
+                }
+            }
+        }
+    }
+    Ok(lines)
 }
 
 /// Checks each package against its terms, appends its product lines to
@@ -197,73 +437,69 @@ pub async fn resolve_packages(
         .filter(|line| line.original_package_id.is_none())
         .map(|line| line.package_id)
         .collect();
-    let catalog = catalog_terms(tx, &new_ids).await?;
+    let mut catalog = catalog_terms(tx, &new_ids).await?;
     let mut terms = Vec::with_capacity(input.packages.len());
     for line in &input.packages {
         terms.push(match line.original_package_id {
             // Kept from the invoice itself, so later catalog edits or a
             // retirement do not change what was already sold.
-            Some(original) => {
-                let old = saved
+            Some(original) => kept_terms(
+                saved
                     .iter()
                     .find(|s| s.original_package_id == original)
-                    .expect("checked above");
-                Terms {
-                    name: old.name.clone(),
-                    price: old.price,
-                    thobe_count: old.thobe_count,
-                    products: old
-                        .products
-                        .iter()
-                        .map(|p| (p.product_id, p.quantity))
-                        .collect(),
-                    product_shares: Some(old.products.iter().map(|p| p.share_total).collect()),
-                    original_package_id: Some(original),
-                    fabric_price: FabricPriceRange {
-                        min: old.min_fabric_price,
-                        max: old.max_fabric_price,
-                    },
-                    kept_material_ids: old.kept_material_ids.clone(),
-                }
-            }
+                    .expect("checked above"),
+            ),
             None => {
-                let (found, is_active) = catalog.get(&line.package_id).ok_or_else(|| {
+                let (found, is_active) = catalog.remove(&line.package_id).ok_or_else(|| {
                     bad_request(format!("no package with id {}", line.package_id))
                 })?;
                 if !is_active {
                     return Err(bad_request(format!("{} is no longer sold", found.name)));
                 }
-                Terms {
-                    name: found.name.clone(),
-                    price: found.price,
-                    thobe_count: found.thobe_count,
-                    products: found.products.clone(),
-                    product_shares: None,
-                    original_package_id: None,
-                    fabric_price: found.fabric_price,
-                    kept_material_ids: Vec::new(),
-                }
+                found
             }
         });
     }
 
-    let product_ids: Vec<Uuid> = terms
+    let chosen_ids: Vec<Uuid> = input
+        .packages
         .iter()
-        .flat_map(|t| t.products.iter().map(|(id, _)| *id))
+        .flat_map(|line| line.choices.iter().map(|choice| choice.product_id))
         .collect();
-    let list_prices: HashMap<Uuid, f64> = if product_ids.is_empty() {
+    let choice_catalog: HashMap<Uuid, ChoiceProduct> = if chosen_ids.is_empty() {
         HashMap::new()
     } else {
         sqlx::query!(
-            r#"SELECT id, unit_price::float8 AS "unit_price!" FROM products WHERE id = ANY($1)"#,
-            &product_ids,
+            "SELECT id, family_id, is_active FROM products WHERE id = ANY($1)",
+            &chosen_ids,
         )
         .fetch_all(&mut **tx)
         .await?
         .into_iter()
-        .map(|row| (row.id, row.unit_price))
+        .map(|row| {
+            (
+                row.id,
+                ChoiceProduct {
+                    family_id: row.family_id,
+                    is_active: row.is_active,
+                },
+            )
+        })
         .collect()
     };
+    let expanded = input
+        .packages
+        .iter()
+        .zip(&terms)
+        .map(|(line, terms)| expand(terms, line, &choice_catalog))
+        .collect::<Result<Vec<_>, _>>()?;
+
+    let product_ids: Vec<Uuid> = expanded
+        .iter()
+        .flatten()
+        .map(|line| line.product_id)
+        .collect();
+    let list_prices = products::repository::effective_prices(tx, &product_ids).await?;
 
     let material_ids: Vec<Uuid> = input
         .customers
@@ -287,7 +523,9 @@ pub async fn resolve_packages(
     };
 
     let mut sold = Vec::with_capacity(terms.len());
-    for (index, (line, terms)) in input.packages.iter().zip(terms).enumerate() {
+    for (index, ((line, terms), lines)) in
+        input.packages.iter().zip(terms).zip(expanded).enumerate()
+    {
         let mut values = Vec::new();
         for order in input.customers.iter().flat_map(|c| &c.orders) {
             if order.package_index != Some(index) {
@@ -324,13 +562,10 @@ pub async fn resolve_packages(
                 terms.name, terms.thobe_count
             )));
         }
-        for (position, (product_id, quantity)) in terms.products.iter().enumerate() {
-            let value = list_prices.get(product_id).copied().unwrap_or(0.0) * quantity;
-            let kept_share = terms
-                .product_shares
-                .as_ref()
-                .and_then(|shares| shares.get(position).copied());
-            values.push((value, kept_share));
+        for product in &lines {
+            let value =
+                list_prices.get(&product.product_id).copied().unwrap_or(0.0) * product.quantity;
+            values.push((value, product.kept_share));
         }
 
         let mut shares = allocate_keeping(terms.price, &values).into_iter();
@@ -339,19 +574,20 @@ pub async fn resolve_packages(
                 order.price = shares.next().expect("one share per line");
             }
         }
-        for (product_id, quantity) in terms.products {
+        for product in lines {
             let share = shares.next().expect("one share per line");
             let branch_id = line.branch_id.ok_or_else(|| {
                 bad_request(format!("pick where {}'s products come from", terms.name))
             })?;
             input.products.push(CreateProductLineInput {
                 original_item_id: None,
-                product_id,
-                quantity,
-                unit_price: (share / quantity * 100.0).round() / 100.0,
+                product_id: product.product_id,
+                quantity: product.quantity,
+                unit_price: (share / product.quantity * 100.0).round() / 100.0,
                 branch_id,
                 package_index: Some(index),
                 share_total: Some(share),
+                package_family_id: product.family_id,
             });
         }
         sold.push(SoldPackage {

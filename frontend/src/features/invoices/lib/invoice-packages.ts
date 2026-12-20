@@ -5,6 +5,7 @@ import type {
   InvoiceOrderDraft,
   InvoicePackageDraft,
 } from '../types/invoice-form'
+import type { InvoiceEditPackage } from '../types/invoice-edit'
 import type { DesignDefaults } from './design-slots'
 
 /** The package's terms are copied onto the draft, so the form needs no lookup. */
@@ -19,15 +20,85 @@ export function createPackageDraft(
     price: item.price,
     thobeCount: item.thobeCount,
     branchId,
-    products: item.products.map(({ productId, name, quantity }) => ({
-      productId,
-      name,
-      quantity,
-    })),
+    products: item.products.flatMap(({ productId, name, quantity }) =>
+      productId ? [{ productId, name, quantity }] : [],
+    ),
+    families: item.products.flatMap((line) =>
+      line.familyId
+        ? [
+            {
+              familyId: line.familyId,
+              name: line.name,
+              quantity: line.quantity,
+              variants: line.variants ?? [],
+              picks: emptyPicks(line.quantity),
+            },
+          ]
+        : [],
+    ),
     minFabricPrice: item.minFabricPrice,
     maxFabricPrice: item.maxFabricPrice,
     keptMaterialIds: [],
   }
+}
+
+/** One pick per piece; a fractional quantity is picked as one. */
+function emptyPicks(quantity: number): string[] {
+  return Array.from(
+    { length: Number.isInteger(quantity) ? quantity : 1 },
+    () => '',
+  )
+}
+
+/**
+ * The picks as the API's choices: each piece is one of the item's quantity,
+ * so pieces of the same size add up (a fractional item is one pick).
+ */
+export function packageChoices(item: InvoicePackageDraft) {
+  return item.families.flatMap((family) => {
+    const each = family.quantity / Math.max(family.picks.length, 1)
+    const totals = new Map<string, number>()
+    for (const pick of family.picks) {
+      if (pick) totals.set(pick, (totals.get(pick) ?? 0) + each)
+    }
+    return [...totals].map(([productId, quantity]) => ({
+      familyId: family.familyId,
+      productId,
+      quantity,
+    }))
+  })
+}
+
+/**
+ * The sold package back as a draft: exact lines stay products, lines chosen
+ * for an "any size of" item become that item's picks again.
+ */
+export function packageDraftFromEdit(
+  item: InvoiceEditPackage,
+): Pick<InvoicePackageDraft, 'products' | 'families'> {
+  const products = item.products
+    .filter((line) => !line.familyId)
+    .map(({ productId, name, quantity }) => ({ productId, name, quantity }))
+  const families = (item.families ?? []).map((family) => {
+    const lines = item.products.filter(
+      (line) => line.familyId === family.familyId,
+    )
+    const quantity = lines.reduce((sum, line) => sum + line.quantity, 0)
+    const whole = lines.every((line) => Number.isInteger(line.quantity))
+    const picks = whole
+      ? lines.flatMap((line) =>
+          Array.from({ length: line.quantity }, () => line.productId),
+        )
+      : lines.slice(0, 1).map((line) => line.productId)
+    return {
+      familyId: family.familyId,
+      name: family.name,
+      quantity,
+      variants: family.variants,
+      picks,
+    }
+  })
+  return { products, families }
 }
 
 // What staff can enter on an order. Price, urgent charge and the stock and

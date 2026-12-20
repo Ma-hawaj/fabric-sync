@@ -12,6 +12,9 @@ export interface UpdateProductInput {
   sku?: string | null
   unitPrice?: number
   isActive?: boolean
+  familyId?: string
+  removeFromFamily?: boolean
+  followFamilyPrice?: boolean
   entries?: { locationId: string; quantity: number }[]
 }
 
@@ -43,6 +46,7 @@ export function useUpdateProduct() {
       // each holds an envelope rather than a bare array, so there is no
       // single list to splice into. Prefix matching refreshes them all.
       void queryClient.invalidateQueries({ queryKey: ['products'] })
+      void queryClient.invalidateQueries({ queryKey: ['product-families'] })
     },
   })
 }

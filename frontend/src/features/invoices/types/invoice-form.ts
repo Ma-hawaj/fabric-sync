@@ -1,3 +1,4 @@
+import type { PackageVariant } from '@/features/packages/types/package'
 import type { ReactFormExtendedApi } from '@tanstack/react-form'
 import { createEmptyMeasurement } from '@/features/customers/types/measurement-form'
 import type { MeasurementDraft } from '@/features/customers/types/measurement-form'
@@ -26,12 +27,25 @@ export interface InvoicePackageDraft {
   thobeCount: number
   /** Where its products come off the shelf. */
   branchId: string
+  /** Its exact products. */
   products: Array<{ productId: string; name: string; quantity: number }>
+  /** Its "any size of" items, with the size picked for each piece. */
+  families: InvoicePackageFamilyDraft[]
   /** The normal-price range its thobe fabrics qualify by. */
   minFabricPrice: number | null
   maxFabricPrice: number | null
   /** Fabrics already on a saved sale, selectable whatever they cost now. */
   keptMaterialIds: string[]
+}
+
+/** An "any size of" item of a package on this invoice. */
+export interface InvoicePackageFamilyDraft {
+  familyId: string
+  name: string
+  quantity: number
+  variants: PackageVariant[]
+  /** The variant picked for each piece, `''` until one is. */
+  picks: string[]
 }
 
 export interface InvoiceOrderDraft {

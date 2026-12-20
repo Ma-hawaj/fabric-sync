@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        INSERT INTO products (name, sku, unit_price)\n        VALUES ($1, $2, $3::float8)\n        RETURNING id\n        ",
+  "query": "\n        INSERT INTO products (name, sku, family_id, unit_price)\n        VALUES ($1, $2, $3, $4::float8)\n        RETURNING id\n        ",
   "describe": {
     "columns": [
       {
@@ -13,6 +13,7 @@
       "Left": [
         "Text",
         "Text",
+        "Uuid",
         "Float8"
       ]
     },
@@ -20,5 +21,5 @@
       false
     ]
   },
-  "hash": "febf30ded5cec260e5b6bd952a6380bd90df315c14e96c769832c6ce8509b5c7"
+  "hash": "eead35d855042a6270b6921e31741e70ea6e6c6ccf7e07021ba1be16e8ab2270"
 }

@@ -362,6 +362,21 @@ export const invoiceFormSchema = z
             quantity: z.number(),
           }),
         ),
+        families: z.array(
+          z.object({
+            familyId: z.string(),
+            name: z.string(),
+            quantity: z.number(),
+            variants: z.array(
+              z.object({
+                productId: z.string(),
+                name: z.string(),
+                unitPrice: z.number(),
+              }),
+            ),
+            picks: z.array(z.string()),
+          }),
+        ),
         minFabricPrice: z.number().nullable(),
         maxFabricPrice: z.number().nullable(),
         keptMaterialIds: z.array(z.string()),
@@ -440,13 +455,30 @@ export const invoiceFormSchema = z
       (customer) => customer.orders.length > 0,
     )
     value.packages.forEach((item, index) => {
-      if (item.products.length && !item.branchId) {
+      if ((item.products.length || item.families.length) && !item.branchId) {
         ctx.addIssue({
           code: 'custom',
           message: 'Pick where this package’s products come from.',
           path: ['packages', index, 'branchId'],
         })
       }
+      item.families.forEach((family, familyIndex) => {
+        family.picks.forEach((pick, pickIndex) => {
+          if (pick) return
+          ctx.addIssue({
+            code: 'custom',
+            message: `Pick a size of ${family.name}.`,
+            path: [
+              'packages',
+              index,
+              'families',
+              familyIndex,
+              'picks',
+              pickIndex,
+            ],
+          })
+        })
+      })
       let thobes = 0
       value.customers.forEach((customer, customerIndex) => {
         customer.orders.forEach((order, orderIndex) => {

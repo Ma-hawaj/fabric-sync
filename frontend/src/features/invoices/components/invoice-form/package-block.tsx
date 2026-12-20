@@ -84,7 +84,7 @@ export function PackageBlock({
         </div>
       </div>
 
-      {item.products.length > 0 && (
+      {(item.products.length > 0 || item.families.length > 0) && (
         <form.Field name={`${base}.branchId` as never}>
           {(field: any) => (
             <Field data-invalid={field.state.meta.errors.length > 0}>
@@ -110,6 +110,68 @@ export function PackageBlock({
           )}
         </form.Field>
       )}
+
+      {item.families.map((family, familyIndex) => (
+        <div key={family.familyId} className="space-y-2">
+          <p className="text-xs font-medium text-muted-foreground">
+            {family.name} — pick{' '}
+            {family.picks.length === 1 ? 'the size' : 'a size for each piece'}
+          </p>
+          <div className="grid gap-2 sm:grid-cols-2">
+            {family.picks.map((_, pickIndex) => (
+              <form.Field
+                key={pickIndex}
+                name={
+                  `${base}.families[${familyIndex}].picks[${pickIndex}]` as never
+                }
+              >
+                {(field: any) => {
+                  const options = family.variants.map((variant) => ({
+                    value: variant.productId,
+                    label: variant.name,
+                  }))
+                  const label =
+                    family.picks.length === 1
+                      ? family.name
+                      : `${family.name} ${pickIndex + 1}`
+                  return (
+                    <Field data-invalid={field.state.meta.errors.length > 0}>
+                      <Select
+                        items={options}
+                        value={field.state.value || null}
+                        onValueChange={(value) =>
+                          field.handleChange((value as string | null) ?? '')
+                        }
+                      >
+                        <SelectTrigger
+                          id={field.name}
+                          aria-label={label}
+                          className="w-full"
+                        >
+                          <SelectValue placeholder={`Pick ${label}...`} />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {options.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                              {option.label}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <FieldError errors={field.state.meta.errors} />
+                    </Field>
+                  )
+                }}
+              </form.Field>
+            ))}
+          </div>
+          {family.variants.length === 0 && (
+            <p className="text-xs text-destructive">
+              {family.name} has no sizes on sale.
+            </p>
+          )}
+        </div>
+      ))}
 
       {customers.length > 1 &&
         thobes.map(({ order, customerIndex }, index) => (

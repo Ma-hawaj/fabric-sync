@@ -1,16 +1,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
-import { stockEntriesPayload } from '../lib/product-payload'
+import { createProductPayload } from '../lib/product-payload'
 import type { Product } from '../types/product'
 import type { ProductFormValues } from '../types/product-form'
 
 async function createProduct(values: ProductFormValues): Promise<Product> {
-  const response = await apiClient.post<Product>('/products', {
-    name: values.name,
-    sku: values.sku.trim() || null,
-    unitPrice: values.unitPrice === '' ? 0 : values.unitPrice,
-    entries: stockEntriesPayload(values.entries),
-  })
+  const response = await apiClient.post<Product>(
+    '/products',
+    createProductPayload(values),
+  )
 
   return response.data
 }
@@ -27,6 +25,7 @@ export function useCreateProduct() {
       // each holds an envelope rather than a bare array, so there is no
       // single list to splice into. Prefix matching refreshes them all.
       void queryClient.invalidateQueries({ queryKey: ['products'] })
+      void queryClient.invalidateQueries({ queryKey: ['product-families'] })
     },
   })
 }

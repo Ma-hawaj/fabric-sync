@@ -1,10 +1,25 @@
 import { CURRENCY } from '@/lib/currency'
 
-export interface PackageProduct {
+/** A size or colour an "any variant of" item can be sold as. */
+export interface PackageVariant {
   productId: string
+  name: string
+  unitPrice: number
+}
+
+/**
+ * One item of a package: an exact product (`productId`), or any variant of a
+ * product family (`familyId`), chosen when the package is sold.
+ */
+export interface PackageProduct {
+  productId: string | null
+  familyId?: string | null
+  /** The product's name, or the family's. */
   name: string
   quantity: number
   unitPrice: number
+  /** The family's variants still sold; empty for an exact product. */
+  variants?: PackageVariant[]
 }
 
 /** Thobe fabrics qualify by normal price; `null` leaves that end open. */
@@ -52,10 +67,17 @@ export function fabricRangeLabel({
 export function packageContents(
   item: FabricPriceRange & {
     thobeCount: number
-    products: Array<{ name: string; quantity: number }>
+    products: Array<{
+      name: string
+      quantity: number
+      familyId?: string | null
+    }>
   },
 ): string {
-  const parts = item.products.map((line) => `${line.quantity} × ${line.name}`)
+  const parts = item.products.map(
+    (line) =>
+      `${line.quantity} × ${line.familyId ? `${line.name} (any size)` : line.name}`,
+  )
   if (item.thobeCount > 0) {
     const noun = item.thobeCount === 1 ? 'thobe' : 'thobes'
     parts.unshift(`${item.thobeCount} ${noun} (${fabricRangeLabel(item)})`)

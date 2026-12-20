@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { needsOwnPrice } from '../types/product-form'
 
 // A blank string means "not entered yet" — mirrors NumberInput in
 // types/product-form.ts.
@@ -41,12 +42,14 @@ export const productFormSchema = z
     name: z.string().trim().min(1, 'Enter a product name.'),
     sku: z.string(),
     unitPrice: priceInputSchema,
+    familyId: z.string(),
+    ownPrice: z.boolean(),
     isActive: z.boolean(),
     // Stock is optional — a product can be catalogued before any arrives.
     entries: z.array(stockEntrySchema),
   })
   .superRefine((value, ctx) => {
-    if (value.unitPrice === '') {
+    if (needsOwnPrice(value) && value.unitPrice === '') {
       ctx.addIssue({
         code: 'custom',
         message: 'Enter a price.',

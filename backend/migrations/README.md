@@ -37,6 +37,12 @@ SQLx applies the files in version order:
     part of the baseline: a sold package is an `invoice_packages` row that its
     orders and product lines point back to.
 
+    Product families (`product_families`) group the sizes or colours of a retail
+    product: each variant is a `products` row with `family_id`, and its nullable
+    `unit_price` overrides the family's. A package item names either a product
+    or a family (`package_products.family_id`); the variant chosen at the sale
+    keeps `invoice_items.package_family_id` so an edit can swap it.
+
     The invoice audit trails are part of the baseline too:
     `invoice_edit_events` records invoice creation and each edit (actor,
     timestamp, before/after totals and a field-level JSON diff), and

@@ -24,14 +24,32 @@ const SPEC: ListSpec = ListSpec {
                 SELECT json_agg(
                     json_build_object(
                         'productId', p.id,
-                        'name', p.name,
+                        'familyId', pf.id,
+                        'name', COALESCE(p.name, pf.name),
                         'quantity', kp.quantity,
-                        'unitPrice', p.unit_price
+                        'unitPrice', CASE
+                            WHEN p.id IS NOT NULL THEN COALESCE(p.unit_price, ppf.unit_price)
+                            ELSE pf.unit_price
+                        END,
+                        'variants', COALESCE((
+                            SELECT json_agg(
+                                json_build_object(
+                                    'productId', v.id,
+                                    'name', v.name,
+                                    'unitPrice', COALESCE(v.unit_price, pf.unit_price)
+                                )
+                                ORDER BY v.name
+                            )
+                            FROM products v
+                            WHERE v.family_id = pf.id AND v.is_active
+                        ), '[]')
                     )
-                    ORDER BY p.name
+                    ORDER BY COALESCE(p.name, pf.name)
                 )
                 FROM package_products kp
-                JOIN products p ON p.id = kp.product_id
+                LEFT JOIN products p ON p.id = kp.product_id
+                LEFT JOIN product_families ppf ON ppf.id = p.family_id
+                LEFT JOIN product_families pf ON pf.id = kp.family_id
                 WHERE kp.package_id = k.id
             ), '[]') AS products,
             k.min_fabric_price::float8 AS min_fabric_price,
@@ -141,10 +159,11 @@ pub async fn replace_products(
     .await?;
     for line in products {
         sqlx::query!(
-            r#"INSERT INTO package_products (package_id, product_id, quantity)
-            VALUES ($1, $2, $3::float8)"#,
+            r#"INSERT INTO package_products (package_id, product_id, family_id, quantity)
+            VALUES ($1, $2, $3, $4::float8)"#,
             package_id,
             line.product_id,
+            line.family_id,
             line.quantity,
         )
         .execute(&mut **tx)

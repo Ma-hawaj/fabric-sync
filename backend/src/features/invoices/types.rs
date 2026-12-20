@@ -150,6 +150,9 @@ pub struct CreateProductLineInput {
     pub package_index: Option<usize>,
     #[serde(skip_deserializing)]
     pub share_total: Option<f64>,
+    /// On a packaged line chosen for an "any variant of" item: its family.
+    #[serde(skip_deserializing)]
+    pub package_family_id: Option<Uuid>,
 }
 
 /// A catalog package being sold. Its products are expanded by the server; its
@@ -165,6 +168,19 @@ pub struct CreatePackageLineInput {
     /// Where the package's products come off. Unused by a package without any.
     #[serde(default)]
     pub branch_id: Option<Uuid>,
+    /// The variants chosen for the package's "any variant of" items. Each
+    /// item's chosen quantities add up to its quantity. A kept package may
+    /// leave an item out to keep the variants it was sold as.
+    #[serde(default)]
+    pub choices: Vec<PackageChoiceInput>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageChoiceInput {
+    pub family_id: Uuid,
+    pub product_id: Uuid,
+    pub quantity: f64,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -383,6 +399,19 @@ pub struct InvoiceEditPackageProduct {
     /// The share of the package price this line was sold at.
     #[serde(default)]
     pub share_total: f64,
+    /// Set when the line was chosen for an "any variant of" item.
+    #[serde(default)]
+    pub family_id: Option<Uuid>,
+}
+
+/// An "any variant of" item of a sold package, with the variants an edit may
+/// swap to: those still sold, plus any already on the invoice.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvoiceEditPackageFamily {
+    pub family_id: Uuid,
+    pub name: String,
+    pub variants: Vec<crate::features::packages::types::PackageVariant>,
 }
 
 /// A package as it was sold, so the edit form can put it back.
@@ -398,6 +427,8 @@ pub struct InvoiceEditPackage {
     pub branch_id: Option<Uuid>,
     pub branch_name: Option<String>,
     pub products: Vec<InvoiceEditPackageProduct>,
+    #[serde(default)]
+    pub families: Vec<InvoiceEditPackageFamily>,
     pub min_fabric_price: Option<f64>,
     pub max_fabric_price: Option<f64>,
     /// The fabrics already cut for it, selectable whatever they cost now.

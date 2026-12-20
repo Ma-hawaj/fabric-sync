@@ -13,9 +13,10 @@ use super::types::{
     CreateInvoiceInput, CreateMaterialLineInput, CreateOrderInput, CreateProductLineInput,
     InvoiceDetailLine, InvoiceDetailPackage, InvoiceEdit, InvoiceEditCustomer,
     InvoiceEditGiftCardLine, InvoiceEditMaterialLine, InvoiceEditOrder, InvoiceEditPackage,
-    InvoiceEditPackageProduct, InvoiceEditProductLine, InvoiceEditRedemption, InvoiceLineKind,
-    InvoiceListItem, InvoiceParty, InvoicePayment, InvoiceRecord, InvoiceRedemptionLine,
-    OrderDesignValues, PaymentCorrectionRecord, RecordPaymentInput,
+    InvoiceEditPackageFamily, InvoiceEditPackageProduct, InvoiceEditProductLine,
+    InvoiceEditRedemption, InvoiceLineKind, InvoiceListItem, InvoiceParty, InvoicePayment,
+    InvoiceRecord, InvoiceRedemptionLine, OrderDesignValues, PaymentCorrectionRecord,
+    RecordPaymentInput,
 };
 use crate::features::customers::types::CreateMeasurementInput;
 
@@ -1208,9 +1209,10 @@ pub async fn insert_product_item(
         r#"
         INSERT INTO invoice_items (
             invoice_id, kind, product_id, branch_id,
-            description, quantity, unit_price, line_total, invoice_package_id
+            description, quantity, unit_price, line_total, invoice_package_id,
+            package_family_id
         )
-        VALUES ($1, 'product', $2, $3, $4, $5::float8, $6::float8, $7::float8, $8)
+        VALUES ($1, 'product', $2, $3, $4, $5::float8, $6::float8, $7::float8, $8, $9)
         RETURNING id
         "#,
         invoice_id,
@@ -1221,6 +1223,7 @@ pub async fn insert_product_item(
         line.unit_price,
         line_total,
         invoice_package_id,
+        line.package_family_id,
     )
     .fetch_one(&mut **tx)
     .await?;
@@ -2254,10 +2257,36 @@ pub async fn edit_packages<'e>(
                     'productId', ii.product_id,
                     'name', ii.description,
                     'quantity', ii.quantity,
-                    'shareTotal', ii.line_total
+                    'shareTotal', ii.line_total,
+                    'familyId', ii.package_family_id
                 ) ORDER BY ii.id)
                 FROM invoice_items ii WHERE ii.invoice_package_id = k.id
             ), '[]') AS "products!: sqlx::types::Json<Vec<InvoiceEditPackageProduct>>",
+            COALESCE((
+                SELECT json_agg(json_build_object(
+                    'familyId', f.id,
+                    'name', f.name,
+                    'variants', (
+                        SELECT COALESCE(json_agg(json_build_object(
+                            'productId', v.id,
+                            'name', v.name,
+                            'unitPrice', COALESCE(v.unit_price, f.unit_price)
+                        ) ORDER BY v.name), '[]')
+                        FROM products v
+                        WHERE v.family_id = f.id
+                          AND (v.is_active OR EXISTS (
+                              SELECT 1 FROM invoice_items sold
+                              WHERE sold.invoice_package_id = k.id
+                                AND sold.product_id = v.id
+                          ))
+                    )
+                ) ORDER BY f.name)
+                FROM product_families f
+                WHERE f.id IN (
+                    SELECT package_family_id FROM invoice_items
+                    WHERE invoice_package_id = k.id
+                )
+            ), '[]') AS "families!: sqlx::types::Json<Vec<InvoiceEditPackageFamily>>",
             k.min_fabric_price::float8 AS min_fabric_price,
             k.max_fabric_price::float8 AS max_fabric_price,
             ARRAY(
@@ -2291,6 +2320,7 @@ pub async fn edit_packages<'e>(
             branch_id: row.branch_id,
             branch_name: row.branch_name,
             products: row.products.0,
+            families: row.families.0,
             min_fabric_price: row.min_fabric_price,
             max_fabric_price: row.max_fabric_price,
             kept_material_ids: row.kept_material_ids,

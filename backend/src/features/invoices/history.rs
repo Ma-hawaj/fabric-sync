@@ -204,8 +204,20 @@ fn buyer_label(edit: &InvoiceEdit) -> Option<String> {
     )
 }
 
-/// A kept package keeps its price and contents, so only where its products
-/// come off can change; packages added or dropped are reported by name.
+/// "1 × Cap, 2 × Shemagh M" — sorted, so only a real swap reads as a change.
+fn package_contents(package: &InvoiceEditPackage) -> String {
+    let mut lines: Vec<String> = package
+        .products
+        .iter()
+        .map(|line| format!("{} × {}", line.quantity, line.name))
+        .collect();
+    lines.sort();
+    lines.join(", ")
+}
+
+/// A kept package keeps its price, so only where its products come off and
+/// which variants were chosen for it can change; packages added or dropped
+/// are reported by name.
 fn diff_packages(
     changes: &mut Vec<FieldChange>,
     before: &InvoiceEdit,
@@ -248,6 +260,13 @@ fn diff_packages(
             "Package stock location",
             opt_str(&package.branch_name).as_deref(),
             opt_str(&updated.branch_name).as_deref(),
+        );
+        change(
+            changes,
+            format!("{path}.contents"),
+            "Package contents",
+            Some(package_contents(package).as_str()),
+            Some(package_contents(updated).as_str()),
         );
     }
 
@@ -1457,6 +1476,7 @@ mod tests {
             branch_id: Some(Uuid::new_v4()),
             branch_name: Some(branch.into()),
             products: vec![],
+            families: vec![],
             min_fabric_price: None,
             max_fabric_price: None,
             kept_material_ids: vec![],

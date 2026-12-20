@@ -2,7 +2,7 @@ import { PermissionGuard } from '@/components/permission-guard'
 import * as React from 'react'
 import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
-import { PlusIcon } from 'lucide-react'
+import { LayersIcon, PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { useDataTable } from '@/hooks/use-data-table'
 import { Button } from '@/components/ui/button'
@@ -11,6 +11,8 @@ import { DataTableAdvancedToolbar } from '@/components/data-table/data-table-adv
 import { useAllLocations } from '@/features/locations/hooks/use-locations'
 import { useListParams } from '@/hooks/use-list-params'
 import { getProductColumns } from './components/product-columns'
+import { ProductFamilyDialog } from './components/product-family-dialog'
+import { useProductFamily } from './hooks/use-product-families'
 import { useProducts } from './hooks/use-products'
 import { useExportProducts } from './hooks/use-export-products'
 import { ExportMenu } from '@/components/export-menu'
@@ -48,6 +50,9 @@ export function ProductsPage() {
   )
 
   const [reorderItem, setReorderItem] = useState<ReorderItem | null>(null)
+  const [editingFamilyId, setEditingFamilyId] = useState<string | null>(null)
+  const [creatingFamily, setCreatingFamily] = useState(false)
+  const { data: editingFamily } = useProductFamily(editingFamilyId ?? '')
   const columns = React.useMemo(
     () =>
       getProductColumns(
@@ -61,6 +66,7 @@ export function ProductsPage() {
             name: product.name,
             locations: product.locations,
           }),
+        setEditingFamilyId,
       ),
     [toggleActive, updateProduct.isPending, locations],
   )
@@ -111,6 +117,12 @@ export function ProductsPage() {
               `${count.toLocaleString()} ${count === 1 ? 'product' : 'products'}`
             }
           />
+          <PermissionGuard method="POST" path="/product-families">
+            <Button variant="outline" onClick={() => setCreatingFamily(true)}>
+              <LayersIcon className="h-4 w-4" />
+              New Family
+            </Button>
+          </PermissionGuard>
           <PermissionGuard method="POST" path="/products">
             <Button nativeButton={false} render={<Link to="/products/new" />}>
               <PlusIcon className="h-4 w-4" />
@@ -127,6 +139,21 @@ export function ProductsPage() {
           quickFilter={{ columnId: 'status', allLabel: 'All statuses' }}
         />
       </DataTable>
+
+      <ProductFamilyDialog
+        family={
+          creatingFamily
+            ? 'new'
+            : editingFamilyId && editingFamily
+              ? editingFamily
+              : null
+        }
+        onOpenChange={(open) => {
+          if (open) return
+          setCreatingFamily(false)
+          setEditingFamilyId(null)
+        }}
+      />
 
       <ReorderLevelsDialog
         item={reorderItem}

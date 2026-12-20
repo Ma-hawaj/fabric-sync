@@ -1,3 +1,4 @@
+import type { PackageVariant } from '@/features/packages/types/package'
 import type { DiscountUnit } from './invoice-form'
 import type { InvoicePayment } from './invoice-detail'
 
@@ -44,7 +45,19 @@ export interface InvoiceEditPackage {
   thobeCount: number
   branchId: string | null
   branchName: string | null
-  products: Array<{ productId: string; name: string; quantity: number }>
+  products: Array<{
+    productId: string
+    name: string
+    quantity: number
+    /** Set on a line chosen for an "any size of" item. */
+    familyId?: string | null
+  }>
+  /** Its "any size of" items, with the sizes an edit may swap to. */
+  families?: Array<{
+    familyId: string
+    name: string
+    variants: PackageVariant[]
+  }>
   minFabricPrice: number | null
   maxFabricPrice: number | null
   keptMaterialIds: string[]

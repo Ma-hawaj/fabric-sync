@@ -555,12 +555,32 @@ CREATE TABLE user_preferences (
 -- consumed by a tailoring order. A product carries a list price because it
 -- sells at one; an order's price is typed in per line instead. Deactivating a
 -- product retires it without disturbing the invoice lines that reference it.
+--
+-- Sizes and colours of one product ("Shemagh S", "Shemagh M", …) are separate
+-- products — each has its own SKU, stock, stock history and stocktake line —
+-- grouped by a `product_families` row, like material colours by
+-- `material_families`. The family owns the price; a variant's own
+-- `unit_price` is an optional override, so the price it sells at is
+-- COALESCE(variant, family). A package can offer "any variant of" a family.
+CREATE TABLE product_families (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    name TEXT NOT NULL CHECK (btrim(name) <> ''),
+    unit_price NUMERIC(10, 2) NOT NULL CHECK (unit_price >= 0)
+);
+
+-- One family per name, ignoring case, as for material families.
+CREATE UNIQUE INDEX product_families_name_key ON product_families (lower(name));
+
 CREATE TABLE products (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     name TEXT NOT NULL,
     sku TEXT UNIQUE,
-    unit_price NUMERIC(10, 2) NOT NULL DEFAULT 0,
-    is_active BOOLEAN NOT NULL DEFAULT TRUE
+    -- NULL for a family variant without its own price; an ungrouped product
+    -- always prices itself.
+    family_id UUID REFERENCES product_families(id),
+    unit_price NUMERIC(10, 2) CHECK (unit_price >= 0),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    CHECK (unit_price IS NOT NULL OR family_id IS NOT NULL)
 );
 
 -- Mirrors material_stock: a product can sit at more than one location, with
@@ -574,12 +594,18 @@ CREATE TABLE product_stock (
     UNIQUE (product_id, branch_id)
 );
 
+-- One item of a package: either an exact product, or any variant of a
+-- product family, chosen when the package is sold (a quantity of 2 may be
+-- split across sizes).
 CREATE TABLE package_products (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     package_id UUID NOT NULL REFERENCES packages(id),
-    product_id UUID NOT NULL REFERENCES products(id),
+    product_id UUID REFERENCES products(id),
+    family_id UUID REFERENCES product_families(id),
     quantity NUMERIC(10, 2) NOT NULL CHECK (quantity > 0),
-    UNIQUE (package_id, product_id)
+    CHECK ((product_id IS NULL) <> (family_id IS NULL)),
+    UNIQUE (package_id, product_id),
+    UNIQUE (package_id, family_id)
 );
 
 -- Stored value. `balance` is decremented as the card is spent across invoices,
@@ -646,6 +672,11 @@ CREATE TABLE invoice_items (
     -- Set on the product lines a package expanded into.
     invoice_package_id UUID REFERENCES invoice_packages(id)
         CHECK (invoice_package_id IS NULL OR kind = 'product'),
+    -- On a packaged line that filled an "any variant of" item: the family it
+    -- was chosen from, so an edit can swap it for another variant (a size
+    -- exchange) while keeping the package as sold.
+    package_family_id UUID REFERENCES product_families(id)
+        CHECK (package_family_id IS NULL OR invoice_package_id IS NOT NULL),
     CHECK (
         (kind = 'product' AND product_id IS NOT NULL AND gift_card_id IS NULL AND material_id IS NULL)
         OR (kind = 'gift_card' AND gift_card_id IS NOT NULL AND product_id IS NULL AND material_id IS NULL)

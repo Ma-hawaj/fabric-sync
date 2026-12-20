@@ -1,6 +1,12 @@
 import { PermissionGuard } from '@/components/permission-guard'
 import { Link } from '@tanstack/react-router'
-import { BellRingIcon, HistoryIcon, PencilIcon, PowerIcon } from 'lucide-react'
+import {
+  BellRingIcon,
+  HistoryIcon,
+  LayersIcon,
+  PencilIcon,
+  PowerIcon,
+} from 'lucide-react'
 import { defineColumns } from '@/lib/define-columns'
 import { Badge } from '@/components/ui/badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
@@ -22,6 +28,7 @@ export const getProductColumns = (
   isToggling: boolean,
   locations: Location[],
   onReorderLevels: (product: Product) => void,
+  onEditFamily: (familyId: string) => void,
 ) =>
   defineColumns<Product>()([
     {
@@ -72,6 +79,24 @@ export const getProductColumns = (
       },
     },
     {
+      accessorKey: 'familyName',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} label="Family" />
+      ),
+      cell: ({ row }) => (
+        <div className="text-muted-foreground">
+          {row.original.familyName ?? '—'}
+        </div>
+      ),
+      enableSorting: true,
+      enableColumnFilter: true,
+      meta: {
+        label: 'Family',
+        placeholder: 'Filter family...',
+        variant: 'text',
+      },
+    },
+    {
       accessorKey: 'unitPrice',
       header: ({ column }) => (
         <DataTableColumnHeader column={column} label="Price" />
@@ -79,6 +104,11 @@ export const getProductColumns = (
       cell: ({ row }) => (
         <div className="font-medium">
           {currencyFormatter.format(row.getValue<number>('unitPrice'))}
+          {row.original.familyId && !row.original.priceOverridden && (
+            <span className="ms-1.5 text-xs font-normal text-muted-foreground">
+              family
+            </span>
+          )}
         </div>
       ),
       enableSorting: true,
@@ -192,6 +222,19 @@ export const getProductColumns = (
                   />
                 ),
               },
+              ...(product.familyId
+                ? [
+                    {
+                      label: 'Edit Family',
+                      permission: {
+                        method: 'PATCH',
+                        path: '/product-families/:id',
+                      },
+                      icon: LayersIcon,
+                      onClick: () => onEditFamily(product.familyId!),
+                    },
+                  ]
+                : []),
               {
                 label: 'Stock History',
                 permission: { method: 'GET', path: '/stock-movements' },
