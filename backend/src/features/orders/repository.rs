@@ -179,6 +179,12 @@ const SPEC: ListSpec = ListSpec {
             "customerName",
             ColumnDef::new("customer_name", ColumnKind::Text),
         ),
+        // The order form's "Same as last time" looks up a customer's most
+        // recent order by id; names and numbers aren't unique enough for that.
+        (
+            "customerId",
+            ColumnDef::new("customer_id", ColumnKind::Uuid),
+        ),
         (
             "customerNumber",
             ColumnDef::new("customer_number", ColumnKind::Number),

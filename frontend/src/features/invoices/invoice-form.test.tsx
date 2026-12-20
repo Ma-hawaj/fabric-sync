@@ -15,7 +15,8 @@ import {
   createEmptyPayment,
 } from './types/invoice-form'
 import type { InvoiceFormValues } from './types/invoice-form'
-import { apiGetMock } from '@/lib/list-fixtures'
+import { apiGetMock, listResponse } from '@/lib/list-fixtures'
+import { lastOrderSearch } from './hooks/use-last-order-designs'
 
 // Hoisted by vitest above these imports at transform time.
 vi.mock('@tanstack/react-router', () => ({
@@ -440,6 +441,94 @@ describe('Invoice workspace', () => {
     expect(
       screen.getByRole('region', { name: 'Gift cards for sale' }),
     ).toBeTruthy()
+  })
+
+  it('adds several copies of an order at once', async () => {
+    const save = renderInvoice()
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Duplicate order 1 several times',
+      }),
+    )
+    fireEvent.click(await screen.findByRole('button', { name: '+3' }))
+    expect(screen.getByRole('region', { name: 'Order 4' })).toBeTruthy()
+    expect(screen.queryByRole('region', { name: 'Order 5' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    const orders = (save.mock.calls[0][0] as InvoiceFormValues).customers[0]
+      .orders
+    expect(orders).toHaveLength(4)
+    expect(new Set(orders.map((order) => order.key)).size).toBe(4)
+    for (const order of orders)
+      expect(order).toMatchObject({
+        customerMaterialDescription: 'White linen',
+        materialAmount: 3.5,
+      })
+  })
+
+  it("fills an order's designs from the customer's last order", async () => {
+    const client = clientForForm()
+    const option = (category: string, slug: string, isActive = true) => ({
+      id: `${category}-${slug}`,
+      category,
+      slug,
+      label: slug,
+      cost: 0,
+      sortOrder: 1,
+      isActive,
+      isDefault: false,
+      hasImage: false,
+      imageUrl: '',
+    })
+    client.setQueryData(
+      ['design-options', ''],
+      listResponse([
+        option('thob_type', 'saudi'),
+        option('neck', 'round'),
+        option('sleeve', 'cuff', false),
+      ]),
+    )
+    client.setQueryData(
+      ['orders', lastOrderSearch('customer-1')],
+      listResponse([
+        {
+          orderNumber: 41,
+          invoiceDate: '2026-03-02',
+          thobeType: 'saudi',
+          collar: 'round',
+          sleeve: 'cuff',
+          fPocket: null,
+          sPocket: null,
+          patti: null,
+          emd: null,
+        },
+      ]),
+    )
+    const save = renderInvoice(validInvoice(), client)
+    const order = within(screen.getByRole('region', { name: 'Order 1' }))
+    const caption = order.getByText(/Last order ORD-41/).textContent
+    expect(caption).toContain('saudi · round · cuff')
+    expect(caption).toContain('cuff is no longer offered')
+    fireEvent.click(order.getByRole('button', { name: 'Same as last time' }))
+    await waitFor(() =>
+      expect(
+        order
+          .getByRole('button', { name: 'Same as last time' })
+          .hasAttribute('disabled'),
+      ).toBe(true),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(
+      (save.mock.calls[0][0] as InvoiceFormValues).customers[0].orders[0],
+    ).toMatchObject({
+      thobeType: 'saudi',
+      collar: 'round',
+      // Retired since: the draft keeps its own choice.
+      sleeve: '',
+      fPocket: '',
+      emd: '',
+    })
   })
 
   it('duplicates a saved order as a new line, opens only its editor, and preserves both lines on save', async () => {

@@ -16,7 +16,13 @@ import {
   PRODUCTION_FILTERS,
   productionLocations,
 } from '@/features/locations/lib/location-filters'
-import { CheckIcon, ChevronDownIcon, CopyIcon, XIcon } from 'lucide-react'
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  CopyIcon,
+  HistoryIcon,
+  XIcon,
+} from 'lucide-react'
 import { NumberField, TextField } from '@/components/form/fields'
 import { AsyncCombobox } from '@/components/form/async-combobox'
 import { Button } from '@/components/ui/button'
@@ -29,8 +35,18 @@ import {
   ComboboxList,
 } from '@/components/ui/combobox'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from '@/components/ui/popover'
+import { formatDate } from '@/lib/format'
 import { CURRENCY } from '@/lib/currency'
 import { useDesignOptions } from '@/features/design-options/hooks/use-design-options'
 import type { Location } from '@/features/locations/types/location'
@@ -47,6 +63,13 @@ import {
   useInvoiceWorkspace,
 } from './invoice-workspace'
 import { orderDraftSchema } from '../../lib/invoice-schema'
+import {
+  describeDesigns,
+  sameDesigns,
+  usableDesigns,
+} from '../../lib/design-slots'
+import { MAX_ORDER_COPIES } from '../../lib/order-copies'
+import { useLastOrderDesigns } from '../../hooks/use-last-order-designs'
 import { cn } from '@/lib/utils'
 import {
   materialTotalStock,
@@ -85,7 +108,8 @@ interface OrderBlockProps {
   locationLabelForId?: (id: string) => string | null
   onRemove: () => void
   removable: boolean
-  onDuplicate?: () => void
+  /** Adds `count` copies of this order after the customer's last one. */
+  onDuplicate?: (count: number) => void
 }
 
 export function OrderBlock({
@@ -297,6 +321,22 @@ export function OrderBlock({
     else setLocalExpanded(next)
   }
   const validation = orderDraftSchema.safeParse(draft)
+  // A returning customer's most recent order, for "Same as last time".
+  const customerId = useStore(form.store, (state) => {
+    const customer = state.values.customers.at(customerIndex)
+    return customer?.mode === 'existing' ? customer.existingCustomerId : ''
+  })
+  const { data: lastOrder } = useLastOrderDesigns(customerId)
+  const lastUsable = lastOrder
+    ? usableDesigns(lastOrder.designs, designOptions)
+    : null
+  const applyLastDesigns = () => {
+    if (!lastUsable) return
+    for (const [field, value] of Object.entries(lastUsable.designs)) {
+      form.setFieldValue(`${base}.${field}` as never, value as never)
+    }
+    if (form.state.submissionAttempts > 0) void form.validate('submit')
+  }
   const thobe = designOptions.find(
     (option) =>
       option.category === 'thob_type' && option.slug === draft?.thobeType,
@@ -406,15 +446,21 @@ export function OrderBlock({
           </form.Field>
         </div>
         {onDuplicate && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            aria-label={`Duplicate order ${orderNumber}`}
-            onClick={onDuplicate}
-          >
-            <CopyIcon className="size-4" />
-          </Button>
+          <div className="flex items-center">
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label={`Duplicate order ${orderNumber}`}
+              onClick={() => onDuplicate(1)}
+            >
+              <CopyIcon className="size-4" />
+            </Button>
+            <DuplicateManyButton
+              orderNumber={orderNumber}
+              onDuplicate={onDuplicate}
+            />
+          </div>
         )}
         {removable && (
           <Button
@@ -795,7 +841,42 @@ export function OrderBlock({
             )}
           </div>
           <div className="space-y-3">
-            <h4 className="text-sm font-semibold">Design details</h4>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h4 className="text-sm font-semibold">Design details</h4>
+              {lastOrder && lastUsable && draft && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={
+                    designLoading || sameDesigns(draft, lastUsable.designs)
+                  }
+                  onClick={applyLastDesigns}
+                  aria-describedby={`${base}.lastDesigns`}
+                >
+                  <HistoryIcon className="size-3.5" />
+                  Same as last time
+                </Button>
+              )}
+            </div>
+            {lastOrder && (
+              <p
+                id={`${base}.lastDesigns`}
+                className="text-xs text-muted-foreground"
+              >
+                Last order ORD-{lastOrder.orderNumber},{' '}
+                {formatDate(lastOrder.invoiceDate, { month: 'short' })}:{' '}
+                {describeDesigns(lastOrder.designs, designOptions)}
+                {lastUsable && lastUsable.unavailable.length > 0 && (
+                  <>
+                    {' '}
+                    ({lastUsable.unavailable.join(', ')}{' '}
+                    {lastUsable.unavailable.length === 1 ? 'is' : 'are'} no
+                    longer offered and won’t be copied)
+                  </>
+                )}
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
               {[
                 ['thobeType', 'thob_type', 'Thob Type'],
@@ -866,5 +947,90 @@ export function OrderBlock({
         </div>
       </div>
     </section>
+  )
+}
+
+/** "× N": adds several copies of an order at once, for identical garments. */
+function DuplicateManyButton({
+  orderNumber,
+  onDuplicate,
+}: {
+  orderNumber: number
+  onDuplicate: (count: number) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [count, setCount] = useState('')
+  const parsed = Number(count)
+  const valid =
+    Number.isInteger(parsed) && parsed >= 1 && parsed <= MAX_ORDER_COPIES
+  const add = (copies: number) => {
+    onDuplicate(copies)
+    setOpen(false)
+    setCount('')
+  }
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="px-1.5 text-xs"
+            aria-label={`Duplicate order ${orderNumber} several times`}
+          />
+        }
+      >
+        ×N
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-64">
+        <PopoverHeader>
+          <PopoverTitle>Copies of order {orderNumber}</PopoverTitle>
+          <PopoverDescription>
+            Same fabric, designs and notes. Change any copy afterwards.
+          </PopoverDescription>
+        </PopoverHeader>
+        <div className="flex gap-1.5">
+          {[2, 3, 4, 5].map((copies) => (
+            <Button
+              key={copies}
+              type="button"
+              variant="outline"
+              size="sm"
+              className="flex-1"
+              onClick={() => add(copies)}
+            >
+              +{copies}
+            </Button>
+          ))}
+        </div>
+        <form
+          className="flex items-end gap-1.5"
+          onSubmit={(event) => {
+            event.preventDefault()
+            event.stopPropagation()
+            if (valid) add(parsed)
+          }}
+        >
+          <div className="flex-1 space-y-1">
+            <Label htmlFor={`duplicate-count-${orderNumber}`}>
+              Number of copies
+            </Label>
+            <Input
+              id={`duplicate-count-${orderNumber}`}
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={MAX_ORDER_COPIES}
+              value={count}
+              onChange={(event) => setCount(event.target.value)}
+            />
+          </div>
+          <Button type="submit" size="sm" disabled={!valid}>
+            Add
+          </Button>
+        </form>
+      </PopoverContent>
+    </Popover>
   )
 }

@@ -17,6 +17,7 @@ import {
   customerOptionLabel,
 } from '@/features/customers/lib/customer-picker'
 import type { Material } from '../../types/materials'
+import { orderCopies } from '../../lib/order-copies'
 import { createEmptyOrder } from '../../types/invoice-form'
 import type {
   CustomerMode,
@@ -372,17 +373,11 @@ export function CustomerBlock({
                   !order.packageKey && ordersField.state.value.length > 1
                 }
                 onRemove={() => ordersField.removeValue(orderIndex)}
-                onDuplicate={() => {
-                  const duplicate = {
-                    ...order,
-                    key: crypto.randomUUID(),
-                    originalOrderId: undefined,
-                    originalPricing: undefined,
-                    // The copy is an ordinary order: the package is full.
-                    packageKey: undefined,
-                  }
-                  ordersField.pushValue(duplicate)
-                  workspace?.setActiveOrderKey(duplicate.key)
+                onDuplicate={(count) => {
+                  const copies = orderCopies(order, count)
+                  for (const copy of copies) ordersField.pushValue(copy)
+                  const last = copies.at(-1)
+                  if (last) workspace?.setActiveOrderKey(last.key)
                 }}
               />
             ))}
