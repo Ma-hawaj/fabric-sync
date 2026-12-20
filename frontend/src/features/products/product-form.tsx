@@ -4,15 +4,18 @@ import { PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { Field, FieldLabel } from '@/components/ui/field'
-import { NumberField, TextField } from '@/components/form/fields'
+import { TextField } from '@/components/form/fields'
 import { SegmentedOptions } from '@/components/form/segmented-options'
 import { ApiError } from '@/lib/api'
 import { StockEntryRow } from '@/features/inventory/components/stock-entry-row'
-import { CURRENCY } from '@/lib/currency'
 import { useCreateProduct } from './hooks/use-create-product'
 import { useProduct } from './hooks/use-product'
 import { useUpdateProduct } from './hooks/use-update-product'
-import { stockEntriesPayload } from './lib/product-payload'
+import { ProductFamilyFields } from './components/product-family-fields'
+import {
+  stockEntriesPayload,
+  updateProductPricing,
+} from './lib/product-payload'
 import { productFormSchema } from './lib/product-schema'
 import {
   createEmptyProductForm,
@@ -21,7 +24,14 @@ import {
 } from './types/product-form'
 import type { Product } from './types/product'
 
-export function ProductFormPage({ productId }: { productId?: string }) {
+export function ProductFormPage({
+  productId,
+  familyId,
+}: {
+  productId?: string
+  /** A new product's family, prefilled (the Products page's Add Size). */
+  familyId?: string
+}) {
   const { data: existing, isLoading, isError } = useProduct(productId ?? null)
 
   if (productId && isLoading) {
@@ -42,10 +52,22 @@ export function ProductFormPage({ productId }: { productId?: string }) {
 
   // Keyed so the form re-initialises if the underlying product changes —
   // defaultValues is only read on the first render.
-  return <ProductForm key={existing?.id ?? 'new'} existing={existing} />
+  return (
+    <ProductForm
+      key={existing?.id ?? `new:${familyId ?? ''}`}
+      existing={existing}
+      familyId={familyId}
+    />
+  )
 }
 
-function ProductForm({ existing }: { existing?: Product }) {
+function ProductForm({
+  existing,
+  familyId,
+}: {
+  existing?: Product
+  familyId?: string
+}) {
   const navigate = useNavigate()
   const createProduct = useCreateProduct()
   const updateProduct = useUpdateProduct()
@@ -54,7 +76,7 @@ function ProductForm({ existing }: { existing?: Product }) {
   const form = useForm({
     defaultValues: existing
       ? productToFormValues(existing)
-      : createEmptyProductForm(),
+      : { ...createEmptyProductForm(), familyId: familyId ?? '' },
     validators: { onSubmit: productFormSchema },
     onSubmit: async ({ value }) => {
       const pending = existing
@@ -62,7 +84,7 @@ function ProductForm({ existing }: { existing?: Product }) {
             id: existing.id,
             name: value.name,
             sku: value.sku.trim(),
-            unitPrice: value.unitPrice === '' ? 0 : value.unitPrice,
+            ...updateProductPricing(value),
             isActive: value.isActive,
             entries: stockEntriesPayload(value.entries),
           })
@@ -115,12 +137,7 @@ function ProductForm({ existing }: { existing?: Product }) {
             <TextField form={form} name="sku" label="SKU" />
           </div>
 
-          <NumberField
-            form={form}
-            name="unitPrice"
-            label="Price"
-            unit={CURRENCY}
-          />
+          <ProductFamilyFields form={form} />
 
           {existing && (
             <form.Field name="isActive">

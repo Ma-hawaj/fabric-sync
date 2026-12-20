@@ -1,28 +1,28 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, unit_price::float8 AS \"unit_price!\" FROM products WHERE id = ANY($1)",
+  "query": "SELECT family_id, unit_price::float8 AS own_price\n        FROM products WHERE id = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id",
+        "name": "family_id",
         "type_info": "Uuid"
       },
       {
         "ordinal": 1,
-        "name": "unit_price!",
+        "name": "own_price",
         "type_info": "Float8"
       }
     ],
     "parameters": {
       "Left": [
-        "UuidArray"
+        "Uuid"
       ]
     },
     "nullable": [
-      false,
+      true,
       null
     ]
   },
-  "hash": "400a8ed32805ef0e1edcbefc00f2897335837a379f097b1b23e7591a1faee6de"
+  "hash": "689138adaf60b26b7fb1da2604efb9be672e590ba961092219186bfe67af3052"
 }

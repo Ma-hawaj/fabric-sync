@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
   addPackageThobe,
+  createPackageDraft,
   movePackageThobe,
+  packageChoices,
+  packageDraftFromEdit,
   removePackageThobes,
 } from './invoice-packages'
 import { createEmptyCustomer } from '../types/invoice-form'
@@ -61,5 +64,97 @@ describe('package thobes', () => {
     customer.orders[0].productionLocationId = 'branch'
     const { customers } = addPackageThobe([customer], 'a', { collar: 'saudi' })
     expect(customers[0].orders.map((order) => order.packageKey)).toEqual(['a'])
+  })
+})
+
+describe('"any size" package items', () => {
+  const shemagh = {
+    familyId: 'shemagh',
+    name: 'Shemagh',
+    quantity: 3,
+    variants: [],
+    picks: ['s', 'l', 's'],
+  }
+
+  it('sends one choice per size, adding up pieces of the same size', () => {
+    const draft = {
+      ...createPackageDraft(
+        {
+          id: 'pack',
+          name: 'Eid',
+          price: 30,
+          thobeCount: 0,
+          isActive: true,
+          products: [],
+          minFabricPrice: null,
+          maxFabricPrice: null,
+        },
+        'store',
+      ),
+      families: [shemagh],
+    }
+    expect(packageChoices(draft)).toEqual([
+      { familyId: 'shemagh', productId: 's', quantity: 2 },
+      { familyId: 'shemagh', productId: 'l', quantity: 1 },
+    ])
+  })
+
+  it('starts a new package with a blank pick per piece', () => {
+    const draft = createPackageDraft(
+      {
+        id: 'pack',
+        name: 'Eid',
+        price: 30,
+        thobeCount: 0,
+        isActive: true,
+        minFabricPrice: null,
+        maxFabricPrice: null,
+        products: [
+          { productId: 'cap', name: 'Cap', quantity: 1, unitPrice: 5 },
+          {
+            productId: null,
+            familyId: 'shemagh',
+            name: 'Shemagh',
+            quantity: 2,
+            unitPrice: 10,
+            variants: [{ productId: 's', name: 'Shemagh S', unitPrice: 10 }],
+          },
+        ],
+      },
+      'store',
+    )
+    expect(draft.products).toEqual([
+      { productId: 'cap', name: 'Cap', quantity: 1 },
+    ])
+    expect(draft.families[0].picks).toEqual(['', ''])
+  })
+
+  it('puts a sold package’s sizes back as picks', () => {
+    const restored = packageDraftFromEdit({
+      key: 'k',
+      originalPackageId: 'k',
+      packageId: 'pack',
+      name: 'Eid',
+      price: 30,
+      thobeCount: 0,
+      branchId: 'store',
+      branchName: 'Store',
+      products: [
+        { productId: 'cap', name: 'Cap', quantity: 1 },
+        { productId: 's', name: 'Shemagh S', quantity: 2, familyId: 'shemagh' },
+        { productId: 'l', name: 'Shemagh L', quantity: 1, familyId: 'shemagh' },
+      ],
+      families: [{ familyId: 'shemagh', name: 'Shemagh', variants: [] }],
+      minFabricPrice: null,
+      maxFabricPrice: null,
+      keptMaterialIds: [],
+    })
+    expect(restored.products).toEqual([
+      { productId: 'cap', name: 'Cap', quantity: 1 },
+    ])
+    expect(restored.families[0]).toMatchObject({
+      quantity: 3,
+      picks: ['s', 's', 'l'],
+    })
   })
 })

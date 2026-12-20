@@ -12,6 +12,7 @@ pub mod orders;
 pub mod packages;
 pub mod preferences;
 pub mod pricing;
+pub mod product_families;
 pub mod products;
 pub mod returns;
 pub mod stock;

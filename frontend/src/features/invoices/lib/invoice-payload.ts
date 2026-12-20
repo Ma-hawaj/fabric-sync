@@ -1,4 +1,5 @@
 import { measurementPayload } from '@/features/customers/hooks/use-create-customer'
+import { packageChoices } from './invoice-packages'
 import type {
   GiftCardRedemptionDraft,
   InvoiceCustomerDraft,
@@ -139,6 +140,7 @@ export function invoicePayload(values: InvoiceFormValues) {
       originalPackageId: item.originalPackageId ?? null,
       packageId: item.packageId,
       branchId: item.branchId || null,
+      choices: packageChoices(item),
     })),
     materials: values.materials.map((line) => ({
       originalItemId: line.originalItemId ?? null,

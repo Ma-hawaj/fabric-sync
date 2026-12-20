@@ -14,7 +14,7 @@ use crate::{
 
 use super::{
     service,
-    types::{AddStockInput, CreateProductInput, Product, UpdateProductInput},
+    types::{AddStockInput, CreateProductInput, Product, ProductGroup, UpdateProductInput},
 };
 
 pub async fn list_products(
@@ -23,6 +23,14 @@ pub async fn list_products(
     params: ListParams,
 ) -> Result<Json<Page<Product>>, AppError> {
     Ok(Json(service::list_products(&state, &params).await?))
+}
+
+pub async fn list_groups(
+    State(state): State<AppState>,
+    Extension(_user): Extension<AuthenticatedUser>,
+    params: ListParams,
+) -> Result<Json<Page<ProductGroup>>, AppError> {
+    Ok(Json(service::list_groups(&state, &params).await?))
 }
 
 pub async fn get_product(

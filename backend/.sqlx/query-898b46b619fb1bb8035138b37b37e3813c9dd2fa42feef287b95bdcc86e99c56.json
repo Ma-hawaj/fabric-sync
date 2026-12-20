@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO package_products (package_id, product_id, family_id, quantity)\n            VALUES ($1, $2, $3, $4::float8)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Float8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "898b46b619fb1bb8035138b37b37e3813c9dd2fa42feef287b95bdcc86e99c56"
+}

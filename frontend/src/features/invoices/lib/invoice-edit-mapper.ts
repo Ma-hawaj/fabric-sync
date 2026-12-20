@@ -4,6 +4,7 @@ import type { MeasurementDraft } from '@/features/customers/types/measurement-fo
 import type { Material } from '../types/materials'
 import type { Product } from '@/features/products/types/product'
 import type { InvoiceEdit, InvoiceEditMeasurement } from '../types/invoice-edit'
+import { packageDraftFromEdit } from './invoice-packages'
 import type {
   GiftCardRedemptionDraft,
   InvoiceCustomerDraft,
@@ -339,9 +340,14 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
     paymentType: payment.paymentType ?? '',
   }))
 
-  const packages = edit.packages.map(({ branchName, branchId, ...item }) => {
+  const packages = edit.packages.map((sold) => {
+    const { branchName, branchId, ...item } = sold
     if (branchId) seeds.locationLabels.set(branchId, branchName ?? '')
-    return { ...item, branchId: branchId ?? '' }
+    return {
+      ...item,
+      ...packageDraftFromEdit(sold),
+      branchId: branchId ?? '',
+    }
   })
 
   const values: InvoiceFormValues = {

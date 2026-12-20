@@ -26,6 +26,8 @@ mod material_sale_tests;
 #[cfg(test)]
 mod package_sale_tests;
 #[cfg(test)]
+mod package_variant_tests;
+#[cfg(test)]
 mod payment_correction_tests;
 #[cfg(test)]
 mod payment_idempotency_tests;

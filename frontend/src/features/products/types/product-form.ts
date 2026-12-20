@@ -13,6 +13,11 @@ export interface ProductFormValues {
   name: string
   sku: string
   unitPrice: NumberInput
+  // '' for a product outside any family.
+  familyId: string
+  // A variant follows its family's price unless this is ticked; a product
+  // outside a family always has its own.
+  ownPrice: boolean
   isActive: boolean
   // Always additive: on create these are the opening quantities, on edit they
   // are added to whatever is already on the shelf.
@@ -34,6 +39,8 @@ export function createEmptyProductForm(): ProductFormValues {
     name: '',
     sku: '',
     unitPrice: '',
+    familyId: '',
+    ownPrice: false,
     isActive: true,
     entries: [],
   }
@@ -44,7 +51,17 @@ export function productToFormValues(product: Product): ProductFormValues {
     name: product.name,
     sku: product.sku ?? '',
     unitPrice: product.unitPrice,
+    familyId: product.familyId ?? '',
+    ownPrice: product.priceOverridden,
     isActive: product.isActive,
     entries: [],
   }
+}
+
+/** Whether the form has to carry a price of its own. */
+export function needsOwnPrice(values: {
+  familyId: string
+  ownPrice: boolean
+}): boolean {
+  return !values.familyId || values.ownPrice
 }

@@ -48,6 +48,7 @@ CREATE INDEX customers_name_idx ON customers (name);
 CREATE INDEX materials_name_idx ON materials (name);
 CREATE INDEX materials_family_id_idx ON materials (family_id);
 CREATE INDEX products_name_idx ON products (name);
+CREATE INDEX products_family_idx ON products (family_id) WHERE family_id IS NOT NULL;
 CREATE INDEX invoices_invoice_date_idx ON invoices (invoice_date);
 CREATE INDEX orders_status_idx ON orders (status);
 

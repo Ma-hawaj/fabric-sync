@@ -20,7 +20,9 @@ export function packagePayload(values: PackageFormValues) {
       max: bound(values.maxFabricPrice, anyFabric),
     },
     products: values.products.map((line) => ({
-      productId: line.productId,
+      ...(line.kind === 'family'
+        ? { familyId: line.familyId }
+        : { productId: line.productId }),
       quantity: line.quantity === '' ? 0 : line.quantity,
     })),
     isActive: values.isActive,

@@ -1,14 +1,25 @@
 import { PermissionGuard } from '@/components/permission-guard'
 import { Link } from '@tanstack/react-router'
-import { BellRingIcon, HistoryIcon, PencilIcon, PowerIcon } from 'lucide-react'
+import {
+  BellRingIcon,
+  ChevronDownIcon,
+  ChevronRightIcon,
+  HistoryIcon,
+  LayersIcon,
+  PencilIcon,
+  PlusIcon,
+  PowerIcon,
+} from 'lucide-react'
 import { defineColumns } from '@/lib/define-columns'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
 import { RowActions } from '@/components/data-table/row-actions'
 import type { Location } from '@/features/locations/types/location'
 import { CURRENCY } from '@/lib/currency'
-import { productTotalStock } from '../types/product'
+import { rowFields } from '../lib/product-rows'
 import type { Product } from '../types/product'
+import type { ProductGroup, ProductRow } from '../types/product-group'
 import { LowStockBadge } from '@/features/stock/components/low-stock-badge'
 import { stockHistorySearch } from '@/features/stock/lib/stock-history'
 
@@ -17,70 +28,142 @@ const currencyFormatter = new Intl.NumberFormat('en-US', {
   currency: CURRENCY,
 })
 
+export interface ProductRowHandlers {
+  onToggleActive: (product: Product) => void
+  isToggling: boolean
+  onReorderLevels: (product: Product) => void
+  onEditFamily: (family: ProductGroup) => void
+  onAddSize: (family: ProductGroup) => void
+}
+
+/**
+ * The products table is paged by family, like the inventory: a family row
+ * carries the family's price and summed stock and expands to its sizes,
+ * which (like a product outside any family) are ordinary product rows.
+ * Column ids match the `/product-groups` list spec — `name` sorts by name but
+ * searches every size's name and SKU too.
+ */
 export const getProductColumns = (
-  onToggleActive: (product: Product) => void,
-  isToggling: boolean,
   locations: Location[],
-  onReorderLevels: (product: Product) => void,
+  handlers: ProductRowHandlers,
 ) =>
-  defineColumns<Product>()([
+  defineColumns<ProductRow>()([
     {
-      accessorKey: 'name',
-      size: 220,
+      id: 'expand',
+      size: 52,
+      minSize: 52,
+      meta: { label: 'Expand' },
+      header: () => <span className="sr-only">Sizes</span>,
+      cell: ({ row }) =>
+        row.getCanExpand() ? (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            type="button"
+            aria-label={`${row.getIsExpanded() ? 'Hide' : 'Show'} sizes of ${rowFields(row.original).name}`}
+            aria-expanded={row.getIsExpanded()}
+            onClick={row.getToggleExpandedHandler()}
+          >
+            {row.getIsExpanded() ? <ChevronDownIcon /> : <ChevronRightIcon />}
+          </Button>
+        ) : null,
+      enableSorting: false,
+      enableHiding: false,
+    },
+    {
+      id: 'name',
+      accessorFn: (row) => rowFields(row).name,
+      size: 240,
       header: ({ column }) => (
         <DataTableColumnHeader column={column} label="Name" />
       ),
-      cell: ({ row }) => (
-        <PermissionGuard
-          method="PATCH"
-          path="/products/:id"
-          fallback={<span>{row.getValue('name')}</span>}
-        >
-          <Link
-            to="/products/$productId/edit"
-            params={{ productId: row.original.id }}
-            className="font-medium text-info hover:underline"
+      cell: ({ row }) => {
+        const item = row.original
+        if (item.kind === 'family')
+          return (
+            <button
+              type="button"
+              onClick={row.getToggleExpandedHandler()}
+              className="flex items-baseline gap-2 text-start font-semibold"
+            >
+              {item.group.name}
+              <span className="text-xs font-normal text-muted-foreground">
+                {item.group.variantCount === 1
+                  ? '1 size'
+                  : `${item.group.variantCount} sizes`}
+              </span>
+            </button>
+          )
+        const className =
+          row.depth > 0
+            ? 'ps-4 font-medium text-info hover:underline'
+            : 'font-medium text-info hover:underline'
+        return (
+          <PermissionGuard
+            method="PATCH"
+            path="/products/:id"
+            fallback={
+              <span className={row.depth > 0 ? 'ps-4' : undefined}>
+                {item.product.name}
+              </span>
+            }
           >
-            {row.getValue('name')}
-          </Link>
-        </PermissionGuard>
-      ),
+            <Link
+              to="/products/$productId/edit"
+              params={{ productId: item.product.id }}
+              className={className}
+            >
+              {item.product.name}
+            </Link>
+          </PermissionGuard>
+        )
+      },
       enableSorting: true,
       enableColumnFilter: true,
       meta: {
         label: 'Name',
-        placeholder: 'Filter name...',
+        placeholder: 'Search product, size or SKU...',
         variant: 'text',
       },
     },
     {
-      accessorKey: 'sku',
-      header: ({ column }) => (
-        <DataTableColumnHeader column={column} label="SKU" />
-      ),
+      id: 'sku',
+      accessorFn: (row) => rowFields(row).sku,
+      header: 'SKU',
       cell: ({ row }) => (
         <div className="font-mono text-muted-foreground">
-          {row.getValue('sku') ?? '—'}
+          {rowFields(row.original).sku ??
+            (row.original.kind === 'family' ? '' : '—')}
         </div>
       ),
-      enableSorting: true,
-      enableColumnFilter: true,
-      meta: {
-        label: 'SKU',
-        placeholder: 'Filter SKU...',
-        variant: 'text',
-      },
+      enableSorting: false,
     },
     {
-      accessorKey: 'unitPrice',
+      // A size with its own price is flagged, since it no longer moves with
+      // the family's price.
+      id: 'unitPrice',
+      accessorFn: (row) => rowFields(row).unitPrice,
+      // Wide enough for a four-digit price beside the "Own price" badge.
+      size: 176,
       header: ({ column }) => (
         <DataTableColumnHeader column={column} label="Price" />
       ),
-      cell: ({ row }) => (
-        <div className="font-medium">
-          {currencyFormatter.format(row.getValue<number>('unitPrice'))}
-        </div>
-      ),
+      cell: ({ row }) => {
+        const item = row.original
+        const fields = rowFields(item)
+        return (
+          <div className="flex items-baseline gap-1.5 font-medium">
+            {currencyFormatter.format(fields.unitPrice)}
+            {item.kind === 'product' &&
+              item.product.familyId &&
+              item.product.priceOverridden && (
+                <Badge variant="outline" className="font-normal">
+                  Own price
+                </Badge>
+              )}
+          </div>
+        )
+      },
       enableSorting: true,
       enableColumnFilter: true,
       meta: {
@@ -92,13 +175,13 @@ export const getProductColumns = (
     },
     {
       id: 'locations',
-      accessorFn: (product) => product.locations.map((l) => l.location),
+      accessorFn: (row) => rowFields(row).locations.map((l) => l.location),
       header: ({ column }) => (
         <DataTableColumnHeader column={column} label="Locations" />
       ),
       cell: ({ row }) => (
         <div className="flex flex-wrap gap-1">
-          {row.original.locations.map((l) => (
+          {rowFields(row.original).locations.map((l) => (
             <Badge key={l.locationId} variant="outline">
               {l.location}
             </Badge>
@@ -111,8 +194,7 @@ export const getProductColumns = (
         label: 'Locations',
         placeholder: 'Filter locations...',
         variant: 'multiSelect',
-        // The filter matches against location names (see accessorFn above),
-        // so option values are names rather than ids.
+        // The filter matches location names, so option values are names.
         options: locations.map((location) => ({
           label: location.name,
           value: location.name,
@@ -121,37 +203,54 @@ export const getProductColumns = (
     },
     {
       id: 'totalQuantity',
-      accessorFn: productTotalStock,
+      accessorFn: (row) => rowFields(row).totalQuantity,
       meta: { label: 'Total Quantity' },
       header: ({ column }) => (
         <DataTableColumnHeader column={column} label="In Stock" />
       ),
-      cell: ({ row }) => <div>{row.getValue<number>('totalQuantity')}</div>,
+      cell: ({ row }) => (
+        <div
+          className={
+            row.original.kind === 'family' ? 'font-semibold' : undefined
+          }
+        >
+          {row.getValue<number>('totalQuantity')}
+        </div>
+      ),
       enableSorting: true,
       enableColumnFilter: false,
     },
     {
-      // Computed by the server from per-location reorder levels.
+      // Computed by the server from per-location reorder levels; a family is
+      // low when any of its sizes is.
       id: 'lowStock',
-      accessorKey: 'lowStock',
+      accessorFn: (row) => rowFields(row).lowStock,
       size: 110,
       header: ({ column }) => (
         <DataTableColumnHeader column={column} label="Stock Level" />
       ),
-      cell: ({ row }) => (row.original.lowStock ? <LowStockBadge /> : null),
+      cell: ({ row }) => {
+        const item = row.original
+        if (!rowFields(item).lowStock) return null
+        return (
+          <LowStockBadge
+            count={item.kind === 'family' ? item.group.lowStockCount : 1}
+          />
+        )
+      },
       enableSorting: true,
       enableColumnFilter: true,
       meta: { label: 'Low stock', variant: 'boolean' },
     },
     {
       id: 'status',
-      accessorFn: (product) => [product.isActive ? 'Active' : 'Inactive'],
+      accessorFn: (row) => [rowFields(row).isActive ? 'Active' : 'Inactive'],
       size: 96,
       header: ({ column }) => (
         <DataTableColumnHeader column={column} label="Status" />
       ),
       cell: ({ row }) =>
-        row.original.isActive ? (
+        rowFields(row.original).isActive ? (
           <Badge variant="secondary">Active</Badge>
         ) : (
           <Badge variant="outline" className="text-muted-foreground">
@@ -177,7 +276,32 @@ export const getProductColumns = (
       header: 'Actions',
       enablePinning: true,
       cell: ({ row }) => {
-        const product = row.original
+        const item = row.original
+        if (item.kind === 'family') {
+          const { group } = item
+          return (
+            <RowActions
+              items={[
+                {
+                  label: 'Edit Family',
+                  permission: {
+                    method: 'PATCH',
+                    path: '/product-families/:id',
+                  },
+                  icon: LayersIcon,
+                  onClick: () => handlers.onEditFamily(group),
+                },
+                {
+                  label: 'Add Size',
+                  permission: { method: 'POST', path: '/products' },
+                  icon: PlusIcon,
+                  onClick: () => handlers.onAddSize(group),
+                },
+              ]}
+            />
+          )
+        }
+        const { product } = item
         return (
           <RowActions
             items={[
@@ -210,14 +334,14 @@ export const getProductColumns = (
                   path: '/products/:id/reorder-levels',
                 },
                 icon: BellRingIcon,
-                onClick: () => onReorderLevels(product),
+                onClick: () => handlers.onReorderLevels(product),
               },
               {
                 label: product.isActive ? 'Deactivate' : 'Activate',
                 permission: { method: 'PATCH', path: '/products/:id' },
                 icon: PowerIcon,
-                disabled: isToggling,
-                onClick: () => onToggleActive(product),
+                disabled: handlers.isToggling,
+                onClick: () => handlers.onToggleActive(product),
                 separatorBefore: true,
               },
             ]}

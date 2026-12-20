@@ -1,5 +1,6 @@
 import { useListQuery } from '@/hooks/use-list-query'
 import type { Product } from '../types/product'
+import type { ProductGroup } from '../types/product-group'
 
 const ENDPOINT = '/products'
 const QUERY_KEY = 'products'
@@ -26,5 +27,19 @@ export function useAllProducts() {
     endpoint: ENDPOINT,
     queryKey: QUERY_KEY,
     searchParams: ALL,
+  })
+}
+
+/**
+ * The products table: one row per family (sizes nested) or per product
+ * outside any family, paged by family. Cached under `['products', 'groups']`
+ * so every product mutation's `['products']` invalidation refreshes it.
+ */
+export function useProductGroups(searchParams: URLSearchParams) {
+  return useListQuery<ProductGroup>({
+    endpoint: '/product-groups',
+    queryKey: QUERY_KEY,
+    scope: 'groups',
+    searchParams,
   })
 }

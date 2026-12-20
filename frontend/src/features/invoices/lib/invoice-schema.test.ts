@@ -969,6 +969,7 @@ describe('packages', () => {
     thobeCount: 1,
     branchId: 'store',
     products: [{ productId: 'prod-1', name: 'Ghutra', quantity: 1 }],
+    families: [],
     minFabricPrice: null,
     maxFabricPrice: null,
     keptMaterialIds: [],
@@ -1011,6 +1012,38 @@ describe('packages', () => {
       withThobe({ packages: [{ ...item, branchId: '' }], payments: [] }),
     )
     expect(issue?.path).toEqual(['packages', 0, 'branchId'])
+  })
+
+  it('needs a size picked for every piece of an "any size" item', () => {
+    const family = {
+      familyId: 'shemagh',
+      name: 'Shemagh',
+      quantity: 2,
+      variants: [{ productId: 'shemagh-m', name: 'Shemagh M', unitPrice: 10 }],
+      picks: ['shemagh-m', ''],
+    }
+    const issue = firstErrorFor(
+      withThobe({
+        packages: [{ ...item, products: [], families: [family] }],
+        payments: [],
+      }),
+    )
+    expect(issue?.message).toMatch(/pick a size of shemagh/i)
+    expect(issue?.path).toEqual(['packages', 0, 'families', 0, 'picks', 1])
+    expect(
+      invoiceFormSchema.safeParse(
+        withThobe({
+          packages: [
+            {
+              ...item,
+              products: [],
+              families: [{ ...family, picks: ['shemagh-m', 'shemagh-m'] }],
+            },
+          ],
+          payments: [],
+        }),
+      ).success,
+    ).toBe(true)
   })
 
   it('needs shop fabric', () => {

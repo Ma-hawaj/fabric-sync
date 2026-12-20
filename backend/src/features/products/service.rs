@@ -9,7 +9,10 @@ use crate::{
 
 use super::{
     repository,
-    types::{AddStockInput, CreateProductInput, Product, StockEntryInput, UpdateProductInput},
+    types::{
+        AddStockInput, CreateProductInput, Product, ProductGroup, StockEntryInput,
+        UpdateProductInput,
+    },
 };
 
 fn normalized_name(name: &str) -> Result<String, AppError> {
@@ -65,6 +68,28 @@ pub async fn list_products(
     repository::list_products(state, params).await
 }
 
+/// The grouped products table. Pages over families and ungrouped products
+/// first, then loads the variants of just that page's families — the same
+/// paginate-then-enrich shape as the inventory's `list_groups`.
+pub async fn list_groups(
+    state: &AppState,
+    params: &ListParams,
+) -> Result<list::Page<ProductGroup>, AppError> {
+    let mut page = repository::list_groups(state, params).await?;
+    let family_ids: Vec<Uuid> = page.data.iter().filter_map(|row| row.family_id).collect();
+    let mut variants = repository::variants_of(state, &family_ids).await?;
+    for row in &mut page.data {
+        if let Some(family_id) = row.family_id {
+            let (mine, rest): (Vec<_>, Vec<_>) = variants
+                .into_iter()
+                .partition(|variant| variant.family_id == Some(family_id));
+            row.variants = mine;
+            variants = rest;
+        }
+    }
+    Ok(page)
+}
+
 pub async fn get_product(state: &AppState, product_id: Uuid) -> Result<Product, AppError> {
     repository::get_product(state, product_id)
         .await?
@@ -78,24 +103,61 @@ pub async fn create_product(
 ) -> Result<Product, AppError> {
     let name = normalized_name(&input.name)?;
     let sku = created_sku(input.sku.as_deref());
-    validate_unit_price(input.unit_price)?;
+    if let Some(unit_price) = input.unit_price {
+        validate_unit_price(unit_price)?;
+    }
     validate_entries(&input.entries)?;
+    // An ungrouped product has nothing to follow, so no price means free, as
+    // it always has.
+    let unit_price = match input.family_id {
+        Some(_) => input.unit_price,
+        None => Some(input.unit_price.unwrap_or(0.0)),
+    };
 
     let product_id = repository::create_product(
         state,
         &name,
         sku.as_deref(),
-        input.unit_price,
+        input.family_id,
+        unit_price,
         &input.entries,
         &StockContext::new(Reason::Receipt, actor).note(Some("Opening stock for a new product")),
     )
     .await?;
 
-    tracing::info!(product_id = %product_id, name = %name, unit_price = input.unit_price, "product created");
+    tracing::info!(product_id = %product_id, name = %name, unit_price = ?unit_price, "product created");
 
     Ok(repository::get_product(state, product_id)
         .await?
         .expect("product was just created"))
+}
+
+/// The family and own price a product ends up with after `input`.
+fn resolve_pricing(
+    current: &repository::PricingState,
+    input: &UpdateProductInput,
+) -> Result<(Option<Uuid>, Option<f64>), AppError> {
+    let reject = |message: &str| Err(AppError::BadRequest(message.into()));
+    if input.remove_from_family && input.family_id.is_some() {
+        return reject("either move the product to a family or take it out of one");
+    }
+    if input.follow_family_price && input.unit_price.is_some() {
+        return reject("either give the product its own price or follow its family's");
+    }
+    let family_id = if input.remove_from_family {
+        None
+    } else {
+        input.family_id.or(current.family_id)
+    };
+    let own_price = if input.follow_family_price {
+        None
+    } else {
+        input.unit_price.or(current.own_price)
+    };
+    if family_id.is_none() && own_price.is_none() {
+        return reject("a product outside a family needs its own price");
+    }
+    Ok((family_id, own_price))
 }
 
 pub async fn update_product(
@@ -110,21 +172,28 @@ pub async fn update_product(
         validate_unit_price(unit_price)?;
     }
 
+    let mut tx = state.db().begin().await?;
+    let current = repository::pricing_for_update(&mut tx, product_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("product {product_id} not found")))?;
+    let (family_id, own_price) = resolve_pricing(&current, &input)?;
     repository::update_product(
-        state,
+        &mut tx,
         product_id,
         name.as_deref(),
         sku.as_deref(),
-        input.unit_price,
+        family_id,
+        own_price,
         input.is_active,
     )
-    .await?
-    .ok_or_else(|| AppError::NotFound(format!("product {product_id} not found")))?;
+    .await?;
+    tx.commit().await?;
 
     tracing::info!(
         product_id = %product_id,
         is_active = ?input.is_active,
-        unit_price = ?input.unit_price,
+        unit_price = ?own_price,
+        family_id = ?family_id,
         "product updated"
     );
 
@@ -210,6 +279,58 @@ mod tests {
         assert!(validate_unit_price(49.5).is_ok());
         let error = validate_unit_price(-1.0).unwrap_err();
         assert!(matches!(error, AppError::BadRequest(_)));
+    }
+
+    fn update(value: serde_json::Value) -> UpdateProductInput {
+        serde_json::from_value(value).unwrap()
+    }
+
+    #[test]
+    fn a_variant_may_follow_its_family_but_an_ungrouped_product_needs_a_price() {
+        let family = Uuid::new_v4();
+        let variant = repository::PricingState {
+            family_id: Some(family),
+            own_price: Some(12.0),
+        };
+        assert_eq!(
+            resolve_pricing(
+                &variant,
+                &update(serde_json::json!({ "followFamilyPrice": true }))
+            )
+            .unwrap(),
+            (Some(family), None)
+        );
+        // Leaving the family keeps the price it already carries.
+        assert_eq!(
+            resolve_pricing(
+                &variant,
+                &update(serde_json::json!({ "removeFromFamily": true }))
+            )
+            .unwrap(),
+            (None, Some(12.0))
+        );
+        let following = repository::PricingState {
+            family_id: Some(family),
+            own_price: None,
+        };
+        assert!(resolve_pricing(
+            &following,
+            &update(serde_json::json!({ "removeFromFamily": true }))
+        )
+        .is_err());
+        assert_eq!(
+            resolve_pricing(
+                &following,
+                &update(serde_json::json!({ "removeFromFamily": true, "unitPrice": 9 }))
+            )
+            .unwrap(),
+            (None, Some(9.0))
+        );
+        assert!(resolve_pricing(
+            &variant,
+            &update(serde_json::json!({ "followFamilyPrice": true, "unitPrice": 9 }))
+        )
+        .is_err());
     }
 
     #[test]

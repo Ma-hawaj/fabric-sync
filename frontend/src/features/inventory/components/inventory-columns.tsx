@@ -48,8 +48,8 @@ export const getInventoryColumns = (
   defineColumns<InventoryRow>()([
     {
       id: 'expand',
-      size: 40,
-      minSize: 40,
+      size: 52,
+      minSize: 52,
       meta: { label: 'Expand' },
       header: () => <span className="sr-only">Colours</span>,
       cell: ({ row }) =>
