@@ -2273,12 +2273,15 @@ pub async fn edit_packages<'e>(
                             'unitPrice', COALESCE(v.unit_price, f.unit_price)
                         ) ORDER BY v.id), '[]')
                         FROM products v
-                        WHERE v.family_id = f.id
-                          AND (v.is_active OR EXISTS (
+                        -- Active variants, plus any this sale holds for the
+                        -- item, even if since retired or moved elsewhere.
+                        WHERE (v.family_id = f.id AND v.is_active)
+                           OR EXISTS (
                               SELECT 1 FROM invoice_items sold
                               WHERE sold.invoice_package_id = k.id
+                                AND sold.package_family_id = f.id
                                 AND sold.product_id = v.id
-                          ))
+                          )
                     )
                 ) ORDER BY f.name)
                 FROM product_families f

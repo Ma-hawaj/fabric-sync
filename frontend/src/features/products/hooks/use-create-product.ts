@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
+import { invalidateProductCatalog } from './invalidate-product-catalog'
 import { createProductPayload } from '../lib/product-payload'
 import type { Product } from '../types/product'
 import type { ProductFormValues } from '../types/product-form'
@@ -24,8 +25,7 @@ export function useCreateProduct() {
       // The cache holds one entry per page-and-filter combination now, and
       // each holds an envelope rather than a bare array, so there is no
       // single list to splice into. Prefix matching refreshes them all.
-      void queryClient.invalidateQueries({ queryKey: ['products'] })
-      void queryClient.invalidateQueries({ queryKey: ['product-families'] })
+      invalidateProductCatalog(queryClient)
     },
   })
 }

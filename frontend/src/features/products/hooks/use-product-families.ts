@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { ListResponse } from '@/hooks/use-list-query'
 import { apiClient } from '@/lib/api'
+import { invalidateProductCatalog } from './invalidate-product-catalog'
 import { newProductFamilyPayload } from '../lib/new-product-family-schema'
 import type { NewProductFamilyFormValues } from '../lib/new-product-family-schema'
 import type { ProductFamily } from '../types/product-family'
@@ -57,9 +58,7 @@ export function useSaveProductFamily() {
         : (await apiClient.post<ProductFamily>('/product-families', body)).data
     },
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['product-families'] })
-      void queryClient.invalidateQueries({ queryKey: ['products'] })
-      void queryClient.invalidateQueries({ queryKey: ['packages'] })
+      invalidateProductCatalog(queryClient)
     },
   })
 }
@@ -76,8 +75,7 @@ export function useCreateProductFamilyWithSizes() {
         )
       ).data,
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['product-families'] })
-      void queryClient.invalidateQueries({ queryKey: ['products'] })
+      invalidateProductCatalog(queryClient)
     },
   })
 }

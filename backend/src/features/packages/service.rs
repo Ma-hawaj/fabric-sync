@@ -59,6 +59,10 @@ fn validate_contents(
         }
         let item = match (line.product_id, line.family_id) {
             (Some(product_id), None) => product_id,
+            // A variant is picked per piece when the package is sold.
+            (None, Some(_)) if line.quantity.fract() != 0.0 => {
+                return reject("an \"any size\" item needs a whole number of pieces");
+            }
             (None, Some(family_id)) => family_id,
             _ => return reject("a package item names either a product or a product family"),
         };

@@ -114,7 +114,7 @@ describe('ProductsPage', () => {
   it('exports every matching product as an Excel file', async () => {
     // The table reads its page from the cache; the only request is the
     // export's own, which asks for every product (sizes included, flat).
-    vi.mocked(apiClient.get).mockResolvedValue({ data: listResponse(PRODUCTS) })
+    vi.mocked(apiClient.get).mockResolvedValue({ data: listResponse(GROUPS) })
     const { filenames, click } = captureDownloads()
     renderPage()
 
@@ -128,7 +128,7 @@ describe('ProductsPage', () => {
     expect(filenames[0]).toMatch(/^products-\d{4}-\d{2}-\d{2}\.xlsx$/)
     const urls = vi.mocked(apiClient.get).mock.calls.map(([url]) => url)
     expect(urls).toHaveLength(1)
-    expect(urls[0]).toMatch(/^\/products\?/)
+    expect(urls[0]).toMatch(/^\/product-groups\?/)
     expect(urls[0]).not.toContain('perPage=')
   })
 })

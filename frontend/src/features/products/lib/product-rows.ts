@@ -76,3 +76,10 @@ export function rowFields(row: ProductRow) {
     lowStock: product.lowStock,
   }
 }
+
+/** Groups flattened to products, in table order: each family's sizes. */
+export function exportedProducts(groups: ProductGroup[]): Product[] {
+  return groups.flatMap((group) =>
+    group.kind === 'family' ? group.variants : [groupAsProduct(group)],
+  )
+}

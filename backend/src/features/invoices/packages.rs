@@ -28,6 +28,7 @@ pub struct SoldPackage {
 }
 
 /// What one sold package has to contain.
+#[derive(Clone)]
 struct Terms {
     name: String,
     price: f64,
@@ -42,6 +43,7 @@ struct Terms {
 
 /// One item of a package: an exact product, or a quantity of any variant of
 /// a family, chosen at the sale.
+#[derive(Clone)]
 enum TermItem {
     Product {
         product_id: Uuid,
@@ -163,6 +165,9 @@ async fn catalog_terms(
             k.max_fabric_price::float8 AS max_fabric_price
         FROM packages k
         WHERE k.id = ANY($1)
+        -- Waits for a package edit in flight, so the header and the contents
+        -- read below come from the same committed version.
+        FOR SHARE
         "#,
         ids,
     )
@@ -306,8 +311,10 @@ fn expand(
                 terms.name
             )));
         }
-        if choice.quantity < 0.01 {
-            return Err(bad_request("a chosen variant needs a quantity"));
+        // Variants are chosen by the piece, like the package editor allows:
+        // a fraction could not be stored exactly (or be restored on edit).
+        if choice.quantity < 1.0 || choice.quantity.fract() != 0.0 {
+            return Err(bad_request("choose a whole number of each variant"));
         }
     }
 
@@ -367,10 +374,13 @@ fn expand(
                 }
                 for (product_id, chosen_quantity) in merged {
                     let old = kept.iter().find(|old| old.product_id == product_id);
-                    let allowed = catalog.get(&product_id).is_some_and(|product| {
-                        product.family_id == Some(*family_id)
-                            && (product.is_active || old.is_some())
-                    });
+                    // A variant this sale already holds stays choosable even
+                    // if it has since been retired or moved to another family;
+                    // a replacement must be a current, active variant.
+                    let allowed = old.is_some()
+                        || catalog.get(&product_id).is_some_and(|product| {
+                            product.family_id == Some(*family_id) && product.is_active
+                        });
                     if !allowed {
                         return Err(bad_request(format!(
                             "choose a {name} variant that is still sold for {}",
@@ -437,7 +447,7 @@ pub async fn resolve_packages(
         .filter(|line| line.original_package_id.is_none())
         .map(|line| line.package_id)
         .collect();
-    let mut catalog = catalog_terms(tx, &new_ids).await?;
+    let catalog = catalog_terms(tx, &new_ids).await?;
     let mut terms = Vec::with_capacity(input.packages.len());
     for line in &input.packages {
         terms.push(match line.original_package_id {
@@ -450,13 +460,15 @@ pub async fn resolve_packages(
                     .expect("checked above"),
             ),
             None => {
-                let (found, is_active) = catalog.remove(&line.package_id).ok_or_else(|| {
+                // Cloned, not taken: the same package can be sold twice on
+                // one invoice.
+                let (found, is_active) = catalog.get(&line.package_id).ok_or_else(|| {
                     bad_request(format!("no package with id {}", line.package_id))
                 })?;
                 if !is_active {
                     return Err(bad_request(format!("{} is no longer sold", found.name)));
                 }
-                found
+                found.clone()
             }
         });
     }

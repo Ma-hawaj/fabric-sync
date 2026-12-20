@@ -8,10 +8,9 @@ const quantityInputSchema = z.union([
   z.literal(''),
 ])
 
-const priceInputSchema = z.union([
-  z.number().nonnegative('Enter a price of 0 or more.'),
-  z.literal(''),
-])
+// Any number here; whether it must be 0 or more depends on `needsOwnPrice`,
+// below, since a size following its family price hides (and ignores) it.
+const priceInputSchema = z.union([z.number(), z.literal('')])
 
 const stockEntrySchema = z
   .object({
@@ -53,6 +52,13 @@ export const productFormSchema = z
       ctx.addIssue({
         code: 'custom',
         message: 'Enter a price.',
+        path: ['unitPrice'],
+      })
+    }
+    if (needsOwnPrice(value) && value.unitPrice !== '' && value.unitPrice < 0) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Enter a price of 0 or more.',
         path: ['unitPrice'],
       })
     }

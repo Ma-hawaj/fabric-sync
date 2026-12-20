@@ -205,14 +205,31 @@ fn buyer_label(edit: &InvoiceEdit) -> Option<String> {
 }
 
 /// "1 × Cap, 2 × Shemagh M" — sorted, so only a real swap reads as a change.
-fn package_contents(package: &InvoiceEditPackage) -> String {
+/// `with_ids` adds each product's id, for a swap between two products that
+/// share a name.
+fn package_contents(package: &InvoiceEditPackage, with_ids: bool) -> String {
     let mut lines: Vec<String> = package
         .products
         .iter()
-        .map(|line| format!("{} × {}", line.quantity, line.name))
+        .map(|line| match with_ids {
+            true => format!("{} × {} ({})", line.quantity, line.name, line.product_id),
+            false => format!("{} × {}", line.quantity, line.name),
+        })
         .collect();
     lines.sort();
     lines.join(", ")
+}
+
+/// What a package holds, by product id and quantity: what decides whether
+/// its contents changed, whatever the products are called.
+fn package_identity(package: &InvoiceEditPackage) -> Vec<(Uuid, i64)> {
+    let mut lines: Vec<(Uuid, i64)> = package
+        .products
+        .iter()
+        .map(|line| (line.product_id, (line.quantity * 100.0).round() as i64))
+        .collect();
+    lines.sort();
+    lines
 }
 
 /// A kept package keeps its price, so only where its products come off and
@@ -261,13 +278,21 @@ fn diff_packages(
             opt_str(&package.branch_name).as_deref(),
             opt_str(&updated.branch_name).as_deref(),
         );
-        change(
-            changes,
-            format!("{path}.contents"),
-            "Package contents",
-            Some(package_contents(package).as_str()),
-            Some(package_contents(updated).as_str()),
-        );
+        if package_identity(package) != package_identity(updated) {
+            let mut before = package_contents(package, false);
+            let mut after = package_contents(updated, false);
+            if before == after {
+                before = package_contents(package, true);
+                after = package_contents(updated, true);
+            }
+            change(
+                changes,
+                format!("{path}.contents"),
+                "Package contents",
+                Some(&before),
+                Some(&after),
+            );
+        }
     }
 
     for (id, package) in &after_by_id {
@@ -1237,7 +1262,8 @@ pub fn payment_entries(
 mod tests {
     use super::*;
     use crate::features::invoices::types::{
-        InvoiceEditCustomer, InvoiceEditGiftCardLine, InvoiceEditRedemption,
+        InvoiceEditCustomer, InvoiceEditGiftCardLine, InvoiceEditPackageProduct,
+        InvoiceEditRedemption,
     };
     use serde_json::json;
 
@@ -1497,6 +1523,40 @@ mod tests {
         assert_eq!(changes[0].label, "Package stock location");
         assert_eq!(changes[0].before.as_deref(), Some("Manama"));
         assert_eq!(changes[0].after.as_deref(), Some("Riffa"));
+    }
+
+    #[test]
+    fn a_swap_between_same_name_products_is_still_recorded() {
+        let id = Uuid::new_v4();
+        let (first, second) = (Uuid::new_v4(), Uuid::new_v4());
+        let holding = |product_id: Uuid| {
+            let mut package = package(id, "Manama");
+            package.products = vec![InvoiceEditPackageProduct {
+                product_id,
+                name: "Shemagh".into(),
+                quantity: 1.0,
+                share_total: 30.0,
+                family_id: None,
+            }];
+            package
+        };
+        let mut before = edit(vec![]);
+        before.packages.push(holding(first));
+        let mut after = edit(vec![]);
+        after.packages.push(holding(second));
+        let changes = diff_invoice_edits(&before, &after, &EditIdentity::default());
+        assert_eq!(changes.len(), 1, "{changes:?}");
+        assert_eq!(changes[0].label, "Package contents");
+        assert_ne!(changes[0].before, changes[0].after);
+        assert!(changes[0]
+            .after
+            .as_deref()
+            .is_some_and(|after| after.contains(&second.to_string())));
+
+        // The same product at the same quantity is no change at all.
+        let mut again = edit(vec![]);
+        again.packages.push(holding(first));
+        assert!(diff_invoice_edits(&before, &again, &EditIdentity::default()).is_empty());
     }
 
     /// Two identical packages, each with one garment, before and after a

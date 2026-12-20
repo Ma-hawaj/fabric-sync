@@ -214,6 +214,11 @@ async fn a_family_item_needs_a_full_choice_of_its_own_variants(db: PgPool) {
         json!([choice(&shop, shop.small, 3.0)]),
         json!([choice(&shop, shop.other, 2.0)]),
         json!([choice(&shop, shop.small, 2.0), stranger]),
+        // Variants are chosen by the piece.
+        json!([
+            choice(&shop, shop.small, 0.5),
+            choice(&shop, shop.large, 1.5)
+        ]),
     ] {
         let result = service::create_invoice(
             &state,
@@ -343,4 +348,125 @@ async fn an_edit_can_swap_a_size_and_keeps_the_other_shares(db: PgPool) {
         _ => false,
     });
     assert!(swapped, "the size swap is in the edit history");
+}
+
+#[sqlx::test]
+async fn the_same_package_can_be_sold_twice_on_one_invoice(db: PgPool) {
+    let shop = shop(&db).await;
+    let state = test_support::state(db.clone(), None, None).await;
+    let mut input = payload(&shop, json!([choice(&shop, shop.small, 2.0)]));
+    let mut second = input["packages"][0].clone();
+    second["key"] = json!("b");
+    second["choices"] = json!([choice(&shop, shop.medium, 2.0)]);
+    input["packages"].as_array_mut().unwrap().push(second);
+
+    let created = service::create_invoice(&state, serde_json::from_value(input).unwrap(), "staff")
+        .await
+        .unwrap();
+
+    assert_eq!(created.total_price, 60.0);
+    assert_eq!(stock(&db, shop.small).await, 8.0);
+    assert_eq!(stock(&db, shop.medium).await, 8.0);
+}
+
+#[sqlx::test]
+async fn a_sold_variant_moved_to_another_family_survives_an_unchanged_edit(db: PgPool) {
+    let shop = shop(&db).await;
+    let state = test_support::state(db.clone(), None, None).await;
+    let input = payload(
+        &shop,
+        json!([
+            choice(&shop, shop.small, 1.0),
+            choice(&shop, shop.large, 1.0)
+        ]),
+    );
+    let created = service::create_invoice(&state, serde_json::from_value(input).unwrap(), "staff")
+        .await
+        .unwrap();
+    // The large is moved into a family of its own after the sale.
+    let elsewhere = id(
+        &db,
+        "INSERT INTO product_families(name,unit_price) VALUES('Big shemagh',20) RETURNING id",
+    )
+    .await;
+    sqlx::query("UPDATE products SET family_id=$1 WHERE id=$2")
+        .bind(elsewhere)
+        .bind(shop.large)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    // The edit screen still offers it under the item it was sold for...
+    let saved = service::get_invoice_for_edit(&state, created.id)
+        .await
+        .unwrap();
+    let offered: Vec<Uuid> = saved.packages[0].families[0]
+        .variants
+        .iter()
+        .map(|v| v.product_id)
+        .collect();
+    assert!(offered.contains(&shop.large), "{offered:?}");
+
+    // ...and sending the same choices back saves.
+    let mut edit = payload(
+        &shop,
+        json!([
+            choice(&shop, shop.small, 1.0),
+            choice(&shop, shop.large, 1.0)
+        ]),
+    );
+    edit["packages"][0]["originalPackageId"] = json!(saved.packages[0].original_package_id);
+    service::update_invoice(
+        &state,
+        created.id,
+        serde_json::from_value(edit).unwrap(),
+        "staff",
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(stock(&db, shop.large).await, 9.0);
+
+    // A size never sold on it still has to be one of the family's own.
+    let mut edit = payload(
+        &shop,
+        json!([
+            choice(&shop, shop.small, 1.0),
+            choice(&shop, shop.other, 1.0)
+        ]),
+    );
+    edit["packages"][0]["originalPackageId"] = json!(saved.packages[0].original_package_id);
+    let refused = service::update_invoice(
+        &state,
+        created.id,
+        serde_json::from_value(edit).unwrap(),
+        "staff",
+        true,
+    )
+    .await;
+    assert!(
+        matches!(refused, Err(AppError::BadRequest(_))),
+        "{refused:?}"
+    );
+}
+
+#[sqlx::test]
+async fn an_any_size_item_takes_whole_pieces(db: PgPool) {
+    let shop = shop(&db).await;
+    let state = test_support::state(db.clone(), None, None).await;
+    let input = |quantity: f64| -> packages::types::CreatePackageInput {
+        serde_json::from_value(json!({
+            "name": format!("Pack {quantity}"), "price": 10, "thobeCount": 0,
+            "products": [{ "familyId": shop.family, "quantity": quantity }],
+        }))
+        .unwrap()
+    };
+    let refused = packages::service::create_package(&state, input(1.5)).await;
+    assert!(
+        matches!(refused, Err(AppError::BadRequest(_))),
+        "{refused:?}"
+    );
+    packages::service::create_package(&state, input(2.0))
+        .await
+        .unwrap();
 }
