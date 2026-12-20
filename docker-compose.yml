@@ -256,6 +256,25 @@ services:
     networks:
       - zitadel
 
+  # Python tools container for scripts/ (pg_dump.py, the ingest scripts).
+  # Only runs on demand:
+  #   docker compose run --rm scripts python scripts/pg_dump.py
+  # Override DATABASE_URL with -e to point a script at another server.
+  scripts:
+    build:
+      context: ./scripts
+    profiles:
+      - tools
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_ADMIN_USER}:${POSTGRES_ADMIN_PASSWORD}@postgres:5432/fabric_sync
+    volumes:
+      - ./:/work
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - zitadel
+
   otel-collector:
     image: ${OTEL_COLLECTOR_IMAGE}
     restart: unless-stopped
