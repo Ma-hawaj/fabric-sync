@@ -10,3 +10,6 @@
 # Python bytecode caches.
 __pycache__/
 *.pyc
+
+# Database dumps from scripts/pg_dump.sh contain customer data.
+/backups/
