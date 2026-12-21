@@ -466,6 +466,24 @@ describe('Invoice workspace', () => {
       })
   })
 
+  it('copies only the designs when each copy gets its own fabric', async () => {
+    const values = validInvoice()
+    values.customers[0].orders[0].collar = 'round'
+    renderInvoice(values)
+    fireEvent.click(
+      screen.getByRole('button', {
+        name: 'Duplicate order 1 several times',
+      }),
+    )
+    fireEvent.click(await screen.findByRole('radio', { name: 'Designs only' }))
+    fireEvent.click(screen.getByRole('button', { name: '+2' }))
+    const copy = within(screen.getByRole('region', { name: 'Order 2' }))
+    expect(screen.getByRole('region', { name: 'Order 3' })).toBeTruthy()
+    // The first copy opens on its fabric, which it doesn't carry over.
+    expect(copy.getByRole('button', { name: 'Choose Collar' })).toBeTruthy()
+    expect(copy.queryByDisplayValue('White linen')).toBeNull()
+  })
+
   it("fills an order's designs from the customer's last order", async () => {
     const client = clientForForm()
     const option = (category: string, slug: string, isActive = true) => ({
@@ -507,8 +525,8 @@ describe('Invoice workspace', () => {
     const save = renderInvoice(validInvoice(), client)
     const order = within(screen.getByRole('region', { name: 'Order 1' }))
     const caption = order.getByText(/Last order ORD-41/).textContent
-    expect(caption).toContain('saudi · round · cuff')
-    expect(caption).toContain('cuff is no longer offered')
+    expect(caption).toContain('Thob Type saudi · Collar round · Sleeve cuff')
+    expect(caption).toContain('Sleeve cuff is no longer offered')
     fireEvent.click(order.getByRole('button', { name: 'Same as last time' }))
     await waitFor(() =>
       expect(

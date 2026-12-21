@@ -22,6 +22,33 @@ describe('orderCopies', () => {
     }
   })
 
+  it('keeps only the designs when each copy gets its own fabric', () => {
+    const shopOrder = {
+      ...saved,
+      materialSource: 'shop' as const,
+      materialId: 'linen',
+      materialLocationId: 'store',
+      productionLocationId: 'workshop',
+      moreDetails: 'Double stitching',
+      isUrgent: true,
+      price: 25,
+    }
+    const [copy] = orderCopies(shopOrder, 1, 'designs')
+    expect(copy).toMatchObject({
+      collar: 'round',
+      moreDetails: 'Double stitching',
+      materialAmount: 3.5,
+      materialId: '',
+      materialLocationId: '',
+      productionLocationId: '',
+      isUrgent: false,
+      price: '',
+    })
+    expect(copy.key).not.toBe(saved.key)
+    expect(copy.originalOrderId).toBeUndefined()
+    expect(copy.packageKey).toBeUndefined()
+  })
+
   it('clamps the count to whole copies within the limit', () => {
     expect(orderCopies(saved, 0)).toHaveLength(0)
     expect(orderCopies(saved, 2.7)).toHaveLength(2)

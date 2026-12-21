@@ -373,11 +373,13 @@ export function CustomerBlock({
                   !order.packageKey && ordersField.state.value.length > 1
                 }
                 onRemove={() => ordersField.removeValue(orderIndex)}
-                onDuplicate={(count) => {
-                  const copies = orderCopies(order, count)
-                  for (const copy of copies) ordersField.pushValue(copy)
-                  const last = copies.at(-1)
-                  if (last) workspace?.setActiveOrderKey(last.key)
+                onDuplicate={(count, copy) => {
+                  const copies = orderCopies(order, count, copy)
+                  for (const added of copies) ordersField.pushValue(added)
+                  // A designs-only copy needs its fabric next, so open the
+                  // first one; a whole copy opens the last, as before.
+                  const open = copy === 'designs' ? copies[0] : copies.at(-1)
+                  if (open) workspace?.setActiveOrderKey(open.key)
                 }}
               />
             ))}

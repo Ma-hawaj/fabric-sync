@@ -64,11 +64,14 @@ import {
 } from './invoice-workspace'
 import { orderDraftSchema } from '../../lib/invoice-schema'
 import {
+  DESIGN_SLOTS,
+  DESIGN_SLOT_LABELS,
   describeDesigns,
   sameDesigns,
   usableDesigns,
 } from '../../lib/design-slots'
 import { MAX_ORDER_COPIES } from '../../lib/order-copies'
+import type { OrderCopyMode } from '../../lib/order-copies'
 import { useLastOrderDesigns } from '../../hooks/use-last-order-designs'
 import { cn } from '@/lib/utils'
 import {
@@ -108,8 +111,11 @@ interface OrderBlockProps {
   locationLabelForId?: (id: string) => string | null
   onRemove: () => void
   removable: boolean
-  /** Adds `count` copies of this order after the customer's last one. */
-  onDuplicate?: (count: number) => void
+  /**
+   * Adds `count` copies of this order after the customer's last one — whole,
+   * or with only the designs when each copy is cut from a different fabric.
+   */
+  onDuplicate?: (count: number, copy: OrderCopyMode) => void
 }
 
 export function OrderBlock({
@@ -452,7 +458,7 @@ export function OrderBlock({
               variant="ghost"
               size="icon"
               aria-label={`Duplicate order ${orderNumber}`}
-              onClick={() => onDuplicate(1)}
+              onClick={() => onDuplicate(1, 'everything')}
             >
               <CopyIcon className="size-4" />
             </Button>
@@ -878,20 +884,12 @@ export function OrderBlock({
               </p>
             )}
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {[
-                ['thobeType', 'thob_type', 'Thob Type'],
-                ['collar', 'neck', 'Collar'],
-                ['sleeve', 'sleeve', 'Sleeve'],
-                ['fPocket', 'front_pocket', 'Front Pocket'],
-                ['sPocket', 'side_pocket', 'Side Pocket'],
-                ['patti', 'patti', 'Patti (Front Strip)'],
-                ['emd', 'emd', 'EMD'],
-              ].map(([field, category, label]) => (
+              {DESIGN_SLOT_LABELS.map(([field, label]) => (
                 <DesignPicker
                   key={field}
                   form={form}
                   name={`${base}.${field}`}
-                  category={category}
+                  category={DESIGN_SLOTS[field]}
                   label={label}
                   options={designOptions}
                 />
@@ -950,26 +948,35 @@ export function OrderBlock({
   )
 }
 
+const COPY_MODE_LABELS = ['Everything', 'Designs only'] as const
+
 /** "× N": adds several copies of an order at once, for identical garments. */
 function DuplicateManyButton({
   orderNumber,
   onDuplicate,
 }: {
   orderNumber: number
-  onDuplicate: (count: number) => void
+  onDuplicate: (count: number, copy: OrderCopyMode) => void
 }) {
   const [open, setOpen] = useState(false)
   const [count, setCount] = useState('')
+  const [copy, setCopy] = useState<OrderCopyMode>('everything')
   const parsed = Number(count)
   const valid =
     Number.isInteger(parsed) && parsed >= 1 && parsed <= MAX_ORDER_COPIES
   const add = (copies: number) => {
-    onDuplicate(copies)
+    onDuplicate(copies, copy)
     setOpen(false)
     setCount('')
   }
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) setCopy('everything')
+        setOpen(next)
+      }}
+    >
       <PopoverTrigger
         render={
           <Button
@@ -983,15 +990,27 @@ function DuplicateManyButton({
       >
         ×N
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-64">
+      <PopoverContent align="end" className="w-72">
         <PopoverHeader>
           <PopoverTitle>Copies of order {orderNumber}</PopoverTitle>
           <PopoverDescription>
-            Same fabric, designs and notes. Change any copy afterwards.
+            {copy === 'everything'
+              ? 'Same fabric, designs and notes. Change any copy afterwards.'
+              : 'Same designs and notes; pick a fabric on each copy.'}
           </PopoverDescription>
         </PopoverHeader>
+        <SegmentedOptions
+          ariaLabel="What to copy"
+          options={COPY_MODE_LABELS}
+          value={
+            copy === 'everything' ? COPY_MODE_LABELS[0] : COPY_MODE_LABELS[1]
+          }
+          onChange={(next) =>
+            setCopy(next === COPY_MODE_LABELS[0] ? 'everything' : 'designs')
+          }
+        />
         <div className="flex gap-1.5">
-          {[2, 3, 4, 5].map((copies) => (
+          {[1, 2, 3, 4, 5].map((copies) => (
             <Button
               key={copies}
               type="button"

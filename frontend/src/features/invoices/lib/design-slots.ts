@@ -14,6 +14,17 @@ export const DESIGN_SLOTS = {
 } as const
 
 export type DesignSlotField = keyof typeof DESIGN_SLOTS
+
+/** Each slot's name, in the order the order form shows the pickers. */
+export const DESIGN_SLOT_LABELS: [DesignSlotField, string][] = [
+  ['thobeType', 'Thob Type'],
+  ['collar', 'Collar'],
+  ['sleeve', 'Sleeve'],
+  ['fPocket', 'Front Pocket'],
+  ['sPocket', 'Side Pocket'],
+  ['patti', 'Patti (Front Strip)'],
+  ['emd', 'EMD'],
+]
 export type DesignDefaults = Partial<Record<DesignSlotField, string>>
 
 /** The catalog's active defaults, keyed by the form field each one preselects. */
@@ -86,10 +97,8 @@ export function usableDesigns(
 ): { designs: Partial<DesignValues>; unavailable: string[] } {
   const designs: Partial<DesignValues> = {}
   const unavailable: string[] = []
-  for (const [field, category] of Object.entries(DESIGN_SLOTS) as [
-    DesignSlotField,
-    string,
-  ][]) {
+  for (const [field, slotLabel] of DESIGN_SLOT_LABELS) {
+    const category = DESIGN_SLOTS[field]
     const slug = values[field]
     const offered =
       slug === '' ||
@@ -100,22 +109,25 @@ export function usableDesigns(
           option.isActive,
       )
     if (offered) designs[field] = slug
-    else unavailable.push(optionLabel(options, category, slug))
+    else
+      unavailable.push(`${slotLabel} ${optionLabel(options, category, slug)}`)
   }
   return { designs, unavailable }
 }
 
 /**
- * A short reading of a design, for a button's caption: the chosen options'
- * labels in slot order, skipping blank slots. A stored value the catalog no
+ * A short reading of a design, for a button's caption: each chosen option's
+ * slot and label in picker order, skipping blank slots. A stored value the catalog no
  * longer knows (legacy free text) is shown as it was stored.
  */
 export function describeDesigns(
   values: DesignValues,
   options: DesignOption[],
 ): string {
-  return (Object.entries(DESIGN_SLOTS) as [DesignSlotField, string][])
-    .filter(([field]) => values[field] !== '')
-    .map(([field, category]) => optionLabel(options, category, values[field]))
+  return DESIGN_SLOT_LABELS.filter(([field]) => values[field] !== '')
+    .map(
+      ([field, slotLabel]) =>
+        `${slotLabel} ${optionLabel(options, DESIGN_SLOTS[field], values[field])}`,
+    )
     .join(' · ')
 }

@@ -99,7 +99,7 @@ describe('last order designs', () => {
         option('thob_type', 'saudi', { label: 'Saudi' }),
         option('neck', 'round', { label: 'Round collar' }),
       ]),
-    ).toBe('Saudi · Round collar · Legacy text')
+    ).toBe('Thob Type Saudi · Collar Round collar · EMD Legacy text')
   })
   it('copies only slots a new order can still take', () => {
     const { designs, unavailable } = usableDesigns(designValuesFrom(stored), [
@@ -113,6 +113,6 @@ describe('last order designs', () => {
       sleeve: '',
       patti: '',
     })
-    expect(unavailable).toEqual(['Round collar', 'Legacy text'])
+    expect(unavailable).toEqual(['Collar Round collar', 'EMD Legacy text'])
   })
 })
