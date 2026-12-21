@@ -8,7 +8,7 @@ pub async fn returnable_total(
 ) -> Result<f64, sqlx::Error> {
     sqlx::query_scalar!(
         r#"
-        SELECT (i.total_price - i.urgent_charge - COALESCE((
+        SELECT (i.total_price - COALESCE((
             SELECT SUM(line_total) FROM invoice_items
             WHERE invoice_id = i.id AND kind = 'gift_card'
         ), 0))::float8 AS "total!" FROM invoices i WHERE i.id = $1

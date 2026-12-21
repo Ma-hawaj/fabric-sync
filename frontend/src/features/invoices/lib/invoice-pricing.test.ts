@@ -143,7 +143,7 @@ describe('computeInvoiceTotals', () => {
     expect(totals.vat).toBe(18.18)
   })
 
-  it('adds urgency after discounts and includes it in VAT and the balance', () => {
+  it('discounts urgency with the merchandise and includes it in VAT and the balance', () => {
     const totals = computeInvoiceTotals({
       ...base,
       orderTotal: 100,
@@ -156,12 +156,28 @@ describe('computeInvoiceTotals', () => {
       prepaidAmount: 10,
       paid: 30,
     })
-    expect(totals.discountAmount).toBe(10)
-    expect(totals.taxable).toBe(136.36)
-    expect(totals.vat).toBe(13.64)
-    expect(totals.total).toBe(160)
-    expect(totals.balanceDue).toBe(120)
+    expect(totals.discountAmount).toBe(12)
+    expect(totals.taxable).toBe(134.55)
+    expect(totals.vat).toBe(13.45)
+    expect(totals.total).toBe(158)
+    expect(totals.balanceDue).toBe(118)
   })
+
+  it.each(['amount', 'percent'] as const)(
+    'clamps %s discounts to merchandise plus urgency',
+    (discountUnit) => {
+      const totals = computeInvoiceTotals({
+        ...base,
+        orderTotal: 100,
+        productTotal: 0,
+        urgentCharge: 20,
+        discount: discountUnit === 'percent' ? 500 : 300,
+        discountUnit,
+      })
+      expect(totals.discountAmount).toBe(120)
+      expect(totals.total).toBe(0)
+    },
+  )
 
   it('takes the discount off the gross before extracting VAT', () => {
     const totals = computeInvoiceTotals({ ...base, discount: 20 })

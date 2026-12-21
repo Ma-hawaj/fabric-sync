@@ -302,7 +302,7 @@ describe('InvoiceSummary', () => {
       />,
     )
     expect(rowValue('Urgent charges (incl. VAT)')).toBe(`${CURRENCY} 30.00`)
-    expect(rowValue('Total incl. VAT')).toBe(`${CURRENCY} 280.00`)
+    expect(rowValue('Total incl. VAT')).toBe(`${CURRENCY} 277.00`)
   })
   it('extracts VAT from order line items instead of adding it', () => {
     render(

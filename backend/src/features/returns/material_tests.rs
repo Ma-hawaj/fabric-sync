@@ -262,7 +262,7 @@ async fn material_returns_restore_original_gift_card_tender(pool: PgPool) {
 }
 
 #[sqlx::test]
-async fn cancelling_an_urgent_order_does_not_consume_the_material_sale_credit(pool: PgPool) {
+async fn cancelling_an_urgent_order_discounts_its_fee_with_the_sale(pool: PgPool) {
     let sale = sale(&pool, false, false).await;
     let customer: Uuid = sqlx::query_scalar(
         "INSERT INTO customers(name,mobile_no) VALUES('Buyer','33112233') RETURNING id",
@@ -299,7 +299,8 @@ async fn cancelling_an_urgent_order_does_not_consume_the_material_sale_credit(po
     .await
     .unwrap();
     let context = service::context(&sale.state, invoice).await.unwrap();
-    assert_eq!(context.settlement.amount_credited, 24.8);
+    // The 10% discount now reaches the 5.00 urgency fee as well: 0.9 × 27.00.
+    assert_eq!(context.settlement.amount_credited, 24.3);
     let material = context
         .lines
         .iter()
@@ -308,6 +309,6 @@ async fn cancelling_an_urgent_order_does_not_consume_the_material_sale_credit(po
     assert_eq!(material.credit_limit, 24.75);
     service::create_return(&sale.state,invoice,serde_json::from_value(json!({"requestId":Uuid::new_v4(),"reason":"Return unused fabric","lines":[{"lineId":material.line_id,"quantity":2.5,"restock":false}]})).unwrap(),"staff").await.unwrap();
     let after = service::context(&sale.state, invoice).await.unwrap();
-    assert_eq!(after.settlement.amount_credited, 49.55);
+    assert_eq!(after.settlement.amount_credited, 49.05);
     assert_eq!(after.settlement.net_total, 0.0);
 }

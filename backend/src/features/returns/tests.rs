@@ -243,9 +243,9 @@ fn cancellation() -> CreateCancellationInput {
 }
 
 #[sqlx::test]
-async fn cancellation_and_return_credit_only_their_own_undiscounted_urgency_fee(pool: PgPool) {
+async fn cancellation_and_return_credit_discount_their_own_urgency_fee(pool: PgPool) {
     let (invoice, orders, _, _) = test_support::invoice(&pool, 2, false).await;
-    sqlx::query("UPDATE invoices SET total_price=185,discount=10,discount_unit='percent',urgent_charge=5 WHERE id=$1")
+    sqlx::query("UPDATE invoices SET total_price=184.5,discount=10,discount_unit='percent',urgent_charge=5 WHERE id=$1")
         .bind(invoice).execute(&pool).await.unwrap();
     sqlx::query("UPDATE orders SET is_urgent=true,urgent_charge=5 WHERE id=$1")
         .bind(orders[0])
@@ -253,7 +253,7 @@ async fn cancellation_and_return_credit_only_their_own_undiscounted_urgency_fee(
         .await
         .unwrap();
     sqlx::query(
-        "INSERT INTO invoice_payments(invoice_id,amount,payment_type) VALUES($1,185,'cash')",
+        "INSERT INTO invoice_payments(invoice_id,amount,payment_type) VALUES($1,184.5,'cash')",
     )
     .bind(invoice)
     .execute(&pool)
@@ -263,7 +263,7 @@ async fn cancellation_and_return_credit_only_their_own_undiscounted_urgency_fee(
     let mut input = cancellation();
     input.refund = RefundPlan::Now {
         payments: vec![RefundTender {
-            amount: 95.0,
+            amount: 94.5,
             payment_type: RefundMethod::Cash,
             gift_card_id: None,
         }],
@@ -272,25 +272,25 @@ async fn cancellation_and_return_credit_only_their_own_undiscounted_urgency_fee(
         .await
         .unwrap();
     let context = service::context(&state, invoice).await.unwrap();
-    assert_eq!(context.settlement.amount_credited, 95.0);
+    assert_eq!(context.settlement.amount_credited, 94.5);
     assert_eq!(context.settlement.net_total, 90.0);
     assert_eq!(context.settlement.refund_due, 0.0);
     let page = crate::features::invoices::service::list_invoices(&state, &Default::default())
         .await
         .unwrap();
     let listed = page.data.iter().find(|row| row.id == invoice).unwrap();
-    assert_eq!(listed.total_price, 185.0);
+    assert_eq!(listed.total_price, 184.5);
     assert_eq!(listed.net_total, 90.0);
     assert_eq!(listed.amount_paid, 90.0);
-    assert_eq!(listed.amount_credited, 95.0);
-    assert_eq!(listed.amount_refunded, 95.0);
+    assert_eq!(listed.amount_credited, 94.5);
+    assert_eq!(listed.amount_refunded, 94.5);
     assert_eq!(listed.refund_due, 0.0);
     assert_eq!(listed.balance_due, 0.0);
     let detail = crate::features::invoices::service::get_invoice(&state, invoice)
         .await
         .unwrap();
-    assert_eq!(detail.totals.total, 185.0);
-    assert_eq!(detail.totals.amount_paid, 185.0);
+    assert_eq!(detail.totals.total, 184.5);
+    assert_eq!(detail.totals.amount_paid, 184.5);
     assert_eq!(detail.totals.total, listed.total_price);
     assert_eq!(detail.totals.net_total, listed.net_total);
     assert_eq!(detail.totals.net_amount_paid, listed.amount_paid);
@@ -315,8 +315,8 @@ async fn cancellation_and_return_credit_only_their_own_undiscounted_urgency_fee(
     .unwrap();
     let context = service::context(&state, invoice).await.unwrap();
     assert_eq!(context.settlement.net_total, 0.0);
-    assert_eq!(context.settlement.amount_credited, 185.0);
-    assert_eq!(context.settlement.cash_refunded, 185.0);
+    assert_eq!(context.settlement.amount_credited, 184.5);
+    assert_eq!(context.settlement.cash_refunded, 184.5);
 }
 
 #[sqlx::test]
