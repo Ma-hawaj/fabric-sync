@@ -97,7 +97,9 @@ async fn the_search_box_finds_invoices_and_orders_by_any_reference(pool: PgPool)
 
     assert_eq!(invoices(format!("INV-{sale_number}")).await, vec![sale]);
     assert_eq!(invoices(format!("rep {repair_number}")).await, vec![repair]);
-    assert_eq!(invoices(format!("{sale_number}")).await.len(), 2);
+    // A bare number tries every series: the sale and the repair invoice
+    // both carry it, and nothing else does.
+    assert_eq!(invoices(format!("{sale_number}")).await, both);
     // A garment's number finds its sale and the repair it came back on.
     assert_eq!(invoices(format!("ORD-{first_order}")).await, both);
     assert_eq!(invoices(format!("ORD-{second_order}")).await, vec![sale]);
@@ -109,6 +111,9 @@ async fn the_search_box_finds_invoices_and_orders_by_any_reference(pool: PgPool)
     assert_eq!(invoices("+973 3311 2233".to_string()).await, both);
     assert_eq!(invoices("retail".to_string()).await, vec![retail]);
     assert!(invoices("no such name".to_string()).await.is_empty());
+    // `%` and `_` are characters to find, not wildcards.
+    assert!(invoices("Retail%".to_string()).await.is_empty());
+    assert!(invoices("Retail_Buyer".to_string()).await.is_empty());
 
     let found_orders = |query: String| {
         let state = state.clone();

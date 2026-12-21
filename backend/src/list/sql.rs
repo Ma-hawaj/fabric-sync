@@ -1107,9 +1107,9 @@ mod tests {
         ]))
         .unwrap();
         assert!(
-            built
-                .sql
-                .contains("WHERE NOT COALESCE(base.\"name\" ILIKE '%' || $1 || '%', FALSE)"),
+            built.sql.contains(
+                "WHERE NOT COALESCE(base.\"name\" ILIKE '%' || $1 || '%' ESCAPE '\\', FALSE)"
+            ),
             "{}",
             built.sql
         );

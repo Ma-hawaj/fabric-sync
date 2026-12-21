@@ -19,6 +19,12 @@ export function searchColumn<TData>(placeholder: string) {
     enableSorting: false,
     enableHiding: false,
     enableColumnFilter: true,
-    meta: { label: 'All fields', placeholder, variant: 'text' },
+    meta: {
+      label: 'All fields',
+      placeholder,
+      variant: 'text',
+      // What the server's search answers; emptiness means nothing here.
+      operators: ['iLike', 'notILike', 'eq', 'ne'],
+    },
   } as const satisfies ColumnDef<TData, string>
 }

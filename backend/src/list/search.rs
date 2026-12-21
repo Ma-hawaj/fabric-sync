@@ -31,9 +31,6 @@ const MIN_PHONE_DIGITS: usize = 4;
 /// front of a number stored without one.
 const MIN_STORED_PHONE_DIGITS: usize = 7;
 
-/// Bigints run to 19 digits; anything longer cannot be a reference.
-const MAX_REFERENCE_DIGITS: usize = 18;
-
 /// How a query was read.
 #[derive(Debug, PartialEq, Eq)]
 pub enum SearchTerm {
@@ -113,14 +110,27 @@ fn is_digits(value: &str) -> bool {
     !value.is_empty() && value.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-/// The number as the database prints it: no leading zeros, and only when it
-/// fits a bigint.
+/// The number as the database prints it (no leading zeros), and only when it
+/// fits a bigint — a longer run of digits can only be a phone.
 fn reference_number(digits: &str) -> Option<String> {
     let trimmed = digits.trim_start_matches('0');
-    if trimmed.len() > MAX_REFERENCE_DIGITS {
-        return None;
+    if trimmed.is_empty() {
+        return Some("0".to_string());
     }
-    Some(if trimmed.is_empty() { "0" } else { trimmed }.to_string())
+    trimmed.parse::<i64>().ok().map(|number| number.to_string())
+}
+
+/// `ILIKE` reads `%` and `_` as wildcards and `\` as their escape; a name
+/// search means the characters themselves.
+fn literal_pattern(text: &str) -> String {
+    let mut escaped = String::with_capacity(text.len());
+    for c in text.chars() {
+        if matches!(c, '\\' | '%' | '_') {
+            escaped.push('\\');
+        }
+        escaped.push(c);
+    }
+    escaped
 }
 
 /// The SQL for a query that matches; `None` when there's nothing to search
@@ -163,9 +173,9 @@ pub fn predicate(spec: &SearchSpec, query: &str, binds: &mut Vec<BindValue>) -> 
             vec![phone_predicate(spec, binds.len())]
         }
         SearchTerm::Text(text) => {
-            binds.push(BindValue::Text(text));
+            binds.push(BindValue::Text(literal_pattern(&text)));
             vec![format!(
-                "{} ILIKE '%' || ${} || '%'",
+                "{} ILIKE '%' || ${} || '%' ESCAPE '\\'",
                 quote(spec.names),
                 binds.len()
             )]
@@ -299,8 +309,37 @@ mod tests {
 
     #[test]
     fn a_number_too_long_for_a_reference_is_still_a_phone() {
-        let digits = "1".repeat(19);
+        // i64::MAX is 9223372036854775807: nineteen digits still fit…
+        let largest = i64::MAX.to_string();
+        assert_eq!(
+            read(&SPEC, &format!("C-{largest}")),
+            reference("C", &largest)
+        );
+        assert_eq!(
+            read(&SPEC, &format!("000{largest}")),
+            SearchTerm::Number {
+                number: largest.clone(),
+                phone: true,
+            }
+        );
+        // …one past it doesn't, and a run that long can only be a phone.
+        let digits = "9223372036854775808".to_string();
         assert_eq!(read(&SPEC, &digits), SearchTerm::Phone { digits });
+        assert_eq!(
+            read(&SPEC, "C-9223372036854775808"),
+            SearchTerm::Text("C-9223372036854775808".to_string())
+        );
+    }
+
+    #[test]
+    fn name_searches_match_wildcard_characters_literally() {
+        let mut binds = Vec::new();
+        let sql = predicate(&SPEC, r"100% a_b c\d", &mut binds).unwrap();
+        assert!(
+            sql.ends_with(r"ILIKE '%' || $1 || '%' ESCAPE '\', FALSE)"),
+            "{sql}"
+        );
+        assert_eq!(binds, vec![BindValue::Text(r"100\% a\_b c\\d".to_string())]);
     }
 
     #[test]
@@ -386,7 +425,7 @@ mod tests {
         let sql = predicate(&SPEC, " Ali ", &mut binds).unwrap();
         assert_eq!(
             sql,
-            "COALESCE(base.\"customer_names\" ILIKE '%' || $1 || '%', FALSE)"
+            "COALESCE(base.\"customer_names\" ILIKE '%' || $1 || '%' ESCAPE '\\', FALSE)"
         );
         assert_eq!(binds, vec![BindValue::Text("Ali".to_string())]);
     }
