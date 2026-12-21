@@ -1,7 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { createEmptyCustomerForm } from '../types/customer-form'
 import type { CustomerFormValues } from '../types/customer-form'
-import { customerFormSchema, measurementRecordSchema } from './customer-schema'
+import {
+  customerFormSchema,
+  measurementRecordSchema,
+  parseCustomerNumber,
+} from './customer-schema'
 import { createEmptyMeasurement } from '../types/measurement-form'
 
 function values(overrides: Partial<CustomerFormValues>): CustomerFormValues {
@@ -111,5 +115,21 @@ describe('measurementRecordSchema', () => {
         measurement: createEmptyMeasurement(),
       }).success,
     ).toBe(true)
+  })
+})
+
+describe('customer number', () => {
+  it('reads blank as automatic and accepts the C- prefix', () => {
+    expect(parseCustomerNumber('  ')).toBeNull()
+    expect(parseCustomerNumber('6216')).toBe(6216)
+    expect(parseCustomerNumber(' C-6216 ')).toBe(6216)
+    expect(parseCustomerNumber('c6216')).toBe(6216)
+  })
+
+  it.each(['0', '-4', '12.5', 'abc'])('rejects %j', (customerNumber) => {
+    const found = issues(values({ customerNumber }))
+    expect(found).toHaveLength(1)
+    expect(found[0].path).toEqual(['customerNumber'])
+    expect(found[0].message).toMatch(/whole number above zero/i)
   })
 })

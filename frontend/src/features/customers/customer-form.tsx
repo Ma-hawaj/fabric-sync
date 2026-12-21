@@ -9,7 +9,7 @@ import { MeasurementFields } from './components/measurement-fields'
 import { useCustomer } from './hooks/use-customer'
 import { useCreateCustomer } from './hooks/use-create-customer'
 import { useUpdateCustomer } from './hooks/use-update-customer'
-import { customerFormSchema } from './lib/customer-schema'
+import { customerFormSchema, parseCustomerNumber } from './lib/customer-schema'
 import {
   createEmptyCustomerForm,
   customerToFormValues,
@@ -70,7 +70,9 @@ function CustomerForm({ existing }: { existing?: Customer }) {
             : `${customer.name} was added.`,
         error: (error) =>
           error instanceof ApiError && error.status === 409
-            ? 'A customer with this name and phone number already exists.'
+            ? /customer number/i.test(error.message)
+              ? `Customer number C-${parseCustomerNumber(value.customerNumber)} is already taken.`
+              : 'A customer with this name and phone number already exists.'
             : 'Could not save this customer. Please try again.',
       })
 
@@ -96,7 +98,7 @@ function CustomerForm({ existing }: { existing?: Customer }) {
         <p className="text-muted-foreground">
           {existing
             ? 'Update this customer’s details and WhatsApp preference. Measurements are kept as they are.'
-            : 'Register a new customer so they can be selected on invoices and orders.'}
+            : 'Register a new customer so they can be selected on invoices and orders. Leave the customer number blank to use the next one.'}
         </p>
       </div>
 
@@ -109,6 +111,13 @@ function CustomerForm({ existing }: { existing?: Customer }) {
         className="max-w-5xl space-y-6"
       >
         <div className="max-w-3xl space-y-4 rounded-xl border border-border/60 bg-card p-5">
+          {!existing && (
+            <TextField
+              form={form}
+              name="customerNumber"
+              label="Customer Number (optional)"
+            />
+          )}
           <TextField form={form} name="name" label="Full Name" />
           <PhoneField
             form={form}

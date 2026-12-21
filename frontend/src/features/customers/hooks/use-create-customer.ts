@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
+import { parseCustomerNumber } from '../lib/customer-schema'
 import type { CustomerFormValues } from '../types/customer-form'
 import type { Customer } from '../types/customers'
 import type { MeasurementDraft } from '../types/measurement-form'
@@ -50,6 +51,7 @@ export function measurementPayload(measurement: MeasurementDraft) {
 
 async function createCustomer(values: CustomerFormValues): Promise<Customer> {
   const { data } = await apiClient.post<Customer>('/customers', {
+    customerNumber: parseCustomerNumber(values.customerNumber),
     name: values.name,
     mobileNo: values.mobileNo,
     whatsappNotificationsEnabled: values.whatsappNotificationsEnabled,
