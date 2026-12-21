@@ -71,6 +71,17 @@ export function getFilterOperators(filterVariant: FilterVariant) {
   return operatorMap[filterVariant]
 }
 
+/** A variant's operators, narrowed to the ones a column allows. */
+export function getColumnFilterOperators(
+  filterVariant: FilterVariant,
+  allowed?: readonly FilterOperator[],
+) {
+  const operators = getFilterOperators(filterVariant)
+  return allowed
+    ? operators.filter((operator) => allowed.includes(operator.value))
+    : operators
+}
+
 export function getDefaultFilterOperator(filterVariant: FilterVariant) {
   const operators = getFilterOperators(filterVariant)
 

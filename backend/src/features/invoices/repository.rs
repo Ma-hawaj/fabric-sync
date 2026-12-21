@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
-    list::{self, ColumnDef, ColumnKind, ListParams, ListSpec},
+    list::{self, ColumnDef, ColumnKind, ListParams, ListSpec, SearchReference, SearchSpec},
     state::AppState,
 };
 
@@ -430,6 +430,19 @@ pub async fn fetch_invoice_detail(
 // production locations are the distinct `orders.production_branch_id` names
 // across its tailoring lines, aggregated the same way materials are (JSON for
 // display, `text[]` for the filter).
+// The toolbar's search box: `INV-`/`REP-` pick a series (one numbering per
+// kind), `ORD-` the garments, `C-` the customers; a bare number tries them all.
+const SEARCH: SearchSpec = SearchSpec {
+    references: &[
+        SearchReference::one("INV", "invoice_number").when("kind", "sale"),
+        SearchReference::one("REP", "invoice_number").when("kind", "repair"),
+        SearchReference::many("ORD", "order_numbers"),
+        SearchReference::many("C", "customer_numbers"),
+    ],
+    phones: "customer_mobiles",
+    names: "customer_names",
+};
+
 const SPEC: ListSpec = ListSpec {
     base_sql: r#"
         SELECT
@@ -500,7 +513,16 @@ const SPEC: ListSpec = ListSpec {
                 CASE WHEN ic.id IS NOT NULL THEN ARRAY[ic.customer_number::text] END,
                 ARRAY[]::text[]
             ) AS customer_numbers,
-            ARRAY(SELECT DISTINCT unnest(COALESCE(agg.material_names, ARRAY[]::text[]) || COALESCE(items.material_names, ARRAY[]::text[]))) AS material_names
+            ARRAY(SELECT DISTINCT unnest(COALESCE(agg.material_names, ARRAY[]::text[]) || COALESCE(items.material_names, ARRAY[]::text[]))) AS material_names,
+            -- For the search box only: the invoice's own garments, and on a
+            -- repair invoice the garments brought back on it, so `ORD-7`
+            -- finds both the sale and every repair of that garment.
+            COALESCE(agg.order_numbers, ARRAY[]::bigint[]) || ARRAY(
+                SELECT ro.order_number
+                FROM order_repairs r
+                JOIN orders ro ON ro.id = r.order_id
+                WHERE r.invoice_id = i.id
+            ) AS order_numbers
         FROM invoices i
         LEFT JOIN branch recv ON recv.id = i.branch_id
         JOIN invoice_readiness ready ON ready.invoice_id = i.id
@@ -519,6 +541,7 @@ const SPEC: ListSpec = ListSpec {
                 string_agg(DISTINCT c.name, ', ') AS customer_names,
                 string_agg(DISTINCT c.mobile_no, ', ') AS customer_mobiles,
                 array_agg(DISTINCT c.customer_number::text) AS customer_numbers,
+                array_agg(o.order_number) AS order_numbers,
                 array_agg(DISTINCT CASE WHEN o.material_source = 'customer' THEN 'Customer material' ELSE COALESCE(mat.name, 'Unknown material') END) AS material_names,
                 json_agg(DISTINCT prod.name) FILTER (WHERE prod.name IS NOT NULL) AS production_locations,
                 array_agg(DISTINCT prod.name) FILTER (WHERE prod.name IS NOT NULL) AS production_location_names,
@@ -555,6 +578,7 @@ const SPEC: ListSpec = ListSpec {
     columns: &[
         ("id", ColumnDef::new("id", ColumnKind::Uuid)),
         ("kind", ColumnDef::new("kind", ColumnKind::Text)),
+        ("search", ColumnDef::search(&SEARCH)),
         (
             "invoiceNumber",
             ColumnDef::new("invoice_number", ColumnKind::Number),
