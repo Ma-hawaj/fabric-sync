@@ -41,8 +41,23 @@ function checkMeasurementRecord(
   }
 }
 
+/**
+ * A typed customer number: blank (assign the next one) or a positive whole
+ * number, with or without the `C-` prefix staff see everywhere else.
+ */
+export function parseCustomerNumber(value: string): number | null {
+  const digits = value.trim().replace(/^c-?/i, '')
+  if (!digits) return null
+  return /^\d+$/.test(digits) && Number(digits) > 0 ? Number(digits) : NaN
+}
+
 export const customerFormSchema = customerIdentitySchema
   .extend({
+    customerNumber: z
+      .string()
+      .refine((value) => !Number.isNaN(parseCustomerNumber(value)), {
+        message: 'Enter a whole number above zero, or leave it blank.',
+      }),
     whatsappNotificationsEnabled: z.boolean(),
     address: z.string(),
     addMeasurement: z.boolean(),
