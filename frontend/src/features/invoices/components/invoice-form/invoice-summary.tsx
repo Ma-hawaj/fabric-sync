@@ -2,7 +2,13 @@ import { useEffect, useState } from 'react'
 import type { MutableRefObject, ReactNode } from 'react'
 import { useStore } from '@tanstack/react-form'
 import { PlusIcon, XIcon } from 'lucide-react'
-import { DateField, NumberField } from '@/components/form/fields'
+import {
+  DateField,
+  NumberField,
+  PhoneField,
+  TextField,
+  TextareaField,
+} from '@/components/form/fields'
 import { SegmentedOptions } from '@/components/form/segmented-options'
 import { AsyncCombobox } from '@/components/form/async-combobox'
 import { Button } from '@/components/ui/button'
@@ -456,29 +462,83 @@ export function InvoiceSummary({
       }
 
       {values.customers.length === 0 && (
-        <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-          <form.Field name={'customerId' as never}>
-            {(field: any) => (
-              <Field>
-                <FieldLabel htmlFor={field.name}>
-                  Customer (optional)
-                </FieldLabel>
-                <AsyncCombobox<Customer>
-                  id={field.name}
-                  endpoint="/customers"
-                  queryKey="invoice-summary-customer"
-                  searchField={CUSTOMER_SEARCH_FIELDS}
-                  toOption={(customer) => ({
-                    value: customer.id,
-                    label: customerOptionLabel(customer),
-                  })}
-                  getValueLabel={customerLabelForId}
-                  value={field.state.value || null}
-                  onValueChange={(id) => field.handleChange(id ?? '')}
-                  placeholder={CUSTOMER_SEARCH_PLACEHOLDER}
-                  emptyMessage="No customers found."
+        <section
+          className="space-y-3 rounded-xl border border-border bg-card p-4"
+          aria-label="Customer"
+        >
+          <h3 className="text-sm font-semibold">Customer</h3>
+          <form.Field name={'buyerMode' as never}>
+            {(modeField: any) => (
+              <>
+                <SegmentedOptions
+                  options={['Existing Customer', '+ New Customer']}
+                  value={
+                    modeField.state.value === 'new'
+                      ? '+ New Customer'
+                      : 'Existing Customer'
+                  }
+                  onChange={(label) => {
+                    const mode = label === '+ New Customer' ? 'new' : 'existing'
+                    if (mode === modeField.state.value) return
+                    modeField.handleChange(mode)
+                    if (mode === 'new') {
+                      form.setFieldValue('customerId' as never, '' as never)
+                    }
+                  }}
+                  columns={2}
                 />
-              </Field>
+                {modeField.state.value === 'new' ? (
+                  <div className="space-y-4">
+                    <TextField
+                      form={form}
+                      name="newBuyer.name"
+                      label="Full Name"
+                    />
+                    <PhoneField
+                      form={form}
+                      name="newBuyer.mobileNo"
+                      label="Phone"
+                      defaultCountry="BH"
+                    />
+                    <TextareaField
+                      form={form}
+                      name="newBuyer.address"
+                      label="Address (optional)"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      This customer will be created when the invoice is saved.
+                    </p>
+                  </div>
+                ) : (
+                  <form.Field name={'customerId' as never}>
+                    {(field: any) => (
+                      <Field>
+                        <AsyncCombobox<Customer>
+                          id={field.name}
+                          endpoint="/customers"
+                          queryKey="invoice-summary-customer"
+                          searchField={CUSTOMER_SEARCH_FIELDS}
+                          toOption={(customer) => ({
+                            value: customer.id,
+                            label: customerOptionLabel(customer),
+                          })}
+                          getValueLabel={customerLabelForId}
+                          value={field.state.value || null}
+                          onValueChange={(id) => field.handleChange(id ?? '')}
+                          placeholder={CUSTOMER_SEARCH_PLACEHOLDER}
+                          emptyMessage="No customers found."
+                        />
+                        {!field.state.value && (
+                          <p className="text-xs text-muted-foreground">
+                            Optional — without a customer the invoice can’t be
+                            sent to anyone.
+                          </p>
+                        )}
+                      </Field>
+                    )}
+                  </form.Field>
+                )}
+              </>
             )}
           </form.Field>
         </section>

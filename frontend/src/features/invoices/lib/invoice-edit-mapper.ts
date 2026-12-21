@@ -13,6 +13,7 @@ import type {
   InvoiceOrderDraft,
   InvoiceProductDraft,
 } from '../types/invoice-form'
+import { createEmptyNewBuyer } from '../types/invoice-form'
 
 function nullToBlank(value: string | null): string {
   return value ?? ''
@@ -358,6 +359,8 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
     receivingBranch: edit.branchId ?? '',
     issuingBranch: edit.issuingBranchId ?? '',
     customerId: edit.customerId ?? '',
+    buyerMode: 'existing',
+    newBuyer: createEmptyNewBuyer(),
     productBranch,
     // A zero discount reads as blank, the way a fresh form does — the payload
     // maps blanks back to zero on save.

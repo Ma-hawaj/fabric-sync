@@ -165,6 +165,16 @@ export interface PaymentDraft {
   paymentType: PaymentType | ''
 }
 
+export interface NewBuyerDraft {
+  name: string
+  mobileNo: string
+  address: string
+}
+
+export function createEmptyNewBuyer(): NewBuyerDraft {
+  return { name: '', mobileNo: '', address: '' }
+}
+
 export interface InvoiceFormValues {
   deliveryCharge: NumberInput
   expectedVatRate: NumberInput
@@ -176,8 +186,14 @@ export interface InvoiceFormValues {
   receivingBranch: string
   issuingBranch: string
   // Who a sale with no tailoring orders is billed to; a tailoring invoice
-  // finds its customer through the orders instead.
+  // finds its customer through the orders instead. Without one, the invoice
+  // has nobody to be sent to.
   customerId: string
+  // `new` creates the buyer from `newBuyer` when the invoice is saved, in
+  // place of picking `customerId`. Only used while there are no customer
+  // blocks, like `customerId`.
+  buyerMode: CustomerMode
+  newBuyer: NewBuyerDraft
   // One "sold from" location for every product line, since product stock is
   // held per location. Distinct from receivingBranch, which is where a
   // finished order is collected.
@@ -272,6 +288,8 @@ export function createEmptyInvoiceForm(
     receivingBranch: '',
     issuingBranch: '',
     customerId: '',
+    buyerMode: 'existing',
+    newBuyer: createEmptyNewBuyer(),
     productBranch: '',
     discount: '',
     discountUnit: 'amount',
