@@ -837,6 +837,26 @@ mod tests {
     }
 
     #[test]
+    fn the_sheet_names_the_collection_branch_or_delivery() {
+        let mut order = services_order();
+        order.receiving_location = Some("Riffa <Main>".into());
+        let mut detail = OrderDetail {
+            order,
+            invoice_number: 7,
+            measurement: tests_support::measurement(),
+        };
+        let html = test_render(&detail, &branding());
+        assert!(html
+            .contains(r#"<span>Collect at</span><strong dir="auto">Riffa &lt;Main&gt;</strong>"#));
+
+        detail.order.collection_method = "delivery".into();
+        detail.order.receiving_location = None;
+        let html = test_render(&detail, &branding());
+        assert!(html.contains(r#"<span class="collection"><span>Delivery</span></span>"#));
+        assert!(!html.contains("Collect at"));
+    }
+
+    #[test]
     fn fraction_values_and_escaped_text_stay_on_the_diagram() {
         let mut measurement = tests_support::measurement();
         measurement.waist = Some(38.5);

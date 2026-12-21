@@ -4,6 +4,8 @@
    Each row contains order, thobeType, designs and designNote.
    Each row also carries materialMeters, the pre-formatted fabric length.
    `target_date` is the invoice's formatted promised date, or absent (the box is then omitted).
+   The collection branch is the first order's receivingLocation (all orders on a sheet share one invoice);
+   a delivery invoice prints "Delivery" instead, without the address.
    Each sheet carries balanceDue, the invoice's pre-formatted outstanding balance; `currency` is its code. #}
 {%- macro thobe_ellipse(e) -%}
   <ellipse class="thob-garment" cx="{{ e.cx }}" cy="{{ e.cy }}" rx="{{ e.rx }}" ry="{{ e.ry }}"{% if e.transform %} transform="{{ e.transform }}"{% endif %}{% if e.stroke_width %} stroke-width="{{ e.stroke_width }}"{% endif %} />
@@ -86,6 +88,8 @@
       .balance-due strong { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
       .sheet-summary { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 14px; padding: 3px 0 5px; margin-bottom: 6px; border-bottom: 1px dotted var(--rule); break-after: avoid; }
       .order-count { font-size: 13px; }
+      .collection { display: inline-flex; align-items: baseline; gap: 6px; padding-left: 14px; border-left: 1px solid var(--rule); font-size: 13px; }
+      .collection strong { font-size: 16px; font-weight: 700; overflow-wrap: anywhere; }
       .measurement-summary { display: flex; flex-wrap: wrap; gap: 14px; margin: 0; }
       .measurement-summary div { display: flex; gap: 6px; align-items: baseline; padding-left: 14px; border-left: 1px solid var(--rule); }
       .measurement-summary dt { font-size: 13px; }
@@ -165,6 +169,7 @@
       </header>
       <section class="sheet-summary">
         <span class="order-count">Customer orders · <strong>{{ sheet.rows | length }}</strong></span>
+        <span class="collection">{% if order.collectionMethod == 'delivery' %}<span>Delivery</span>{% else %}<span>Collect at</span><strong dir="auto">{{ order.receivingLocation or '—' }}</strong>{% endif %}</span>
         <dl class="measurement-summary" aria-label="Type and fit">
           <div><dt>Type</dt><dd>{{ thob_values.type or '—' }}</dd></div>
           <div><dt>Fit</dt><dd>{{ thob_values.fit or '—' }}</dd></div>
