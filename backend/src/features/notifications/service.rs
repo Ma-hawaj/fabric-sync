@@ -62,12 +62,17 @@ pub(crate) async fn source(
             "Pickup notifications are only available for pickup invoices.".into(),
         ));
     }
-    if kind == "invoice_ready" && detail.readiness.readiness_status != "ready" {
+    // A pickup notice normally waits for every order, but staff may send one
+    // as soon as some are ready (an urgent garment ahead of the rest). That
+    // notice covers only the ready orders; the full one is still requested
+    // automatically once the remaining orders are marked ready.
+    let partial = kind == "invoice_ready" && detail.readiness.readiness_status == "partially_ready";
+    if kind == "invoice_ready" && detail.readiness.readiness_status != "ready" && !partial {
         return Err(AppError::Conflict(
-            "This invoice is not ready for pickup. Refresh its orders first.".into(),
+            "No orders on this invoice are ready for pickup. Refresh its orders first.".into(),
         ));
     }
-    let customers = repository::customers(state.db(), invoice_id).await?;
+    let customers = repository::customers(state.db(), invoice_id, partial).await?;
     let config = state.notifications();
     let (recipients, exclusions) = phone::destinations(customers.clone(), &config.default_region);
     let html = invoices::document::render_snapshot(state, &detail).await?;
@@ -97,7 +102,7 @@ pub(crate) async fn source(
         None
     };
     let card = if artwork.is_some() {
-        let entries = repository::ready_card_customers(state.db(), invoice_id).await?;
+        let entries = repository::ready_card_customers(state.db(), invoice_id, partial).await?;
         let date = crate::document::format_date(
             &detail.date.with_timezone(&state.timezone()?).date_naive(),
         );
@@ -133,6 +138,10 @@ pub(crate) async fn source(
             repair_id: None,
             invoice_number: Some(detail.invoice_number),
             invoice_kind: Some(detail.kind.clone()),
+            partial_readiness: partial.then(|| PartialReadiness {
+                ready_order_count: detail.readiness.ready_order_count,
+                pending_order_count: detail.readiness.pending_order_count,
+            }),
             source_hash,
             revision,
             body,
@@ -201,6 +210,7 @@ async fn repair_source(
             repair_id: Some(repair_id),
             invoice_number: Some(repair.invoice_number),
             invoice_kind: None,
+            partial_readiness: None,
             source_hash,
             revision,
             body,

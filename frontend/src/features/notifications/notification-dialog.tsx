@@ -87,6 +87,7 @@ function Preview({
   }, [prepare, discard, invoiceId, kind, requestId, resendOf, repairId])
   const attachment = useNotificationDocument(draft?.artifactId)
   const isReadyCard = draft?.kind === 'invoice_ready'
+  const partial = draft?.snapshot.partialReadiness
   useEffect(() => {
     if (!attachment.data) {
       setAttachmentPreview(null)
@@ -121,7 +122,9 @@ function Preview({
       : kind === 'invoice_ready'
         ? repairId || draft?.snapshot.repairId
           ? 'Repair ready for pickup — notify customer'
-          : 'Ready for pickup — notify customers'
+          : partial
+            ? 'Some orders ready for pickup — notify customers'
+            : 'Ready for pickup — notify customers'
         : kind === 'invoice_created'
           ? 'Invoice saved — preview WhatsApp notification'
           : 'Resend invoice via WhatsApp'
@@ -157,6 +160,17 @@ function Preview({
               <p role="alert" className="text-destructive">
                 This preview does not match the selected repair. Refresh it
                 before sending.
+              </p>
+            )}
+            {partial && (
+              <p
+                role="note"
+                className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm"
+              >
+                {partial.readyOrderCount} of{' '}
+                {partial.readyOrderCount + partial.pendingOrderCount} orders are
+                ready. This message and its card cover only the ready garments.
+                You will be asked to notify again once the rest are ready.
               </p>
             )}
             <p className="text-sm font-medium">
