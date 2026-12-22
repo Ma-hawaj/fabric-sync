@@ -84,12 +84,15 @@
       .logo { grid-column: 2; grid-row: 1; width: 150px; height: 70px; object-fit: contain; }
       .doc-title { grid-column: 3; grid-row: 1; text-align: right; }
       .doc-title h2 { margin: 0; font-size: 16px; font-weight: 700; }
-      .doc-number { margin-top: 3px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
-      .doc-date { margin-top: 2px; font-size: 10px; }
-      .target-date { display: inline-flex; align-items: baseline; gap: 8px; max-width: 100%; margin-top: 5px; padding: 4px 6px; border: 1px solid var(--accent); color: var(--accent); background: #faf3f4; }
+      .doc-number { margin-left: 4px; font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+      /* Title and number share a line, and date and balance another, so a target date doesn't push the
+         header down and cost the page its fourth order. */
+      .doc-meta { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: baseline; gap: 4px 12px; margin-top: 2px; }
+      .doc-date { font-size: 10px; }
+      .target-date { display: inline-flex; align-items: baseline; gap: 8px; max-width: 100%; margin-top: 4px; padding: 2px 6px; border: 1px solid var(--accent); color: var(--accent); background: #faf3f4; }
       .target-date span { font-size: 10px; font-weight: 600; }
       .target-date strong { font-size: 16px; font-weight: 700; }
-      .balance-due { display: flex; justify-content: flex-end; align-items: baseline; gap: 8px; margin-top: 4px; }
+      .balance-due { display: inline-flex; align-items: baseline; gap: 6px; }
       .balance-due span { font-size: 10px; font-weight: 600; }
       .balance-due strong { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; }
       .sheet-summary { display: flex; flex-wrap: wrap; justify-content: center; align-items: baseline; gap: 14px; padding: 3px 0 5px; margin-bottom: 6px; border-bottom: 1px dotted var(--rule); break-after: avoid; }
@@ -171,11 +174,12 @@
         </div>
         {% if company.logoDataUrl %}<img class="logo" src="{{ company.logoDataUrl }}" alt="" />{% endif %}
         <div class="doc-title">
-          <h2>Orders No</h2>
-          <div class="doc-number">INV-{{ order.invoiceNumber }}</div>
-          <div class="doc-date">{{ sheet.invoiceDateTime }}</div>
+          <h2>Orders No <span class="doc-number">INV-{{ order.invoiceNumber }}</span></h2>
+          <div class="doc-meta">
+            <span class="doc-date">{{ sheet.invoiceDateTime }}</span>
+            <span class="balance-due"><span>Balance</span><strong dir="ltr">{{ currency }} {{ sheet.balanceDue }}</strong></span>
+          </div>
           {% if target_date %}<div class="target-date"><span>Target date</span><strong dir="ltr">{{ target_date }}</strong></div>{% endif %}
-          <div class="balance-due"><span>Balance</span><strong dir="ltr">{{ currency }} {{ sheet.balanceDue }}</strong></div>
         </div>
       </header>
       <section class="sheet-summary">
