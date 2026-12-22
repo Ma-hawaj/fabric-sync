@@ -149,6 +149,23 @@ describe('InvoiceFormPage validation (zod + TanStack Form)', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
+  it('saves without a payment once a full discount is added after a failed save', async () => {
+    const values = validInvoice()
+    values.payments = [createEmptyPayment()]
+    const save = renderInvoice(values)
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await screen.findByText('Enter an amount greater than 0.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add discount' }))
+    // More than the sale, in the default flat unit, is capped at the sale.
+    fireEvent.change(screen.getByLabelText('Discount'), {
+      target: { value: '100000' },
+    })
+    expect(await screen.findByText(/no payment needed/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+  })
+
   it('automatically selects the sole eligible location for each invoice role', async () => {
     const client = clientForForm()
     apiGet.mockImplementation(
