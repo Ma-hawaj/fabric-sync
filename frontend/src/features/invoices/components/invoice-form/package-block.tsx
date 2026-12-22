@@ -12,10 +12,19 @@ import {
 } from '@/components/ui/select'
 import { STOCK_FILTERS } from '@/features/locations/lib/location-filters'
 import type { Location } from '@/features/locations/types/location'
-import { packageContents } from '@/features/packages/types/package'
+import {
+  fabricInRange,
+  packageContents,
+} from '@/features/packages/types/package'
 import { CURRENCY } from '@/lib/currency'
 import type { DesignDefaults } from '../../lib/design-slots'
-import { addPackageThobe, movePackageThobe } from '../../lib/invoice-packages'
+import {
+  addPackageThobe,
+  isUntouched,
+  movePackageThobe,
+  replacePackageThobe,
+} from '../../lib/invoice-packages'
+import { useMaterials } from '../../hooks/use-materials'
 import type { InvoiceFormApi } from '../../types/invoice-form'
 import { useInvoiceWorkspace } from './invoice-workspace'
 
@@ -42,6 +51,7 @@ export function PackageBlock({
     state.values.packages.at(packageIndex),
   )
   const customers = useStore(form.store, (state) => state.values.customers)
+  const { data: materials } = useMaterials()
   if (!item) return null
 
   const thobes = customers.flatMap((customer, customerIndex) =>
@@ -54,6 +64,36 @@ export function PackageBlock({
     value: String(index),
     label: customerName(index),
   }))
+
+  // Standalone orders that could take a package thobe's place. Those the
+  // package can't cover are listed too, with why they can't be picked.
+  const replacements = customers.flatMap((customer, customerIndex) =>
+    customer.orders.flatMap((order, orderIndex) => {
+      if (order.packageKey || isUntouched(order, designDefaults)) return []
+      const fabric = materials.find((row) => row.id === order.materialId)
+      const allowed =
+        !order.materialId ||
+        item.keptMaterialIds.includes(order.materialId) ||
+        (!!fabric && fabricInRange(item, fabric.normalPrice))
+      const problem =
+        order.materialSource !== 'shop'
+          ? 'not shop fabric'
+          : allowed
+            ? null
+            : fabric
+              ? 'fabric outside the price range'
+              : 'fabric price not loaded'
+      const label = [
+        `Order ${orderIndex + 1}`,
+        customers.length > 1 && customerName(customerIndex),
+        fabric?.name,
+        problem,
+      ]
+        .filter(Boolean)
+        .join(' · ')
+      return [{ value: order.key, label, disabled: problem !== null }]
+    }),
+  )
 
   return (
     <div
@@ -179,39 +219,82 @@ export function PackageBlock({
         </div>
       ))}
 
-      {customers.length > 1 &&
+      {(customers.length > 1 || replacements.length > 0) &&
         thobes.map(({ order, customerIndex }, index) => (
-          <div key={order.key} className="flex items-center gap-3 text-sm">
+          <div
+            key={order.key}
+            className="flex flex-wrap items-center gap-3 text-sm"
+          >
             <span className="shrink-0 text-muted-foreground">
-              Thobe {index + 1} for
+              Thobe {index + 1} (order{' '}
+              {customers[customerIndex].orders.indexOf(order) + 1})
+              {customers.length > 1 && ' for'}
             </span>
-            <Select
-              items={customerOptions}
-              value={String(customerIndex)}
-              onValueChange={(value) => {
-                form.setFieldValue(
-                  'customers',
-                  movePackageThobe(
-                    form.state.values.customers,
-                    order.key,
-                    Number(value),
-                    designDefaults,
-                  ),
-                )
-                workspace?.setActiveOrderKey(order.key)
-              }}
-            >
-              <SelectTrigger aria-label={`Thobe ${index + 1} customer`}>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {customerOptions.map((option) => (
-                  <SelectItem key={option.value} value={option.value}>
-                    {option.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
+            {customers.length > 1 && (
+              <Select
+                items={customerOptions}
+                value={String(customerIndex)}
+                onValueChange={(value) => {
+                  form.setFieldValue(
+                    'customers',
+                    movePackageThobe(
+                      form.state.values.customers,
+                      order.key,
+                      Number(value),
+                      designDefaults,
+                    ),
+                  )
+                  workspace?.setActiveOrderKey(order.key)
+                }}
+              >
+                <SelectTrigger aria-label={`Thobe ${index + 1} customer`}>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {customerOptions.map((option) => (
+                    <SelectItem key={option.value} value={option.value}>
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            {replacements.length > 0 && (
+              <Select
+                items={replacements}
+                value={null}
+                onValueChange={(value: string | null) => {
+                  if (!value) return
+                  form.setFieldValue(
+                    'customers',
+                    replacePackageThobe(
+                      form.state.values.customers,
+                      order.key,
+                      value,
+                      designDefaults,
+                    ),
+                  )
+                  workspace?.setActiveOrderKey(value)
+                }}
+              >
+                <SelectTrigger
+                  aria-label={`Replace thobe ${index + 1} with an order`}
+                >
+                  <SelectValue placeholder="Replace with order..." />
+                </SelectTrigger>
+                <SelectContent>
+                  {replacements.map((option) => (
+                    <SelectItem
+                      key={option.value}
+                      value={option.value}
+                      disabled={option.disabled}
+                    >
+                      {option.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
           </div>
         ))}
 

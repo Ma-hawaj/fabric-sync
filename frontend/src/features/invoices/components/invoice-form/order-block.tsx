@@ -162,9 +162,12 @@ export function OrderBlock({
       productionLocations([materialLocation.data])[0]) ||
     productionDefault
   const unchanged = !!draft && preservesOriginalOrderPricing(draft)
-  // A packaged thobe's saved price is its share of the package, not a catalog
-  // price, so only its urgent charge is carried over.
-  const preservePricing = unchanged && !draft.packageKey
+  // Saved money only carries over while the thobe stays on the same side of a
+  // package, as on the server. A packaged thobe's saved price is its share of
+  // the package, not a catalog price, so only its urgent charge is kept.
+  const packageUnchanged =
+    unchanged && !!draft.originalPricing?.packaged === !!draft.packageKey
+  const preservePricing = packageUnchanged && !draft.packageKey
   const selectedId = draft?.materialId ?? ''
   const pickedMatches = pickedMaterial?.id === selectedId
   const hasPickedPrices =
@@ -267,7 +270,7 @@ export function OrderBlock({
       : null
   const computedPrice = pricing?.total ?? ''
   const keptPricing =
-    savedPricing ?? (unchanged ? draft.originalPricing : undefined)
+    savedPricing ?? (packageUnchanged ? draft.originalPricing : undefined)
   const computedUrgentCharge = keptPricing
     ? keptPricing.urgentCharge
     : draft?.isUrgent

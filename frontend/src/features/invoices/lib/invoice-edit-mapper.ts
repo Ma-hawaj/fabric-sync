@@ -197,6 +197,7 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
           basePrice: line.basePrice,
           price: line.price,
           urgentCharge: line.urgentCharge,
+          packaged: !!line.packageKey,
         },
         thobeType: nullToBlank(line.thobeType),
         fPocket: nullToBlank(line.fPocket),
