@@ -546,6 +546,11 @@
   },
   {
     "method": "POST",
+    "path": "/notifications/:id/recipients",
+    "roles": ["sales"]
+  },
+  {
+    "method": "POST",
     "path": "/notifications/:id/cancel",
     "roles": ["sales"]
   },

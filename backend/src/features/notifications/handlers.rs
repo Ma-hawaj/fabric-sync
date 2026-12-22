@@ -108,6 +108,13 @@ pub async fn selection(
         service::approve(&state, id, input, user.subject().unwrap_or("staff"), false).await?,
     ))
 }
+pub async fn add_recipient(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    Json(input): Json<AddRecipientInput>,
+) -> Result<Json<Notification>, AppError> {
+    Ok(Json(service::add_recipient(&state, id, input).await?))
+}
 pub async fn cancel(
     State(state): State<AppState>,
     Path(id): Path<Uuid>,

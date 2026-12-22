@@ -57,6 +57,13 @@ pub struct SendInput {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AddRecipientInput {
+    pub preview_version: Uuid,
+    pub mobile: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ResendInput {
     pub request_id: Uuid,
 }
@@ -66,6 +73,7 @@ pub struct ResendInput {
 pub struct Recipient {
     pub id: Uuid,
     pub normalized_mobile: String,
+    /// Empty for a number staff typed in for this send.
     #[sqlx(json)]
     pub customers: Value,
     pub selected: bool,

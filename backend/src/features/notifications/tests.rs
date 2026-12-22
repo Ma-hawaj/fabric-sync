@@ -475,6 +475,89 @@ async fn all_customers_default_to_unique_mobiles_and_nothing_sends_before_approv
 }
 
 #[sqlx::test]
+async fn an_invoice_can_be_sent_to_a_number_that_is_not_the_customers(pool: PgPool) {
+    let (invoice, _, _, _) = test_support::invoice(&pool, 1, false).await;
+    let opted_out: Uuid = sqlx::query_scalar(
+        "INSERT INTO customers(name,mobile_no,whatsapp_notifications_enabled) \
+         VALUES('Opted Out','33991122',FALSE) RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE invoices SET customer_id=$2 WHERE id=$1")
+        .bind(invoice)
+        .bind(opted_out)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (url, mock) = mock_server().await;
+    let state = test_support::state(pool.clone(), Some(url.clone()), Some(url)).await;
+    let draft = service::prepare(&state, invoice, prepare("invoice_created"), "staff")
+        .await
+        .unwrap();
+    let customer_mobile = draft.recipients[0].normalized_mobile.clone();
+    let add = |version: Uuid, mobile: &str| {
+        service::add_recipient(
+            &state,
+            draft.id,
+            AddRecipientInput {
+                preview_version: version,
+                mobile: mobile.into(),
+            },
+        )
+    };
+    for refused in ["123", "+973 3399 1122"] {
+        assert!(matches!(
+            add(draft.preview_version, refused).await,
+            Err(AppError::BadRequest(_))
+        ));
+    }
+    let added = add(draft.preview_version, "3344 5566").await.unwrap();
+    assert_ne!(added.preview_version, draft.preview_version);
+    let other = added
+        .recipients
+        .iter()
+        .find(|r| r.normalized_mobile == "+97333445566")
+        .unwrap();
+    assert!(other.selected && other.customers.as_array().unwrap().is_empty());
+    assert!(matches!(
+        add(draft.preview_version, "33445577").await,
+        Err(AppError::Conflict(_))
+    ));
+    // A number already on the preview is selected, not listed twice.
+    let again = add(added.preview_version, "+97333445566").await.unwrap();
+    assert_eq!(again.recipients.len(), 2);
+
+    let approved = service::approve(
+        &state,
+        draft.id,
+        SendInput {
+            preview_version: again.preview_version,
+            selected_mobiles: vec!["+97333445566".into()],
+        },
+        "staff",
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        add(approved.preview_version, "33445577").await,
+        Err(AppError::Conflict(_))
+    ));
+    worker::tick(&state).await.unwrap();
+    worker::tick(&state).await.unwrap();
+    let messages = mock.messages.lock().unwrap().clone();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0]["to"], "97333445566");
+    let customers: Vec<String> = sqlx::query_scalar("SELECT mobile_no FROM customers")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert!(!customers.iter().any(|mobile| mobile.contains("33445566")));
+    assert_ne!(customer_mobile, "+97333445566");
+}
+
+#[sqlx::test]
 async fn selection_changes_version_and_stale_content_cannot_be_approved(pool: PgPool) {
     let (invoice, _, _, _) = test_support::invoice(&pool, 1, false).await;
     let (url, mock) = mock_server().await;
