@@ -259,3 +259,34 @@ async fn a_package_without_a_range_takes_any_fabric(db: PgPool) {
 
     assert_eq!(created.total_price, 35.0);
 }
+
+/// A colour without its own price sells at its family's, and qualifies by it.
+#[sqlx::test]
+async fn a_colour_qualifies_by_its_family_price(db: PgPool) {
+    let shop = shop(&db).await;
+    let state = test_support::state(db.clone(), None, None).await;
+    let family = id(&db, "INSERT INTO material_families(name,junior_price,normal_price,large_price) VALUES('Zabrjad',30,40,50) RETURNING id").await;
+    sqlx::query("UPDATE materials SET family_id=$2,junior_price=NULL,normal_price=NULL,large_price=NULL WHERE id=$1")
+        .bind(shop.fabric)
+        .bind(family)
+        .execute(&db)
+        .await
+        .unwrap();
+    let sell = || {
+        service::create_invoice(
+            &state,
+            serde_json::from_value(payload(&shop)).unwrap(),
+            "staff",
+        )
+    };
+
+    assert_eq!(sell().await.unwrap().total_price, 35.0);
+
+    // Repricing the family out of the range takes its colours with it.
+    sqlx::query("UPDATE material_families SET normal_price=45 WHERE id=$1")
+        .bind(family)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(matches!(sell().await, Err(AppError::BadRequest(_))));
+}
