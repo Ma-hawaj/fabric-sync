@@ -825,6 +825,21 @@ mod tests {
         assert!(html.contains("Urgent"));
     }
 
+    /// A diagram value as the template prints it: fraction glyphs are
+    /// wrapped so they can be drawn larger than the digits.
+    fn printed(value: &str) -> String {
+        value
+            .chars()
+            .map(|ch| {
+                if "½¼¾⅛⅜⅝⅞⅓⅔".contains(ch) {
+                    format!(r#"<tspan class="thob-frac">{ch}</tspan>"#)
+                } else {
+                    ch.to_string()
+                }
+            })
+            .collect()
+    }
+
     fn test_render(detail: &OrderDetail, branding: &InvoiceBranding) -> String {
         render_document(
             std::slice::from_ref(detail),
@@ -875,7 +890,7 @@ mod tests {
 
         for value in ["38 ½", "6 ⅛", "3 ¾", "7.13", "0", "No &lt;16x14&gt;"] {
             assert!(
-                diagram.contains(&format!(">{value}</text>")),
+                diagram.contains(&format!(">{}</text>", printed(value))),
                 "diagram: {value}"
             );
         }
@@ -922,7 +937,7 @@ mod tests {
         assert!(html.contains(">120</text>"));
         assert!(html.contains(">124</text>"));
         assert!(html.contains(">60</text>"));
-        assert!(html.contains(">38 ½</text>"));
+        assert!(html.contains(&format!(">{}</text>", printed("38 ½"))));
         assert!(html.contains("No 16x14"));
         // No units ride the slots.
         assert!(!html.contains("inch"));

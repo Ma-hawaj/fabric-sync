@@ -10,6 +10,12 @@
 {%- macro thobe_ellipse(e) -%}
   <ellipse class="thob-garment" cx="{{ e.cx }}" cy="{{ e.cy }}" rx="{{ e.rx }}" ry="{{ e.ry }}"{% if e.transform %} transform="{{ e.transform }}"{% endif %}{% if e.stroke_width %} stroke-width="{{ e.stroke_width }}"{% endif %} />
 {%- endmacro -%}
+{%- macro thob_value_text(value) -%}
+  {#- Vulgar-fraction glyphs (½ ¼ ¾ …) are drawn far smaller than digits; enlarge them so "16 ½" doesn't read as "16". -#}
+  {%- for ch in value | list -%}
+    {%- if ch in '½¼¾⅛⅜⅝⅞⅓⅔' -%}<tspan class="thob-frac">{{ ch }}</tspan>{%- else -%}{{ ch }}{%- endif -%}
+  {%- endfor -%}
+{%- endmacro -%}
 {%- macro design_cell(chip) -%}
   <div class="design-cell">
     <span class="design-title">{{ chip.titleEn }}</span>
@@ -95,7 +101,7 @@
       .measurement-summary dt { font-size: 13px; }
       .measurement-summary dd { margin: 0; font-size: 16px; font-weight: 700; text-transform: capitalize; overflow-wrap: anywhere; }
       .order-row { break-inside: avoid; border: 1px solid var(--rule); border-radius: 0; }
-      .order-row + .order-row { margin-top: 8px; }
+      .order-row + .order-row { margin-top: 6px; }
       .primary-order { display: grid; grid-template-columns: 140px minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
       .primary-material { grid-column: 1; grid-row: 1; padding: 4px 6px; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); text-align: center; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
       .material-name { display: block; }
@@ -112,14 +118,19 @@
       .primary-designs { grid-column: 1; grid-row: 2 / 4; display: grid; grid-auto-rows: 1fr; border-right: 1px solid var(--rule); min-width: 0; }
       .primary-designs .design-cell { display: flex; flex-direction: column; justify-content: center; padding: 3px 4px; min-height: 0; }
       .primary-designs .design-cell + .design-cell { border-top: 1px solid var(--rule); }
-      .primary-designs .design-cell img { height: min(100px, calc(526px / var(--design-count, 4) - 22px)); }
+      .primary-designs .design-cell img { height: min(100px, calc(486px / var(--design-count, 4) - 22px)); }
       .primary-designs .empty-design { padding: 8px; text-align: center; }
       .primary-diagram { grid-column: 2; grid-row: 3; min-width: 0; padding: 4px; }
-      .thob-svg { display: block; width: 100%; height: 500px; margin: 0 auto; }
+      /* The drawing is width-bound (viewBox 800×667 in the ~570px column), so 460px costs it only ~3%; keeping it
+         and the compact rows tight is what lets three orders share one A4 page. */
+      .thob-svg { display: block; width: 100%; height: 460px; margin: 0 auto; }
       .thob-garment { fill: none; stroke: var(--ink); stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; }
       .thob-dim { fill: none; stroke: var(--ink); stroke-width: 1; }
       .thob-arrow { fill: var(--ink); }
-      .thob-value { font-weight: 600; fill: #000; }
+      .thob-value { font-weight: 700; fill: #000; }
+      /* A wide white outline clears garment lines and arrowheads from behind (and between) the digits. */
+      .thob-halo { fill: #fff; stroke: #fff; stroke-width: 7; stroke-linejoin: round; }
+      .thob-frac { font-size: 1.3em; }
       .compact-heading { display: grid; grid-template-columns: 140px 140px minmax(0, 1fr); border-bottom: 1px solid var(--rule); }
       .compact-heading > div { min-width: 0; padding: 3px 6px; overflow-wrap: anywhere; }
       .compact-heading > div + div { border-left: 1px solid var(--rule); }
@@ -129,12 +140,12 @@
       .compact-material { display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; }
       .compact-note { display: flex; align-items: baseline; gap: 8px; }
       .compact-designs { display: grid; grid-template-columns: repeat(var(--design-count, 1), minmax(0, 1fr)); }
-      .compact-designs .design-cell { padding: 3px 5px; }
+      .compact-designs .design-cell { padding: 2px 5px; }
       .compact-designs .design-cell + .design-cell { border-left: 1px solid var(--rule); }
       .compact-designs .empty-design { padding: 8px; }
       .design-cell { min-width: 0; text-align: center; }
       .design-title { display: block; margin-bottom: 2px; color: var(--muted); font-size: 8px; line-height: 1.2; }
-      .design-cell img { display: block; width: 100%; height: 62px; object-fit: contain; }
+      .design-cell img { display: block; width: 100%; height: 48px; object-fit: contain; }
       .design-name { display: block; font-size: 11px; font-weight: 600; overflow-wrap: anywhere; }
       .order-reference { display: inline-flex; align-items: baseline; flex-shrink: 0; gap: 4px; white-space: nowrap; font-size: 8px; }
       .primary-type > .order-reference { margin-left: auto; }
@@ -218,14 +229,16 @@
           </g>
           {#- Enlarges every measurement number on the sheet, keeping each slot's relative size. #}
           {%- set value_scale = 1.2 %}
+          {#- Print-only nudges (viewBox units) for neighbours the larger numbers would otherwise run together. #}
+          {%- set slot_dx = {'neckSize': -14, 'shoulderF': 14} %}
           <g font-family="Arial, sans-serif" direction="ltr">
             {%- for slot in thob_slots %}
               {% set value = thob_values[slot.key] %}
               {% if value is defined and value is not none and value != '' %}
                 <g>
                   <title>{{ slot.label }}</title>
-                  <text x="{{ slot.x }}" y="{{ slot.y }}" font-size="{{ (slot.size * value_scale) | round(1) }}" text-anchor="middle" fill="none" stroke="#fff" stroke-width="3.5" stroke-linejoin="round">{{ value }}</text>
-                  <text x="{{ slot.x }}" y="{{ slot.y }}" font-size="{{ (slot.size * value_scale) | round(1) }}" text-anchor="middle" class="thob-value">{{ value }}</text>
+                  <text x="{{ slot.x + (slot_dx[slot.id] or 0) }}" y="{{ slot.y }}" font-size="{{ (slot.size * value_scale) | round(1) }}" text-anchor="middle" class="thob-value thob-halo">{{ thob_value_text(value) }}</text>
+                  <text x="{{ slot.x + (slot_dx[slot.id] or 0) }}" y="{{ slot.y }}" font-size="{{ (slot.size * value_scale) | round(1) }}" text-anchor="middle" class="thob-value">{{ thob_value_text(value) }}</text>
                 </g>
               {% endif %}
             {%- endfor %}
