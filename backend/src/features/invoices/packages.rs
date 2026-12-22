@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
-    features::{packages::types::FabricPriceRange, products},
+    features::{materials, packages::types::FabricPriceRange, products},
 };
 
 use super::{
@@ -520,19 +520,8 @@ pub async fn resolve_packages(
         .filter(|order| order.package_index.is_some())
         .filter_map(|order| order.material_id)
         .collect();
-    let fabric_prices: HashMap<Uuid, Option<f64>> = if material_ids.is_empty() {
-        HashMap::new()
-    } else {
-        sqlx::query!(
-            r#"SELECT id, normal_price::float8 AS normal_price FROM materials WHERE id = ANY($1)"#,
-            &material_ids,
-        )
-        .fetch_all(&mut **tx)
-        .await?
-        .into_iter()
-        .map(|row| (row.id, row.normal_price))
-        .collect()
-    };
+    // The price a fabric sells at: a colour without its own follows its family.
+    let fabric_prices = materials::repository::effective_prices(tx, &material_ids).await?;
 
     let mut sold = Vec::with_capacity(terms.len());
     for (index, ((line, terms), lines)) in
@@ -546,9 +535,13 @@ pub async fn resolve_packages(
             let allowed = order.material_source == MaterialSource::Shop
                 && order.material_id.is_some_and(|id| {
                     terms.kept_material_ids.contains(&id)
-                        || terms
-                            .fabric_price
-                            .allows(fabric_prices.get(&id).copied().flatten())
+                        || terms.fabric_price.allows(
+                            fabric_prices
+                                .get(&id)
+                                .copied()
+                                .flatten()
+                                .map(|(_, normal, _)| normal),
+                        )
                 });
             if !allowed {
                 return Err(bad_request(format!(
