@@ -23,6 +23,7 @@ pub fn router() -> Router<AppState> {
         .route("/orders/:id/ready", post(handlers::mark_ready))
         .route("/orders/:id/reopen", post(handlers::reopen))
         .route("/orders/:id/stages/:stageId", post(handlers::set_stage))
+        .route("/orders/:id/current-stage", put(handlers::move_to_stage))
         .route(
             "/orders/:id/stages/:stageId/assignee",
             put(handlers::set_assignee),

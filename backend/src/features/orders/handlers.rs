@@ -15,8 +15,8 @@ use crate::{
 use super::{
     document, repair_document, service,
     types::{
-        AssignStageInput, CollectOrderInput, CreateRepairsInput, CreatedRepairs, OrderDetail,
-        OrderListItem, ReceiveRepairInput, RepairListItem, RepairMeasurementFixInput,
+        AssignStageInput, CollectOrderInput, CreateRepairsInput, CreatedRepairs, MoveToStageInput,
+        OrderDetail, OrderListItem, ReceiveRepairInput, RepairListItem, RepairMeasurementFixInput,
         SetStageInput, UpdateOrderInput, UpdateRepairInput,
     },
 };
@@ -95,6 +95,16 @@ pub async fn set_stage(
     Ok(Json(
         service::set_stage(&state, order_id, stage_id, input).await?,
     ))
+}
+
+/// Moves an order straight to a stage, however many steps away it is.
+pub async fn move_to_stage(
+    State(state): State<AppState>,
+    Extension(_user): Extension<AuthenticatedUser>,
+    Path(order_id): Path<Uuid>,
+    Json(input): Json<MoveToStageInput>,
+) -> Result<Json<OrderListItem>, AppError> {
+    Ok(Json(service::move_to_stage(&state, order_id, input).await?))
 }
 
 pub async fn set_assignee(
