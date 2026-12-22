@@ -362,12 +362,12 @@ export const invoiceFormSchema = z
         name: z.string(),
         price: z.number(),
         thobeCount: z.number(),
-        branchId: z.string(),
         products: z.array(
           z.object({
             productId: z.string(),
             name: z.string(),
             quantity: z.number(),
+            branchId: z.string(),
           }),
         ),
         families: z.array(
@@ -382,7 +382,9 @@ export const invoiceFormSchema = z
                 unitPrice: z.number(),
               }),
             ),
-            picks: z.array(z.string()),
+            picks: z.array(
+              z.object({ productId: z.string(), branchId: z.string() }),
+            ),
           }),
         ),
         minFabricPrice: z.number().nullable(),
@@ -463,28 +465,38 @@ export const invoiceFormSchema = z
       (customer) => customer.orders.length > 0,
     )
     value.packages.forEach((item, index) => {
-      if ((item.products.length || item.families.length) && !item.branchId) {
+      item.products.forEach((product, productIndex) => {
+        if (product.branchId) return
         ctx.addIssue({
           code: 'custom',
-          message: 'Pick where this package’s products come from.',
-          path: ['packages', index, 'branchId'],
+          message: `Pick where ${product.name} is sold from.`,
+          path: ['packages', index, 'products', productIndex, 'branchId'],
         })
-      }
+      })
       item.families.forEach((family, familyIndex) => {
         family.picks.forEach((pick, pickIndex) => {
-          if (pick) return
-          ctx.addIssue({
-            code: 'custom',
-            message: `Pick a size of ${family.name}.`,
-            path: [
-              'packages',
-              index,
-              'families',
-              familyIndex,
-              'picks',
-              pickIndex,
-            ],
-          })
+          const path = [
+            'packages',
+            index,
+            'families',
+            familyIndex,
+            'picks',
+            pickIndex,
+          ]
+          if (!pick.productId) {
+            ctx.addIssue({
+              code: 'custom',
+              message: `Pick a size of ${family.name}.`,
+              path: [...path, 'productId'],
+            })
+          }
+          if (!pick.branchId) {
+            ctx.addIssue({
+              code: 'custom',
+              message: `Pick where ${family.name} is sold from.`,
+              path: [...path, 'branchId'],
+            })
+          }
         })
       })
       let thobes = 0

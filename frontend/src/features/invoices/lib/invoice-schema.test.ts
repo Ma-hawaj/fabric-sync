@@ -963,8 +963,9 @@ describe('packages', () => {
     name: 'Eid',
     price: 30,
     thobeCount: 1,
-    branchId: 'store',
-    products: [{ productId: 'prod-1', name: 'Ghutra', quantity: 1 }],
+    products: [
+      { productId: 'prod-1', name: 'Ghutra', quantity: 1, branchId: 'store' },
+    ],
     families: [],
     minFabricPrice: null,
     maxFabricPrice: null,
@@ -1003,20 +1004,29 @@ describe('packages', () => {
     expect(issue?.path).toEqual(['packages', 0, 'thobeCount'])
   })
 
-  it('needs a stock location for its products', () => {
+  it('needs a stock location for each product', () => {
     const issue = firstErrorFor(
-      withThobe({ packages: [{ ...item, branchId: '' }], payments: [] }),
+      withThobe({
+        packages: [
+          { ...item, products: [{ ...item.products[0], branchId: '' }] },
+        ],
+        payments: [],
+      }),
     )
-    expect(issue?.path).toEqual(['packages', 0, 'branchId'])
+    expect(issue?.message).toMatch(/where ghutra is sold from/i)
+    expect(issue?.path).toEqual(['packages', 0, 'products', 0, 'branchId'])
   })
 
-  it('needs a size picked for every piece of an "any size" item', () => {
+  it('needs a size and location for every piece of an "any size" item', () => {
     const family = {
       familyId: 'shemagh',
       name: 'Shemagh',
       quantity: 2,
       variants: [{ productId: 'shemagh-m', name: 'Shemagh M', unitPrice: 10 }],
-      picks: ['shemagh-m', ''],
+      picks: [
+        { productId: 'shemagh-m', branchId: 'store' },
+        { productId: '', branchId: '' },
+      ],
     }
     const issue = firstErrorFor(
       withThobe({
@@ -1025,7 +1035,23 @@ describe('packages', () => {
       }),
     )
     expect(issue?.message).toMatch(/pick a size of shemagh/i)
-    expect(issue?.path).toEqual(['packages', 0, 'families', 0, 'picks', 1])
+    const picks = ['packages', 0, 'families', 0, 'picks']
+    expect(issue?.path).toEqual([...picks, 1, 'productId'])
+    const unplaced = { productId: 'shemagh-m', branchId: '' }
+    expect(
+      firstErrorFor(
+        withThobe({
+          packages: [
+            {
+              ...item,
+              products: [],
+              families: [{ ...family, picks: [family.picks[0], unplaced] }],
+            },
+          ],
+          payments: [],
+        }),
+      )?.path,
+    ).toEqual([...picks, 1, 'branchId'])
     expect(
       invoiceFormSchema.safeParse(
         withThobe({
@@ -1033,7 +1059,9 @@ describe('packages', () => {
             {
               ...item,
               products: [],
-              families: [{ ...family, picks: ['shemagh-m', 'shemagh-m'] }],
+              families: [
+                { ...family, picks: [family.picks[0], family.picks[0]] },
+              ],
             },
           ],
           payments: [],

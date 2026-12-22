@@ -15,6 +15,7 @@ import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { ApiError } from '@/lib/api'
 import type { Customer } from '@/features/customers/types/customers'
+import type { Location } from '@/features/locations/types/location'
 import { useInvoiceLocationDefault } from './hooks/use-invoice-location-default'
 import { useDesignOptions } from '@/features/design-options/hooks/use-design-options'
 import { designDefaultsFromOptions } from './lib/design-slots'
@@ -143,8 +144,8 @@ export function InvoiceForm({
       pickedProductsRef.current.set(product.id, product)
     }
   }, [])
-  // Names of the locations products are sold from, so a new product line that
-  // starts at the previous line's location can label it.
+  // Names of the locations products are sold from, so a line that starts at
+  // another line's location can label it.
   const productLocationNamesRef = useRef(
     new Map<string, string>(seeds?.locationLabels),
   )
@@ -166,6 +167,12 @@ export function InvoiceForm({
   const issuingDefault = useInvoiceLocationDefault('issuing')
   const receivingDefault = useInvoiceLocationDefault('receiving')
   const stockDefault = useInvoiceLocationDefault('stock')
+  const rememberProductLocation = (location: Location) => {
+    productLocationNamesRef.current.set(location.id, location.name)
+  }
+  const productLocationLabel = (id: string) =>
+    productLocationNamesRef.current.get(id) ??
+    (id === stockDefault?.id ? stockDefault.name : null)
 
   const schema = editing ? invoiceFormSchema : invoiceCreateFormSchema
   const form = useForm({
@@ -442,10 +449,8 @@ export function InvoiceForm({
                                   )?.name) || `Customer ${customerIndex + 1}`
                             )
                           }}
-                          locationLabelForId={(id) =>
-                            seeds?.locationLabels.get(id) ??
-                            (id === stockDefault?.id ? stockDefault.name : null)
-                          }
+                          onLocationPicked={rememberProductLocation}
+                          locationLabelForId={productLocationLabel}
                           onRemove={() => {
                             form.setFieldValue(
                               'customers',
@@ -520,16 +525,8 @@ export function InvoiceForm({
                             seeds?.productLabels.get(id) ?? null
                           }
                           stockDefault={stockDefault}
-                          onLocationPicked={(location) =>
-                            productLocationNamesRef.current.set(
-                              location.id,
-                              location.name,
-                            )
-                          }
-                          locationLabelForId={(id) =>
-                            productLocationNamesRef.current.get(id) ??
-                            (id === stockDefault?.id ? stockDefault.name : null)
-                          }
+                          onLocationPicked={rememberProductLocation}
+                          locationLabelForId={productLocationLabel}
                           onRemove={() => productsField.removeValue(index)}
                         />
                       ))}

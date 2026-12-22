@@ -336,13 +336,11 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
   }))
 
   const packages = edit.packages.map((sold) => {
-    const { branchName, branchId, ...item } = sold
-    if (branchId) seeds.locationLabels.set(branchId, branchName ?? '')
-    return {
-      ...item,
-      ...packageDraftFromEdit(sold),
-      branchId: branchId ?? '',
+    for (const line of sold.products) {
+      if (line.branchId)
+        seeds.locationLabels.set(line.branchId, line.branchName ?? '')
     }
+    return { ...sold, ...packageDraftFromEdit(sold) }
   })
 
   const values: InvoiceFormValues = {

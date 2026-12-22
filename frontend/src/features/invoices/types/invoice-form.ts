@@ -25,11 +25,14 @@ export interface InvoicePackageDraft {
   name: string
   price: number
   thobeCount: number
-  /** Where its products come off the shelf. */
-  branchId: string
-  /** Its exact products. */
-  products: Array<{ productId: string; name: string; quantity: number }>
-  /** Its "any size of" items, with the size picked for each piece. */
+  /** Its exact products, each with the location it comes off. */
+  products: Array<{
+    productId: string
+    name: string
+    quantity: number
+    branchId: string
+  }>
+  /** Its "any size of" items, with the size and location of each piece. */
   families: InvoicePackageFamilyDraft[]
   /** The normal-price range its thobe fabrics qualify by. */
   minFabricPrice: number | null
@@ -44,8 +47,14 @@ export interface InvoicePackageFamilyDraft {
   name: string
   quantity: number
   variants: PackageVariant[]
-  /** The variant picked for each piece, `''` until one is. */
-  picks: string[]
+  picks: InvoicePackagePick[]
+}
+
+/** One piece of an "any size of" item; each is `''` until picked. */
+export interface InvoicePackagePick {
+  productId: string
+  /** The location it comes off, which can differ per piece. */
+  branchId: string
 }
 
 export interface InvoiceOrderDraft {
