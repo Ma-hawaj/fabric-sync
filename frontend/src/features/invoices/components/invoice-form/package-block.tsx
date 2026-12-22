@@ -282,7 +282,8 @@ export function PackageBlock({
                 >
                   <SelectValue placeholder="Replace with order..." />
                 </SelectTrigger>
-                <SelectContent>
+                {/* Wider than its trigger, so the reasons aren't cut off. */}
+                <SelectContent className="w-auto max-w-(--available-width)">
                   {replacements.map((option) => (
                     <SelectItem
                       key={option.value}
