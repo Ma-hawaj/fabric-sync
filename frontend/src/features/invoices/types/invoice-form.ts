@@ -121,6 +121,8 @@ export interface InvoiceProductDraft {
   key: string
   originalItemId?: string
   productId: string
+  /** The location this line's stock comes off, which can differ per line. */
+  branchId: string
   quantity: NumberInput
   unitPrice: NumberInput
 }
@@ -178,10 +180,6 @@ export interface InvoiceFormValues {
   // Who a sale with no tailoring orders is billed to; a tailoring invoice
   // finds its customer through the orders instead.
   customerId: string
-  // One "sold from" location for every product line, since product stock is
-  // held per location. Distinct from receivingBranch, which is where a
-  // finished order is collected.
-  productBranch: string
   discount: NumberInput
   discountUnit: DiscountUnit
   payments: PaymentDraft[]
@@ -272,7 +270,6 @@ export function createEmptyInvoiceForm(
     receivingBranch: '',
     issuingBranch: '',
     customerId: '',
-    productBranch: '',
     discount: '',
     discountUnit: 'amount',
     // Start with one visible entry. Creation needs a completed payment or
@@ -295,10 +292,11 @@ export function createEmptyPayment(): PaymentDraft {
   }
 }
 
-export function createEmptyProductLine(): InvoiceProductDraft {
+export function createEmptyProductLine(branchId = ''): InvoiceProductDraft {
   return {
     key: crypto.randomUUID(),
     productId: '',
+    branchId,
     quantity: 1,
     unitPrice: '',
   }

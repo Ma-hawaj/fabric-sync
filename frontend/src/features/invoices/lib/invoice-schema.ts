@@ -208,6 +208,7 @@ const productLineDraftSchema = z
   .object({
     key: z.string(),
     productId: z.string(),
+    branchId: z.string(),
     quantity: numberInputSchema,
     unitPrice: numberInputSchema,
   })
@@ -217,6 +218,14 @@ const productLineDraftSchema = z
         code: 'custom',
         message: 'Pick a product.',
         path: ['productId'],
+      })
+    }
+    // Product stock is held per location, so each line has to name one.
+    if (!line.branchId) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Pick where this product is sold from.',
+        path: ['branchId'],
       })
     }
     if (line.quantity === '' || line.quantity <= 0) {
@@ -341,7 +350,6 @@ export const invoiceFormSchema = z
     deliveryCharge: numberInputSchema,
     collectionMethod: z.enum(['delivery', 'pickup']),
     customerId: z.string(),
-    productBranch: z.string(),
     discount: numberInputSchema,
     discountUnit: z.enum(['amount', 'percent']),
     payments: z.array(paymentDraftSchema),
@@ -555,15 +563,6 @@ export const invoiceFormSchema = z
         })
       }
     })
-
-    // Product stock is held per location, so a sale has to name one.
-    if (value.products.length && !value.productBranch) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'Pick the location these products are sold from.',
-        path: ['productBranch'],
-      })
-    }
 
     const seenCodes = new Set<string>()
     value.redemptions.forEach((redemption, index) => {

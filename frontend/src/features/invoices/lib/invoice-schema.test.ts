@@ -34,7 +34,11 @@ function validMeasurement() {
 }
 
 function validProductLine() {
-  return { ...createEmptyProductLine(), productId: 'prod-1', unitPrice: 40 }
+  return {
+    ...createEmptyProductLine('loc-1'),
+    productId: 'prod-1',
+    unitPrice: 40,
+  }
 }
 
 function values(overrides: Partial<InvoiceFormValues> = {}): InvoiceFormValues {
@@ -69,7 +73,6 @@ describe('invoiceCreateFormSchema payments', () => {
   function invoice(overrides: Partial<InvoiceFormValues> = {}) {
     return values({
       products: [validProductLine()],
-      productBranch: 'loc-1',
       ...overrides,
     })
   }
@@ -163,7 +166,6 @@ describe('invoiceFormSchema', () => {
       collectionMethod: 'delivery',
       deliveryCharge: 3,
       products: [validProductLine()],
-      productBranch: 'stock',
     })
     expect(firstErrorFor(input)).toBeNull()
     input.collectionMethod = 'pickup'
@@ -174,7 +176,6 @@ describe('invoiceFormSchema', () => {
       values({
         issuingBranch: '',
         products: [validProductLine()],
-        productBranch: 'stock',
       }),
     )
     expect(issue?.path).toEqual(['issuingBranch'])
@@ -183,7 +184,6 @@ describe('invoiceFormSchema', () => {
   it('requires a collection branch for pickup only', () => {
     const line = {
       products: [validProductLine()],
-      productBranch: 'stock',
     }
     const issue = firstErrorFor(values({ ...line, receivingBranch: '' }))
     expect(issue?.path).toEqual(['receivingBranch'])
@@ -203,7 +203,6 @@ describe('invoiceFormSchema', () => {
     const input = values({
       collectionMethod: 'delivery',
       products: [validProductLine()],
-      productBranch: 'stock',
     })
     expect(firstErrorFor(input)?.path).toEqual(['deliveryCharge'])
     input.deliveryCharge = 3
@@ -547,7 +546,6 @@ describe('invoiceFormSchema', () => {
   it('accepts an invoice of only products, with no customer at all', () => {
     const input = values({
       products: [validProductLine()],
-      productBranch: 'loc-1',
     })
     expect(firstErrorFor(input)).toBeNull()
   })
@@ -565,11 +563,13 @@ describe('invoiceFormSchema', () => {
     expect(firstErrorFor(input)).toBeNull()
   })
 
-  it('requires a sold-from location once there are product lines', () => {
-    const input = values({ products: [validProductLine()], productBranch: '' })
+  it('requires a sold-from location on each product line', () => {
+    const input = values({
+      products: [validProductLine(), { ...validProductLine(), branchId: '' }],
+    })
     const error = firstErrorFor(input)
-    expect(error?.message).toMatch(/location these products are sold from/i)
-    expect(error?.path).toEqual(['productBranch'])
+    expect(error?.message).toMatch(/where this product is sold from/i)
+    expect(error?.path).toEqual(['products', 1, 'branchId'])
   })
 
   it('requires a made-at location for each order', () => {
@@ -610,7 +610,6 @@ describe('invoiceFormSchema', () => {
   it('rejects a product line with no product picked', () => {
     const input = values({
       products: [{ ...validProductLine(), productId: '' }],
-      productBranch: 'loc-1',
     })
     const error = firstErrorFor(input)
     expect(error?.message).toMatch(/pick a product/i)
@@ -620,7 +619,6 @@ describe('invoiceFormSchema', () => {
   it('rejects a product line with no unit price', () => {
     const input = values({
       products: [{ ...validProductLine(), unitPrice: '' }],
-      productBranch: 'loc-1',
     })
     const error = firstErrorFor(input)
     expect(error?.message).toMatch(/enter a unit price/i)
@@ -645,7 +643,6 @@ describe('invoiceFormSchema', () => {
   it('rejects the same gift card applied twice, ignoring case and spacing', () => {
     const input = values({
       products: [validProductLine()],
-      productBranch: 'loc-1',
       redemptions: [
         { ...createEmptyRedemption(), code: 'GC-1', amount: 20 },
         { ...createEmptyRedemption(), code: ' gc-1 ', amount: 10 },
@@ -881,7 +878,6 @@ describe('direct material sales', () => {
     const input = values({
       materials: [material],
       products: [validProductLine()],
-      productBranch: 'loc-1',
       payments: [{ key: 'p', amount: 67.5, paymentType: 'cash' }],
     })
     expect(invoiceFormSchema.safeParse(input).success).toBe(true)

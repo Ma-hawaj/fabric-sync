@@ -73,7 +73,6 @@ export interface InvoiceEditSeeds {
   materialLabels: Map<string, string>
   productLabels: Map<string, string>
   locationLabels: Map<string, string>
-  soldFromBranchName: string
 }
 
 /**
@@ -92,7 +91,6 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
     materialLabels: new Map(),
     productLabels: new Map(),
     locationLabels: new Map(),
-    soldFromBranchName: '',
   }
 
   if (edit.branchId) {
@@ -231,45 +229,42 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
     }
   })
 
-  // Every product line sells from one "Sold From" location — the create form
-  // stamps a single branch onto all of them, so the edit reads it back off
-  // the first line that names one.
-  const productBranch =
-    edit.products.find((line) => line.branchId)?.branchId ?? ''
-  const soldFrom = edit.products.find((line) => line.branchId)
-  seeds.soldFromBranchName = soldFrom?.branchName ?? ''
-  if (soldFrom?.branchId) {
-    seeds.locationLabels.set(soldFrom.branchId, soldFrom.branchName ?? '')
-  }
-
   const products: InvoiceProductDraft[] = edit.products.map((line) => {
-    if (line.productId && !seeds.products.has(line.productId)) {
-      seeds.products.set(line.productId, {
+    if (line.productId) {
+      const product = seeds.products.get(line.productId) ?? {
         id: line.productId,
         name: line.productName,
         sku: null,
         unitPrice: line.unitPrice,
+        familyId: null,
+        familyName: null,
+        priceOverridden: false,
         isActive: true,
-        locations:
-          line.branchId == null
-            ? []
-            : [
-                {
-                  locationId: line.branchId,
-                  location: line.branchName ?? '',
-                  quantity: line.stockQuantity ?? 0,
-                },
-              ],
-      })
-    }
-    if (line.productId) {
+        lowStock: false,
+        locations: [],
+      }
+      // The same product can be sold from several locations on one invoice.
+      if (
+        line.branchId &&
+        !product.locations.some((stock) => stock.locationId === line.branchId)
+      ) {
+        product.locations.push({
+          locationId: line.branchId,
+          location: line.branchName ?? '',
+          quantity: line.stockQuantity ?? 0,
+        })
+      }
+      seeds.products.set(line.productId, product)
       seeds.productLabels.set(line.productId, line.productName)
     }
+    if (line.branchId)
+      seeds.locationLabels.set(line.branchId, line.branchName ?? '')
 
     return {
       key: crypto.randomUUID(),
       originalItemId: line.originalItemId,
       productId: line.productId ?? '',
+      branchId: line.branchId ?? '',
       quantity: line.quantity,
       unitPrice: line.unitPrice,
     }
@@ -358,7 +353,6 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
     receivingBranch: edit.branchId ?? '',
     issuingBranch: edit.issuingBranchId ?? '',
     customerId: edit.customerId ?? '',
-    productBranch,
     // A zero discount reads as blank, the way a fresh form does — the payload
     // maps blanks back to zero on save.
     discount: edit.discount === 0 ? '' : edit.discount,
