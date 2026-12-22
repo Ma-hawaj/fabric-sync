@@ -7,15 +7,6 @@
    The collection branch is the first order's receivingLocation (all orders on a sheet share one invoice);
    a delivery invoice prints "Delivery" instead, without the address.
    Each sheet carries balanceDue, the invoice's pre-formatted outstanding balance; `currency` is its code. #}
-{%- macro thobe_ellipse(e) -%}
-  <ellipse class="thob-garment" cx="{{ e.cx }}" cy="{{ e.cy }}" rx="{{ e.rx }}" ry="{{ e.ry }}"{% if e.transform %} transform="{{ e.transform }}"{% endif %}{% if e.stroke_width %} stroke-width="{{ e.stroke_width }}"{% endif %} />
-{%- endmacro -%}
-{%- macro thob_value_text(value) -%}
-  {#- Vulgar-fraction glyphs (½ ¼ ¾ …) are drawn far smaller than digits; enlarge them so "16 ½" doesn't read as "16". -#}
-  {%- for ch in value | list -%}
-    {%- if ch in '½¼¾⅛⅜⅝⅞⅓⅔' -%}<tspan class="thob-frac">{{ ch }}</tspan>{%- else -%}{{ ch }}{%- endif -%}
-  {%- endfor -%}
-{%- endmacro -%}
 {%- macro design_cell(chip) -%}
   <div class="design-cell">
     <span class="design-title">{{ chip.titleEn }}</span>
@@ -127,13 +118,7 @@
       /* The drawing is width-bound (viewBox 800×667 in the ~570px column), so 460px costs it only ~3%; keeping it
          and the compact rows tight is what lets three orders share one A4 page. */
       .thob-svg { display: block; width: 100%; height: 460px; margin: 0 auto; }
-      .thob-garment { fill: none; stroke: var(--ink); stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; }
-      .thob-dim { fill: none; stroke: var(--ink); stroke-width: 1; }
-      .thob-arrow { fill: var(--ink); }
-      .thob-value { font-weight: 700; fill: #000; }
-      /* A wide white outline clears garment lines and arrowheads from behind (and between) the digits. */
-      .thob-halo { fill: #fff; stroke: #fff; stroke-width: 7; stroke-linejoin: round; }
-      .thob-frac { font-size: 1.3em; }
+      {% include "thob-sheet.css" %}
       .compact-heading { display: grid; grid-template-columns: 140px 140px minmax(0, 1fr); border-bottom: 1px solid var(--rule); }
       .compact-heading > div { min-width: 0; padding: 3px 6px; overflow-wrap: anywhere; }
       .compact-heading > div + div { border-left: 1px solid var(--rule); }
@@ -204,50 +189,7 @@
               {% else %}<span class="empty-design">No design choices recorded</span>{% endif %}
             </div>
             <div class="primary-diagram" aria-label="Thobe Sheet">
-          <svg class="thob-svg" viewBox="{{ thob_viewbox }}" role="img" aria-label="Thobe measurement sheet">
-          <g>
-            {%- for e in thob_front_ellipses %}
-              {{ thobe_ellipse(e) }}
-            {%- endfor %}
-            {%- for p in thob_front_paths %}
-              <path class="thob-garment" d="{{ p.d }}"{% if p.grey %} stroke="#999" stroke-width="0.8"{% endif %} />
-            {%- endfor %}
-            {%- for e in thob_back_ellipses %}
-              {%- if not e.show_when %}
-                {{ thobe_ellipse(e) }}
-              {%- elif thob_values[e.show_when] is defined and thob_values[e.show_when] is not none and thob_values[e.show_when] != '' %}
-                {{ thobe_ellipse(e) }}
-              {%- endif %}
-            {%- endfor %}
-            {%- for p in thob_back_paths %}
-              <path class="thob-garment" d="{{ p.d }}"{% if p.dashed %} stroke-dasharray="6 3" stroke-width="1"{% endif %} />
-            {%- endfor %}
-          </g>
-          <g>
-            {%- for d in thob_dims %}
-              <path class="thob-dim" d="{{ d }}" />
-            {%- endfor %}
-            {%- for d in thob_arrows %}
-              <path class="thob-arrow" d="{{ d }}" />
-            {%- endfor %}
-          </g>
-          {#- Enlarges every measurement number on the sheet, keeping each slot's relative size. #}
-          {%- set value_scale = 1.2 %}
-          {#- Print-only nudges (viewBox units) for neighbours the larger numbers would otherwise run together. #}
-          {%- set slot_dx = {'neckSize': -14, 'shoulderF': 14} %}
-          <g font-family="Arial, sans-serif" direction="ltr">
-            {%- for slot in thob_slots %}
-              {% set value = thob_values[slot.key] %}
-              {% if value is defined and value is not none and value != '' %}
-                <g>
-                  <title>{{ slot.label }}</title>
-                  <text x="{{ slot.x + (slot_dx[slot.id] or 0) }}" y="{{ slot.y }}" font-size="{{ (slot.size * value_scale) | round(1) }}" text-anchor="middle" class="thob-value thob-halo">{{ thob_value_text(value) }}</text>
-                  <text x="{{ slot.x + (slot_dx[slot.id] or 0) }}" y="{{ slot.y }}" font-size="{{ (slot.size * value_scale) | round(1) }}" text-anchor="middle" class="thob-value">{{ thob_value_text(value) }}</text>
-                </g>
-              {% endif %}
-            {%- endfor %}
-          </g>
-        </svg>
+          {% include "thob-sheet.html" %}
             </div>
           </div>
           {% else %}
