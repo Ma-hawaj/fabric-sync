@@ -116,7 +116,7 @@ export function ProductBlock({
           {(field: any) => (
             <Field
               data-invalid={field.state.meta.errors.length > 0}
-              className="col-span-2 min-w-0 @4xl/invoice-line:col-span-1"
+              className="col-span-2 min-w-0 @lg/invoice-line:col-span-1"
             >
               <FieldLabel htmlFor={field.name}>Product</FieldLabel>
               <AsyncCombobox<Product>
@@ -167,7 +167,7 @@ export function ProductBlock({
             return (
               <Field
                 data-invalid={field.state.meta.errors.length > 0}
-                className="col-span-2 min-w-0 @4xl/invoice-line:col-span-1"
+                className="col-span-2 min-w-0 @lg/invoice-line:col-span-1"
               >
                 <FieldLabel htmlFor={field.name}>Sold From</FieldLabel>
                 <AsyncCombobox<Location>
