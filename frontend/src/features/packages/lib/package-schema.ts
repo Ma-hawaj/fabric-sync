@@ -14,9 +14,17 @@ export const packageFormSchema = z
     products: z.array(
       z.object({
         key: z.string(),
-        kind: z.enum(['product', 'family']),
+        kind: z.enum(['product', 'family', 'choice']),
         productId: z.string(),
         familyId: z.string(),
+        options: z.array(
+          z.object({
+            key: z.string(),
+            kind: z.enum(['product', 'family']),
+            productId: z.string(),
+            familyId: z.string(),
+          }),
+        ),
         quantity: numberInputSchema,
       }),
     ),
@@ -54,15 +62,17 @@ export const packageFormSchema = z
       }
     }
 
-    const seen = new Set<string>()
-    value.products.forEach((line, index) => {
-      const family = line.kind === 'family'
+    const checkPicked = (
+      item: { kind: string; productId: string; familyId: string },
+      seen: Set<string>,
+      path: Array<string | number>,
+    ) => {
+      const family = item.kind === 'family'
       const field = family ? 'familyId' : 'productId'
-      const id = family ? line.familyId : line.productId
+      const id = item[field]
       if (!id) {
         issue(family ? 'Pick a product family.' : 'Pick a product.', [
-          'products',
-          index,
+          ...path,
           field,
         ])
       } else if (seen.has(id)) {
@@ -70,16 +80,42 @@ export const packageFormSchema = z
           family
             ? 'Each family can only be added once.'
             : 'Each product can only be added once.',
-          ['products', index, field],
+          [...path, field],
         )
       }
       seen.add(id)
+    }
+
+    const seen = new Set<string>()
+    value.products.forEach((line, index) => {
+      if (line.kind === 'choice') {
+        // An option may also be in the package on its own, so a choice only
+        // checks its options against each other.
+        const options = new Set<string>()
+        line.options.forEach((option, optionIndex) =>
+          checkPicked(option, options, [
+            'products',
+            index,
+            'options',
+            optionIndex,
+          ]),
+        )
+        if (line.options.length < 2) {
+          issue('Add at least two options to choose from.', [
+            'products',
+            index,
+            'options',
+          ])
+        }
+      } else {
+        checkPicked(line, seen, ['products', index])
+      }
       if (
-        family &&
+        line.kind !== 'product' &&
         line.quantity !== '' &&
         (!Number.isInteger(line.quantity) || line.quantity < 1)
       ) {
-        // A size is picked per piece at the sale.
+        // One is picked per piece at the sale.
         issue('Enter a whole number of pieces.', [
           'products',
           index,

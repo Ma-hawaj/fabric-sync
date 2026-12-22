@@ -144,3 +144,38 @@ describe('PackageBlock locations', () => {
     )
   })
 })
+
+it('picks a product for each piece of a choice', async () => {
+  const item = draft('main')
+  item.families = [
+    {
+      choiceId: 'choice',
+      name: 'Cap or Shemagh (any size)',
+      quantity: 2,
+      variants: [
+        { productId: 'cap', name: 'Cap', unitPrice: 5 },
+        { productId: 's', name: 'Shemagh S', unitPrice: 5 },
+      ],
+      picks: [
+        { productId: '', branchId: 'main' },
+        { productId: '', branchId: 'main' },
+      ],
+    },
+  ]
+  renderPackage(item)
+
+  expect(screen.getByText(/pick one for each piece/)).toBeTruthy()
+  fireEvent.click(
+    screen.getByRole('combobox', { name: 'Cap or Shemagh (any size) 2' }),
+  )
+  const shemagh = await screen.findByRole('option', { name: 'Shemagh S' })
+  fireEvent.pointerDown(shemagh, { pointerType: 'mouse' })
+  fireEvent.click(shemagh)
+  const value = JSON.parse(
+    screen.getByTestId('package').textContent,
+  ) as InvoicePackageDraft
+  expect(value.families[0].picks.map((pick) => pick.productId)).toEqual([
+    '',
+    's',
+  ])
+})

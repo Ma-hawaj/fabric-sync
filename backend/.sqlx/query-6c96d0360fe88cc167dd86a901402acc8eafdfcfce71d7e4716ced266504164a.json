@@ -1,0 +1,82 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            k.id,\n            k.package_id,\n            k.name,\n            k.price::float8 AS \"price!\",\n            (SELECT count(*) FROM orders o WHERE o.invoice_package_id = k.id) AS \"thobe_count!\",\n            COALESCE((\n                SELECT json_agg(json_build_object(\n                    'productId', ii.product_id,\n                    'name', ii.description,\n                    'quantity', ii.quantity,\n                    'shareTotal', ii.line_total,\n                    'familyId', ii.package_family_id,\n                    'choiceId', ii.package_choice_id,\n                    'branchId', ii.branch_id,\n                    'branchName', b.name\n                ) ORDER BY ii.id)\n                FROM invoice_items ii\n                LEFT JOIN branch b ON b.id = ii.branch_id\n                WHERE ii.invoice_package_id = k.id\n            ), '[]') AS \"products!: sqlx::types::Json<Vec<InvoiceEditPackageProduct>>\",\n            COALESCE((\n                SELECT json_agg(json_build_object(\n                    'familyId', f.id,\n                    'name', f.name,\n                    'variants', (\n                        SELECT COALESCE(json_agg(json_build_object(\n                            'productId', v.id,\n                            'name', v.name,\n                            'unitPrice', COALESCE(v.unit_price, f.unit_price)\n                        ) ORDER BY v.id), '[]')\n                        FROM products v\n                        -- Active variants, plus any this sale holds for the\n                        -- item, even if since retired or moved elsewhere.\n                        WHERE (v.family_id = f.id AND v.is_active)\n                           OR EXISTS (\n                              SELECT 1 FROM invoice_items sold\n                              WHERE sold.invoice_package_id = k.id\n                                AND sold.package_family_id = f.id\n                                AND sold.product_id = v.id\n                          )\n                    )\n                ) ORDER BY f.name)\n                FROM product_families f\n                WHERE f.id IN (\n                    SELECT package_family_id FROM invoice_items\n                    WHERE invoice_package_id = k.id\n                )\n            ), '[]') AS \"families!: sqlx::types::Json<Vec<InvoiceEditPackageFamily>>\",\n            COALESCE((\n                SELECT json_agg(json_build_object(\n                    'choiceId', c.choice_id,\n                    'name', c.name,\n                    'productIds', c.product_ids,\n                    'familyIds', c.family_ids,\n                    'variants', (\n                        SELECT COALESCE(json_agg(json_build_object(\n                            'productId', v.id,\n                            'name', v.name,\n                            'unitPrice', COALESCE(v.unit_price, vf.unit_price)\n                        ) ORDER BY vf.name NULLS FIRST, v.id), '[]')\n                        FROM products v\n                        LEFT JOIN product_families vf ON vf.id = v.family_id\n                        WHERE (v.is_active AND (\n                                v.id = ANY(c.product_ids) OR v.family_id = ANY(c.family_ids)\n                              ))\n                           OR EXISTS (\n                              SELECT 1 FROM invoice_items sold\n                              WHERE sold.invoice_package_id = k.id\n                                AND sold.package_choice_id = c.choice_id\n                                AND sold.product_id = v.id\n                          )\n                    )\n                ) ORDER BY c.choice_id)\n                FROM (\n                    SELECT\n                        o.choice_id,\n                        string_agg(\n                            COALESCE(p.name, f.name || ' (any size)'), ' or ' ORDER BY o.id\n                        ) AS name,\n                        COALESCE(\n                            array_agg(o.product_id ORDER BY o.id)\n                                FILTER (WHERE o.product_id IS NOT NULL), '{}'\n                        ) AS product_ids,\n                        COALESCE(\n                            array_agg(o.family_id ORDER BY o.id)\n                                FILTER (WHERE o.family_id IS NOT NULL), '{}'\n                        ) AS family_ids\n                    FROM invoice_package_options o\n                    LEFT JOIN products p ON p.id = o.product_id\n                    LEFT JOIN product_families f ON f.id = o.family_id\n                    WHERE o.invoice_package_id = k.id\n                    GROUP BY o.choice_id\n                ) c\n            ), '[]') AS \"choices!: sqlx::types::Json<Vec<InvoiceEditPackageChoice>>\",\n            k.min_fabric_price::float8 AS min_fabric_price,\n            k.max_fabric_price::float8 AS max_fabric_price,\n            ARRAY(\n                SELECT DISTINCT material_id FROM orders\n                WHERE invoice_package_id = k.id AND material_id IS NOT NULL\n            ) AS \"kept_material_ids!: Vec<Uuid>\"\n        FROM invoice_packages k\n        WHERE k.invoice_id = $1\n        ORDER BY k.id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "package_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "price!",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 4,
+        "name": "thobe_count!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "products!: sqlx::types::Json<Vec<InvoiceEditPackageProduct>>",
+        "type_info": "Json"
+      },
+      {
+        "ordinal": 6,
+        "name": "families!: sqlx::types::Json<Vec<InvoiceEditPackageFamily>>",
+        "type_info": "Json"
+      },
+      {
+        "ordinal": 7,
+        "name": "choices!: sqlx::types::Json<Vec<InvoiceEditPackageChoice>>",
+        "type_info": "Json"
+      },
+      {
+        "ordinal": 8,
+        "name": "min_fabric_price",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 9,
+        "name": "max_fabric_price",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 10,
+        "name": "kept_material_ids!: Vec<Uuid>",
+        "type_info": "UuidArray"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "6c96d0360fe88cc167dd86a901402acc8eafdfcfce71d7e4716ced266504164a"
+}

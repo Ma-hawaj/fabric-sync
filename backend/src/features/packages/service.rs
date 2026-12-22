@@ -12,7 +12,8 @@ use crate::{
 use super::{
     repository,
     types::{
-        CreatePackageInput, FabricPriceRange, Package, PackageProductInput, UpdatePackageInput,
+        CreatePackageInput, FabricPriceRange, Package, PackageOptionInput, PackageProductInput,
+        UpdatePackageInput,
     },
 };
 
@@ -57,6 +58,10 @@ fn validate_contents(
         if line.quantity < 0.01 || validate_amount(line.quantity).is_err() {
             return reject("a package product needs a quantity greater than zero");
         }
+        if !line.options.is_empty() {
+            validate_choice(line)?;
+            continue;
+        }
         let item = match (line.product_id, line.family_id) {
             (Some(product_id), None) => product_id,
             // A variant is picked per piece when the package is sold.
@@ -64,13 +69,62 @@ fn validate_contents(
                 return reject("an \"any size\" item needs a whole number of pieces");
             }
             (None, Some(family_id)) => family_id,
-            _ => return reject("a package item names either a product or a product family"),
+            _ => {
+                return reject(
+                    "a package item names a product, a product family or a choice of them",
+                )
+            }
         };
         if !seen.insert(item) {
             return reject("list each product once and raise its quantity instead");
         }
     }
     Ok(())
+}
+
+/// A choice between products and families. Its options may also be in the
+/// package on their own ("a Ghutra, and another Ghutra or a Shemagh").
+fn validate_choice(line: &PackageProductInput) -> Result<(), AppError> {
+    let reject = |message: &str| Err(AppError::BadRequest(message.into()));
+    if line.product_id.is_some() || line.family_id.is_some() {
+        return reject("a package item names a product, a product family or a choice of them");
+    }
+    if line.quantity.fract() != 0.0 {
+        return reject("a choice needs a whole number of pieces");
+    }
+    if line.options.len() < 2 {
+        return reject("a choice needs at least two options");
+    }
+    let mut seen = HashSet::new();
+    for option in &line.options {
+        if option.product_id.is_some() == option.family_id.is_some() {
+            return reject("a choice's option names either a product or a product family");
+        }
+        if !seen.insert(option.product_id.or(option.family_id)) {
+            return reject("list each option of a choice once");
+        }
+    }
+    Ok(())
+}
+
+type ItemKey = (Option<Uuid>, Option<Uuid>, Vec<PackageOptionInput>, i64);
+
+/// What a package holds, whatever order its items are listed in.
+fn contents_key(products: &[PackageProductInput]) -> Vec<ItemKey> {
+    let mut key: Vec<ItemKey> = products
+        .iter()
+        .map(|line| {
+            let hundredths = (line.quantity * 100.0).round() as i64;
+            (
+                line.product_id,
+                line.family_id,
+                line.options.clone(),
+                hundredths,
+            )
+        })
+        .collect();
+    key.sort();
+    key
 }
 
 pub async fn list_packages(
@@ -132,17 +186,29 @@ pub async fn update_package(
     };
     let price = input.price.unwrap_or(current.price);
     let thobe_count = input.thobe_count.unwrap_or(current.thobe_count);
-    let products = input.products.unwrap_or_else(|| {
-        current
-            .products
-            .iter()
-            .map(|line| PackageProductInput {
-                product_id: line.product_id,
-                family_id: line.family_id,
-                quantity: line.quantity,
-            })
-            .collect()
-    });
+    let current_products: Vec<PackageProductInput> = current
+        .products
+        .iter()
+        .map(|line| PackageProductInput {
+            product_id: line.product_id,
+            family_id: line.family_id,
+            options: line
+                .options
+                .iter()
+                .map(|option| PackageOptionInput {
+                    product_id: option.product_id,
+                    family_id: option.family_id,
+                })
+                .collect(),
+            quantity: line.quantity,
+        })
+        .collect();
+    // Items keep their ids unless the contents change, so an invoice form open
+    // across a price change can still name the choices it was filled in with.
+    let replaced = input
+        .products
+        .filter(|products| contents_key(products) != contents_key(&current_products));
+    let products = replaced.as_ref().unwrap_or(&current_products);
     let fabric_price = if thobe_count > 0 {
         input.fabric_price.unwrap_or(FabricPriceRange {
             min: current.min_fabric_price,
@@ -151,7 +217,7 @@ pub async fn update_package(
     } else {
         FabricPriceRange::default()
     };
-    validate_contents(price, thobe_count, &products, fabric_price)?;
+    validate_contents(price, thobe_count, products, fabric_price)?;
 
     repository::update_package(
         &mut tx,
@@ -163,7 +229,9 @@ pub async fn update_package(
         fabric_price,
     )
     .await?;
-    repository::replace_products(&mut tx, package_id, &products).await?;
+    if let Some(products) = &replaced {
+        repository::replace_products(&mut tx, package_id, products).await?;
+    }
     tx.commit().await?;
 
     tracing::info!(package_id = %package_id, price, "package updated");
@@ -178,6 +246,7 @@ mod tests {
         PackageProductInput {
             product_id: Some(Uuid::from_u128(id)),
             family_id: None,
+            options: vec![],
             quantity,
         }
     }
@@ -186,6 +255,7 @@ mod tests {
         PackageProductInput {
             product_id: None,
             family_id: Some(Uuid::from_u128(id)),
+            options: vec![],
             quantity,
         }
     }
@@ -238,7 +308,47 @@ mod tests {
         let page = list_packages(&state, &params).await.unwrap();
         assert!(!page.data[0].is_active);
         assert_eq!(page.data[0].products[0].quantity, 2.0);
-        assert_eq!(page.data[0].products[0].unit_price, 4.0);
+        assert_eq!(page.data[0].products[0].unit_price, Some(4.0));
+    }
+
+    fn choice(options: &[(Option<u128>, Option<u128>)], quantity: f64) -> PackageProductInput {
+        PackageProductInput {
+            product_id: None,
+            family_id: None,
+            options: options
+                .iter()
+                .map(|(product, family)| PackageOptionInput {
+                    product_id: product.map(Uuid::from_u128),
+                    family_id: family.map(Uuid::from_u128),
+                })
+                .collect(),
+            quantity,
+        }
+    }
+
+    #[test]
+    fn a_choice_needs_two_different_options_and_whole_pieces() {
+        let any = FabricPriceRange::default();
+        let (cap, shemagh) = ((Some(1), None), (None, Some(2)));
+        let check = |lines: &[PackageProductInput]| validate_contents(30.0, 0, lines, any);
+        assert!(check(&[choice(&[cap, shemagh], 2.0)]).is_ok());
+        // An option may also be in the package on its own.
+        assert!(check(&[product(1, 1.0), choice(&[cap, shemagh], 1.0)]).is_ok());
+        let named = PackageProductInput {
+            product_id: Some(Uuid::from_u128(3)),
+            ..choice(&[cap, shemagh], 1.0)
+        };
+        for line in [
+            choice(&[cap], 1.0),
+            choice(&[cap, cap], 1.0),
+            choice(&[cap, (None, None)], 1.0),
+            choice(&[cap, (Some(3), Some(4))], 1.0),
+            choice(&[cap, shemagh], 1.5),
+            choice(&[cap, shemagh], 0.0),
+            named,
+        ] {
+            assert!(matches!(check(&[line]), Err(AppError::BadRequest(_))));
+        }
     }
 
     #[test]
@@ -257,6 +367,7 @@ mod tests {
                 &[PackageProductInput {
                     product_id: Some(Uuid::from_u128(1)),
                     family_id: Some(Uuid::from_u128(2)),
+                    options: vec![],
                     quantity: 1.0,
                 }],
                 any,
@@ -267,6 +378,7 @@ mod tests {
                 &[PackageProductInput {
                     product_id: None,
                     family_id: None,
+                    options: vec![],
                     quantity: 1.0,
                 }],
                 any,

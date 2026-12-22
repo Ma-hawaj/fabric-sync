@@ -7,18 +7,28 @@ export interface PackageVariant {
   unitPrice: number
 }
 
+/** One of the products or families a choice lets staff pick from. */
+export interface PackageOption {
+  productId: string | null
+  familyId: string | null
+  name: string
+}
+
 /**
- * One item of a package: an exact product (`productId`), or any variant of a
- * product family (`familyId`), chosen when the package is sold.
+ * One item of a package: an exact product (`productId`), any variant of a
+ * product family (`familyId`), or a choice between several of either
+ * (`options`). The last two are picked, per piece, when the package is sold.
  */
 export interface PackageProduct {
+  id: string
   productId: string | null
   familyId?: string | null
-  /** The product's name, or the family's. */
+  options?: PackageOption[]
+  /** The product's, the family's, or a choice's "Cap or Shemagh (any size)". */
   name: string
   quantity: number
-  unitPrice: number
-  /** The family's variants still sold; empty for an exact product. */
+  unitPrice: number | null
+  /** The products still sold it can be picked from; empty for an exact one. */
   variants?: PackageVariant[]
 }
 

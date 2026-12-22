@@ -4,20 +4,36 @@ use uuid::Uuid;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PackageProduct {
-    /// The exact product, or `None` for an "any variant of" item.
+    /// The item's own id: what a sale names a choice by.
+    pub id: Uuid,
+    /// The exact product, or `None` for an "any variant of" item or a choice.
     pub product_id: Option<Uuid>,
     /// The family whose variant is chosen at the sale, for an "any variant
     /// of" item.
     #[serde(default)]
     pub family_id: Option<Uuid>,
-    /// The product's name, or the family's.
+    /// The options of a choice between products and families; empty for the
+    /// other two kinds.
+    #[serde(default)]
+    pub options: Vec<PackageOption>,
+    /// The product's name, the family's, or a choice's "Ghutra or Shemagh
+    /// (any size)".
     pub name: String,
     pub quantity: f64,
-    /// The product's effective price, or the family's.
-    pub unit_price: f64,
-    /// The family's variants still sold, for the sale to choose from.
+    /// The product's effective price, or the family's. A choice has none.
+    pub unit_price: Option<f64>,
+    /// The products still sold that the sale can pick from: the family's
+    /// variants, or everything a choice's options cover.
     #[serde(default)]
     pub variants: Vec<PackageVariant>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageOption {
+    pub product_id: Option<Uuid>,
+    pub family_id: Option<Uuid>,
+    pub name: String,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -66,12 +82,25 @@ pub struct Package {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PackageProductInput {
-    /// Exactly one of `productId` and `familyId`.
+    /// Exactly one of `productId`, `familyId` and `options`.
     #[serde(default)]
     pub product_id: Option<Uuid>,
     #[serde(default)]
     pub family_id: Option<Uuid>,
+    /// A choice between at least two products or families.
+    #[serde(default)]
+    pub options: Vec<PackageOptionInput>,
     pub quantity: f64,
+}
+
+/// Exactly one of `productId` and `familyId`.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageOptionInput {
+    #[serde(default)]
+    pub product_id: Option<Uuid>,
+    #[serde(default)]
+    pub family_id: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Deserialize)]

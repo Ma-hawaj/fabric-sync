@@ -148,10 +148,10 @@ export function PackageBlock({
       ))}
 
       {item.families.map((family, familyIndex) => (
-        <div key={family.familyId} className="space-y-2">
+        <div key={family.choiceId ?? family.familyId} className="space-y-2">
           <p className="text-xs font-medium text-muted-foreground">
-            {family.name} — pick{' '}
-            {family.picks.length === 1 ? 'the size' : 'a size for each piece'}
+            {family.name} — pick {family.choiceId ? 'one' : 'the size'}
+            {family.picks.length > 1 && ' for each piece'}
           </p>
           {family.picks.map((pick, pickIndex) => {
             const label =
@@ -206,7 +206,7 @@ export function PackageBlock({
           })}
           {family.variants.length === 0 && (
             <p className="text-xs text-destructive">
-              {family.name} has no sizes on sale.
+              {family.name} has nothing on sale to pick.
             </p>
           )}
         </div>

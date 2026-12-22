@@ -1,18 +1,15 @@
 import { useForm } from '@tanstack/react-form'
 import { useNavigate } from '@tanstack/react-router'
-import { PlusIcon, XIcon } from 'lucide-react'
+import { PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
-import { AsyncCombobox } from '@/components/form/async-combobox'
 import { NumberField, TextField } from '@/components/form/fields'
 import { SegmentedOptions } from '@/components/form/segmented-options'
 import { Button } from '@/components/ui/button'
-import { Field, FieldError, FieldLabel } from '@/components/ui/field'
+import { Field, FieldLabel } from '@/components/ui/field'
 import { useMaterials } from '@/features/invoices/hooks/use-materials'
-import { productOptionLabel } from '@/features/products/types/product'
-import type { Product } from '@/features/products/types/product'
-import type { ProductFamily } from '@/features/products/types/product-family'
 import { ApiError } from '@/lib/api'
 import { CURRENCY } from '@/lib/currency'
+import { PackageItemFields } from './components/package-item-fields'
 import { usePackage } from './hooks/use-package'
 import {
   packagePayload,
@@ -55,6 +52,12 @@ function PackageForm({ existing }: { existing?: Package }) {
   const updatePackage = useUpdatePackage()
   const mutation = existing ? updatePackage : createPackage
   const { data: materials } = useMaterials()
+
+  const savedName = (id: string) =>
+    existing?.products
+      .flatMap((item) => [item, ...(item.options ?? [])])
+      .find((item) => item.productId === id || item.familyId === id)?.name ??
+    null
 
   const defaultValues: PackageFormValues = existing
     ? packageToFormValues(existing)
@@ -215,95 +218,14 @@ function PackageForm({ existing }: { existing?: Package }) {
             {(productsField) => (
               <div className="space-y-3">
                 {productsField.state.value.map((line, index) => (
-                  <div
+                  <PackageItemFields
                     key={line.key}
-                    className="grid grid-cols-[minmax(0,1fr)_6rem_auto] items-end gap-3"
-                  >
-                    {line.kind === 'family' ? (
-                      <form.Field name={`products[${index}].familyId`}>
-                        {(field) => (
-                          <Field
-                            data-invalid={field.state.meta.errors.length > 0}
-                          >
-                            <FieldLabel htmlFor={field.name}>
-                              Any size of
-                            </FieldLabel>
-                            <AsyncCombobox<ProductFamily>
-                              id={field.name}
-                              endpoint="/product-families"
-                              queryKey="package-product-family"
-                              searchField="name"
-                              toOption={(family) => ({
-                                value: family.id,
-                                label: family.name,
-                              })}
-                              getValueLabel={(id) =>
-                                existing?.products.find(
-                                  (item) => item.familyId === id,
-                                )?.name ?? null
-                              }
-                              value={field.state.value || null}
-                              onValueChange={(id) =>
-                                field.handleChange(id ?? '')
-                              }
-                              placeholder="Search product family..."
-                              emptyMessage="No families found."
-                            />
-                            <FieldError errors={field.state.meta.errors} />
-                          </Field>
-                        )}
-                      </form.Field>
-                    ) : (
-                      <form.Field name={`products[${index}].productId`}>
-                        {(field) => (
-                          <Field
-                            data-invalid={field.state.meta.errors.length > 0}
-                          >
-                            <FieldLabel htmlFor={field.name}>
-                              Product
-                            </FieldLabel>
-                            <AsyncCombobox<Product>
-                              id={field.name}
-                              endpoint="/products"
-                              queryKey="package-product"
-                              searchField="name"
-                              toOption={(product) => ({
-                                value: product.id,
-                                label: productOptionLabel(product),
-                              })}
-                              getValueLabel={(id) =>
-                                existing?.products.find(
-                                  (item) => item.productId === id,
-                                )?.name ?? null
-                              }
-                              value={field.state.value || null}
-                              onValueChange={(id) =>
-                                field.handleChange(id ?? '')
-                              }
-                              placeholder="Search product by name..."
-                              emptyMessage="No products found."
-                            />
-                            <FieldError errors={field.state.meta.errors} />
-                          </Field>
-                        )}
-                      </form.Field>
-                    )}
-                    <NumberField
-                      form={form}
-                      name={`products[${index}].quantity`}
-                      label="Qty"
-                      step="any"
-                    />
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="icon"
-                      aria-label={`Remove product ${index + 1}`}
-                      onClick={() => productsField.removeValue(index)}
-                    >
-                      <XIcon className="size-4" />
-                    </Button>
-                  </div>
+                    form={form}
+                    index={index}
+                    kind={line.kind}
+                    savedName={savedName}
+                    onRemove={() => productsField.removeValue(index)}
+                  />
                 ))}
                 <div className="grid gap-2 sm:grid-cols-2">
                   <Button
@@ -332,10 +254,25 @@ function PackageForm({ existing }: { existing?: Package }) {
                     <PlusIcon className="h-3.5 w-3.5" />
                     Add Any Size of a Product
                   </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    className="w-full border-dashed sm:col-span-2"
+                    onClick={() =>
+                      productsField.pushValue(
+                        createEmptyPackageProduct('choice'),
+                      )
+                    }
+                  >
+                    <PlusIcon className="h-3.5 w-3.5" />
+                    Add a Choice of Products
+                  </Button>
                 </div>
                 <p className="text-xs text-muted-foreground">
-                  &ldquo;Any size&rdquo; lets staff pick the size, per piece,
-                  when the package is sold.
+                  &ldquo;Any size&rdquo; lets staff pick the size, and a choice
+                  lets them pick the product, per piece, when the package is
+                  sold.
                 </p>
               </div>
             )}

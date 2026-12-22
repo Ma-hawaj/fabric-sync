@@ -27,10 +27,12 @@ export function createPackageDraft(
       productId ? [{ productId, name, quantity, branchId }] : [],
     ),
     families: item.products.flatMap((line) =>
-      line.familyId
+      line.familyId || line.options?.length
         ? [
             {
-              familyId: line.familyId,
+              ...(line.familyId
+                ? { familyId: line.familyId }
+                : { choiceId: line.id }),
               name: line.name,
               quantity: line.quantity,
               variants: line.variants ?? [],
@@ -69,7 +71,9 @@ export function packageChoices(item: InvoicePackageDraft) {
       totals.set(key, { productId, branchId, quantity })
     }
     return [...totals.values()].map((choice) => ({
-      familyId: family.familyId,
+      ...(family.choiceId
+        ? { choiceId: family.choiceId }
+        : { familyId: family.familyId }),
       ...choice,
     }))
   })
@@ -77,23 +81,34 @@ export function packageChoices(item: InvoicePackageDraft) {
 
 /**
  * The sold package back as a draft: exact lines stay products, lines chosen
- * for an "any size of" item become that item's picks again.
+ * for an "any size of" item or a choice become that item's picks again.
  */
 export function packageDraftFromEdit(
   item: InvoiceEditPackage,
 ): Pick<InvoicePackageDraft, 'products' | 'families'> {
   const products = item.products
-    .filter((line) => !line.familyId)
+    .filter((line) => !line.familyId && !line.choiceId)
     .map(({ productId, name, quantity, branchId }) => ({
       productId,
       name,
       quantity,
       branchId: branchId ?? '',
     }))
-  const families = (item.families ?? []).map((family) => {
-    const lines = item.products.filter(
-      (line) => line.familyId === family.familyId,
-    )
+  const picked = [
+    ...(item.families ?? []).map(({ familyId, name, variants }) => ({
+      ref: { familyId },
+      name,
+      variants,
+      lines: item.products.filter((line) => line.familyId === familyId),
+    })),
+    ...(item.choices ?? []).map(({ choiceId, name, variants }) => ({
+      ref: { choiceId },
+      name,
+      variants,
+      lines: item.products.filter((line) => line.choiceId === choiceId),
+    })),
+  ]
+  const families = picked.map(({ ref, name, variants, lines }) => {
     const quantity = lines.reduce((sum, line) => sum + line.quantity, 0)
     const whole = lines.every((line) => Number.isInteger(line.quantity))
     const pick = (line: (typeof lines)[number]): InvoicePackagePick => ({
@@ -106,10 +121,10 @@ export function packageDraftFromEdit(
         )
       : lines.slice(0, 1).map(pick)
     return {
-      familyId: family.familyId,
-      name: family.name,
+      ...ref,
+      name,
       quantity,
-      variants: family.variants,
+      variants,
       picks,
     }
   })

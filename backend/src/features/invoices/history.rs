@@ -1547,10 +1547,12 @@ mod tests {
                 quantity: 1.0,
                 share_total: 30.0,
                 family_id: None,
+                choice_id: None,
                 branch_id: Some(Uuid::new_v4()),
                 branch_name: Some(branch.into()),
             }],
             families: vec![],
+            choices: vec![],
             min_fabric_price: None,
             max_fabric_price: None,
             kept_material_ids: vec![],
@@ -1605,6 +1607,7 @@ mod tests {
                 family_id: None,
                 branch_id: None,
                 branch_name: Some("Manama".into()),
+                choice_id: None,
             }];
             package
         };

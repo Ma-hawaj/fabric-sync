@@ -130,7 +130,10 @@ async fn the_catalog_lists_a_family_item_with_its_variants(db: PgPool) {
         .unwrap();
     let item = &package.products[0];
     assert_eq!((item.product_id, item.family_id), (None, Some(shop.family)));
-    assert_eq!((item.name.as_str(), item.unit_price), ("Shemagh", 10.0));
+    assert_eq!(
+        (item.name.as_str(), item.unit_price),
+        ("Shemagh", Some(10.0))
+    );
     let variants: Vec<(&str, f64)> = item
         .variants
         .iter()
@@ -678,4 +681,247 @@ async fn moving_a_packaged_product_keeps_its_share_and_returns_its_stock(db: PgP
         .map(|change| change.label.as_str())
         .collect();
     assert_eq!(labels, vec!["Shemagh S location"]);
+}
+
+/// The shop's package holding instead two pieces of "Cap or any Shemagh",
+/// created through the catalog. Returns the choice's id.
+async fn offer_a_choice(state: &crate::state::AppState, shop: &Shop) -> Uuid {
+    let contents = json!({
+        "products": [{
+            "options": [{ "productId": shop.other }, { "familyId": shop.family }],
+            "quantity": 2,
+        }],
+    });
+    let package = packages::service::update_package(
+        state,
+        shop.package,
+        serde_json::from_value(contents).unwrap(),
+    )
+    .await
+    .unwrap();
+    package.products[0].id
+}
+
+fn pick(choice: Uuid, product: Uuid, quantity: f64) -> Value {
+    json!({ "choiceId": choice, "productId": product, "quantity": quantity })
+}
+
+#[sqlx::test]
+async fn the_catalog_lists_a_choice_with_everything_it_covers(db: PgPool) {
+    let shop = shop(&db).await;
+    let state = test_support::state(db, None, None).await;
+    let choice = offer_a_choice(&state, &shop).await;
+
+    let package = packages::service::get_package(&state, shop.package)
+        .await
+        .unwrap();
+    let item = &package.products[0];
+    assert_eq!(item.name, "Cap or Shemagh (any size)");
+    assert_eq!((item.product_id, item.family_id), (None, None));
+    let options: Vec<_> = item
+        .options
+        .iter()
+        .map(|o| (o.product_id, o.family_id))
+        .collect();
+    assert_eq!(
+        options,
+        vec![(Some(shop.other), None), (None, Some(shop.family))]
+    );
+    let offered: Vec<&str> = item.variants.iter().map(|v| v.name.as_str()).collect();
+    assert_eq!(offered, vec!["Cap", "Shemagh S", "Shemagh M", "Shemagh L"]);
+
+    // Saving the same contents at a new price keeps the choice's id, so an
+    // invoice form already open can still be saved.
+    let mut same = json!({ "price": 31 });
+    same["products"] = json!([{
+        "options": [{ "productId": shop.other }, { "familyId": shop.family }],
+        "quantity": 2,
+    }]);
+    let updated = packages::service::update_package(
+        &state,
+        shop.package,
+        serde_json::from_value(same).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(updated.price, 31.0);
+    assert_eq!(updated.products[0].id, choice);
+}
+
+#[sqlx::test]
+async fn a_choice_is_sold_as_the_products_picked(db: PgPool) {
+    let shop = shop(&db).await;
+    let state = test_support::state(db.clone(), None, None).await;
+    let choice = offer_a_choice(&state, &shop).await;
+    let sell = |choices: Value| {
+        let input = serde_json::from_value(payload(&shop, choices)).unwrap();
+        service::create_invoice(&state, input, "staff")
+    };
+    let stranger = id(
+        &db,
+        "INSERT INTO products(name,unit_price) VALUES('Socks',2) RETURNING id",
+    )
+    .await;
+
+    for choices in [
+        json!([]),
+        json!([pick(choice, shop.other, 1.0)]),
+        json!([pick(choice, stranger, 2.0)]),
+        json!([pick(Uuid::new_v4(), shop.other, 2.0)]),
+        json!([{ "productId": shop.other, "quantity": 2 }]),
+        json!([{
+            "choiceId": choice, "familyId": shop.family, "productId": shop.small, "quantity": 2,
+        }]),
+    ] {
+        let result = sell(choices.clone()).await;
+        assert!(
+            matches!(result, Err(AppError::BadRequest(_))),
+            "{choices}: {result:?}"
+        );
+    }
+
+    // One of each option; the fixed price splits by list value, 5 to 10.
+    let created = sell(json!([
+        pick(choice, shop.other, 1.0),
+        pick(choice, shop.small, 1.0)
+    ]))
+    .await
+    .unwrap();
+    assert_eq!(created.total_price, 30.0);
+    assert_eq!(
+        lines(&db, created.id).await,
+        vec![("Cap".into(), 10.0, None), ("Shemagh S".into(), 20.0, None),]
+    );
+    assert_eq!(stock(&db, shop.other).await, 9.0);
+    assert_eq!(stock(&db, shop.small).await, 9.0);
+
+    // A retired product can't be picked any more.
+    sqlx::query("UPDATE products SET is_active=false WHERE id=$1")
+        .bind(shop.other)
+        .execute(&db)
+        .await
+        .unwrap();
+    let retired = sell(json!([pick(choice, shop.other, 2.0)])).await;
+    assert!(matches!(retired, Err(AppError::BadRequest(_))));
+}
+
+#[sqlx::test]
+async fn an_edit_swaps_a_pick_among_the_options_as_sold(db: PgPool) {
+    let shop = shop(&db).await;
+    let state = test_support::state(db.clone(), None, None).await;
+    let choice = offer_a_choice(&state, &shop).await;
+    let input = payload(
+        &shop,
+        json!([pick(choice, shop.other, 1.0), pick(choice, shop.small, 1.0)]),
+    );
+    let created = service::create_invoice(&state, serde_json::from_value(input).unwrap(), "staff")
+        .await
+        .unwrap();
+    // The catalog package drops the choice; the sale keeps its own options.
+    let socks = id(
+        &db,
+        "INSERT INTO products(name,unit_price) VALUES('Socks',2) RETURNING id",
+    )
+    .await;
+    packages::service::update_package(
+        &state,
+        shop.package,
+        serde_json::from_value(json!({ "products": [{ "productId": socks, "quantity": 1 }] }))
+            .unwrap(),
+    )
+    .await
+    .unwrap();
+
+    let edit = |choices: Value| async {
+        let saved = service::get_invoice_for_edit(&state, created.id)
+            .await
+            .unwrap();
+        let package = &saved.packages[0];
+        assert!(package.families.is_empty());
+        assert_eq!(package.choices.len(), 1);
+        assert_eq!(package.choices[0].choice_id, choice);
+        assert_eq!(package.choices[0].name, "Cap or Shemagh (any size)");
+        assert_eq!(package.choices[0].variants.len(), 4);
+        assert!(package.products.iter().all(|l| l.choice_id == Some(choice)));
+        let mut input = payload(&shop, choices);
+        input["packages"][0]["originalPackageId"] = json!(package.original_package_id);
+        let input = serde_json::from_value(input).unwrap();
+        service::update_invoice(&state, created.id, input, "staff", true).await
+    };
+
+    // No picks sent: kept exactly as sold.
+    edit(json!([])).await.unwrap();
+    assert_eq!(stock(&db, shop.other).await, 9.0);
+
+    // Cap → large; the small keeps its 20.
+    edit(json!([
+        pick(choice, shop.small, 1.0),
+        pick(choice, shop.large, 1.0)
+    ]))
+    .await
+    .unwrap();
+    assert_eq!(
+        lines(&db, created.id).await,
+        vec![
+            ("Shemagh L".into(), 10.0, None),
+            ("Shemagh S".into(), 20.0, None),
+        ]
+    );
+    assert_eq!(stock(&db, shop.other).await, 10.0);
+    assert_eq!(stock(&db, shop.large).await, 9.0);
+
+    // And back to the cap, an option no line on the invoice holds any more.
+    edit(json!([
+        pick(choice, shop.small, 1.0),
+        pick(choice, shop.other, 1.0)
+    ]))
+    .await
+    .unwrap();
+    assert_eq!(stock(&db, shop.other).await, 9.0);
+
+    let refused = edit(json!([pick(choice, socks, 2.0)])).await;
+    assert!(matches!(refused, Err(AppError::BadRequest(_))));
+}
+
+#[sqlx::test]
+async fn each_piece_of_a_choice_comes_off_its_own_location(db: PgPool) {
+    let shop = shop(&db).await;
+    let second = second_branch(&db, &shop).await;
+    let state = test_support::state(db.clone(), None, None).await;
+    let choice = offer_a_choice(&state, &shop).await;
+    let from = |branch: Uuid| {
+        let mut pick = pick(choice, shop.other, 1.0);
+        pick["branchId"] = json!(branch);
+        pick
+    };
+    let input = payload(&shop, json!([from(shop.branch), from(second)]));
+    let created = service::create_invoice(&state, serde_json::from_value(input).unwrap(), "staff")
+        .await
+        .unwrap();
+    assert_eq!(stock_at(&db, shop.other, shop.branch).await, 9.0);
+    assert_eq!(stock_at(&db, shop.other, second).await, 9.0);
+
+    // Moving both pieces to one location keeps the choice and its money.
+    let saved = service::get_invoice_for_edit(&state, created.id)
+        .await
+        .unwrap();
+    let mut pair = from(second);
+    pair["quantity"] = json!(2);
+    let mut input = payload(&shop, json!([pair]));
+    input["packages"][0]["originalPackageId"] = json!(saved.packages[0].original_package_id);
+    service::update_invoice(
+        &state,
+        created.id,
+        serde_json::from_value(input).unwrap(),
+        "staff",
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        lines_at(&db, created.id, second).await,
+        vec![("Cap".into(), 2.0, 30.0)]
+    );
+    assert_eq!(stock_at(&db, shop.other, shop.branch).await, 10.0);
+    assert_eq!(stock_at(&db, shop.other, second).await, 8.0);
 }
