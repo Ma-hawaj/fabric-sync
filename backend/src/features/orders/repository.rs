@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
-    list::{self, ColumnDef, ColumnKind, ListParams, ListSpec},
+    list::{self, ColumnDef, ColumnKind, ListParams, ListSpec, SearchReference, SearchSpec},
     state::AppState,
 };
 
@@ -29,6 +29,20 @@ use super::types::{AssignmentRow, OrderRow, ProgressRow, RepairRow, StageRow};
 // two must not be conflated. `effective_production_location` is the same
 // fallback as a displayable column, so the Production filter matches what the
 // table shows rather than only explicitly assigned rows.
+// The toolbar's search box. An order sits on one sale invoice (`INV-`) and
+// may have come back on repair invoices (`REP-`); a bare number tries every
+// reference, and from four digits up the customer's mobile too.
+const SEARCH: SearchSpec = SearchSpec {
+    references: &[
+        SearchReference::one("ORD", "order_number"),
+        SearchReference::one("INV", "invoice_number"),
+        SearchReference::many("REP", "repair_invoice_numbers"),
+        SearchReference::one("C", "customer_number"),
+    ],
+    phones: "customer_mobile",
+    names: "customer_name",
+};
+
 const SPEC: ListSpec = ListSpec {
     base_sql: r#"
         SELECT
@@ -100,7 +114,15 @@ const SPEC: ListSpec = ListSpec {
                     SELECT 1 FROM order_stage_progress p WHERE p.order_id = o.id
                 ) THEN 'Not started'
                 ELSE next_stage.name
-            END AS current_stage
+            END AS current_stage,
+            -- For the search box only: the repair invoices this garment came
+            -- back on, so `REP-5` finds the order it repaired.
+            ARRAY(
+                SELECT ri.invoice_number
+                FROM order_repairs r
+                JOIN invoices ri ON ri.id = r.invoice_id
+                WHERE r.order_id = o.id
+            ) AS repair_invoice_numbers
         FROM orders o
         JOIN order_outcomes oc ON oc.order_id = o.id
         JOIN invoices i ON i.id = o.invoice_id
@@ -162,6 +184,7 @@ const SPEC: ListSpec = ListSpec {
     "#,
     columns: &[
         ("id", ColumnDef::new("id", ColumnKind::Uuid)),
+        ("search", ColumnDef::search(&SEARCH)),
         (
             "orderNumber",
             ColumnDef::new("order_number", ColumnKind::Number),

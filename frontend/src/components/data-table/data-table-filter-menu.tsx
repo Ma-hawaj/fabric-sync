@@ -32,7 +32,10 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { useDebouncedCallback } from '@/hooks/use-debounced-callback'
-import { getDefaultFilterOperator, getFilterOperators } from '@/lib/data-table'
+import {
+  getColumnFilterOperators,
+  getDefaultFilterOperator,
+} from '@/lib/data-table'
 import { formatDate } from '@/lib/format'
 import { parseFilterDate, serializeFilterDate } from '@/lib/filter-date'
 import { generateId } from '@/lib/id'
@@ -355,7 +358,10 @@ function DataTableFilterItem<TData>({
     const inputId = `${filterItemId}-input`
 
     const columnMeta = column?.columnDef.meta
-    const filterOperators = getFilterOperators(filter.variant)
+    const filterOperators = getColumnFilterOperators(
+      filter.variant,
+      columnMeta?.operators,
+    )
 
     const onItemKeyDown = React.useCallback(
       (event: React.KeyboardEvent<HTMLDivElement>) => {

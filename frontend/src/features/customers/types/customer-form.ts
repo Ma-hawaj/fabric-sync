@@ -3,6 +3,8 @@ import type { MeasurementDraft } from './measurement-form'
 import type { Customer } from './customers'
 
 export interface CustomerFormValues {
+  /** New customers only; blank takes the next number automatically. */
+  customerNumber: string
   name: string
   mobileNo: string
   whatsappNotificationsEnabled: boolean
@@ -13,6 +15,7 @@ export interface CustomerFormValues {
 
 export function createEmptyCustomerForm(): CustomerFormValues {
   return {
+    customerNumber: '',
     name: '',
     mobileNo: '',
     whatsappNotificationsEnabled: true,
@@ -26,6 +29,7 @@ export function createEmptyCustomerForm(): CustomerFormValues {
 // edit form starts with a blank draft and hides the measurement section.
 export function customerToFormValues(customer: Customer): CustomerFormValues {
   return {
+    customerNumber: String(customer.customerNumber),
     name: customer.name,
     mobileNo: customer.mobileNo,
     whatsappNotificationsEnabled: customer.whatsappNotificationsEnabled ?? true,
