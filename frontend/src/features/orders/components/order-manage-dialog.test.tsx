@@ -186,11 +186,11 @@ describe('Order table management', () => {
     const invalidate = vi.spyOn(client, 'invalidateQueries')
     const dialog = await openManagement()
     const stages = within(dialog).getAllByRole('listitem')
+    // A stage further along can only be jumped to, not ticked off by itself.
+    expect(within(stages[1]).queryByRole('button', { name: 'Done' })).toBeNull()
     expect(
-      within(stages[1])
-        .getByRole('button', { name: 'Done' })
-        .hasAttribute('disabled'),
-    ).toBe(true)
+      within(stages[1]).getByRole('button', { name: 'Move here' }),
+    ).toBeTruthy()
     vi.mocked(apiClient.post).mockImplementationOnce(() => {
       liveOrder = {
         ...order,
@@ -314,7 +314,14 @@ describe('Order table management', () => {
       const dialog = await openManagement()
       expect(
         within(dialog).queryAllByRole('button', { name: 'Done' }).length,
-      ).toBe(role === 'production' ? 2 : 0)
+      ).toBe(role === 'production' ? 1 : 0)
+      expect(
+        within(dialog).queryAllByRole('button', { name: 'Move here' }).length,
+      ).toBe(role === 'production' ? 1 : 0)
+      expect(
+        within(dialog).queryByRole('button', { name: 'Move to stage' }) !==
+          null,
+      ).toBe(role === 'production')
       expect(
         within(dialog).queryByRole('button', { name: 'Log Repair' }) !== null,
       ).toBe(role === 'sales')
