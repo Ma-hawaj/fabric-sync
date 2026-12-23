@@ -16,13 +16,7 @@ import {
   PRODUCTION_FILTERS,
   productionLocations,
 } from '@/features/locations/lib/location-filters'
-import {
-  CheckIcon,
-  ChevronDownIcon,
-  CopyIcon,
-  HistoryIcon,
-  XIcon,
-} from 'lucide-react'
+import { CheckIcon, ChevronDownIcon, CopyIcon, XIcon } from 'lucide-react'
 import { NumberField, TextField } from '@/components/form/fields'
 import { AsyncCombobox } from '@/components/form/async-combobox'
 import { Button } from '@/components/ui/button'
@@ -37,7 +31,6 @@ import {
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import { formatDate } from '@/lib/format'
 import { CURRENCY } from '@/lib/currency'
 import { useDesignOptions } from '@/features/design-options/hooks/use-design-options'
 import type { Location } from '@/features/locations/types/location'
@@ -60,11 +53,11 @@ import {
   describeDesigns,
   designValuesFrom,
   hasAnyDesign,
-  sameDesigns,
-  usableDesigns,
 } from '../../lib/design-slots'
+import type { DesignValues } from '../../lib/design-slots'
 import { designsToFollow } from '../../lib/order-materials'
-import { useLastOrderDesigns } from '../../hooks/use-last-order-designs'
+import { useRecentOrderDesigns } from '../../hooks/use-recent-order-designs'
+import { RecentDesigns } from './recent-designs'
 import { cn } from '@/lib/utils'
 import {
   materialTotalStock,
@@ -338,21 +331,14 @@ export function OrderBlock({
     for (const [field, value] of Object.entries(designsToFollow(draft, lead)))
       form.setFieldValue(`${base}.${field}` as never, value as never)
   }, [form, base, draft, lead])
-  // A returning customer's most recent order, for "Same as last time".
+  // A returning customer's recent designs, any of which this order can reuse.
   const customerId = useStore(form.store, (state) => {
     const customer = state.values.customers.at(customerIndex)
     return customer?.mode === 'existing' ? customer.existingCustomerId : ''
   })
-  const { data: lastOrder } = useLastOrderDesigns(customerId)
-  // Only a catalog that actually loaded can say what is still offered: while
-  // it loads, or if it failed, nothing is copied and nothing is called missing.
-  const lastUsable =
-    lastOrder && !designLoading && !designError
-      ? usableDesigns(lastOrder.designs, designOptions)
-      : null
-  const applyLastDesigns = () => {
-    if (!lastUsable) return
-    for (const [field, value] of Object.entries(lastUsable.designs)) {
+  const { data: recentDesigns = [] } = useRecentOrderDesigns(customerId)
+  const applyDesigns = (designs: Partial<DesignValues>) => {
+    for (const [field, value] of Object.entries(designs)) {
       form.setFieldValue(`${base}.${field}` as never, value as never)
     }
     if (form.state.submissionAttempts > 0) void form.validate('submit')
@@ -871,50 +857,16 @@ export function OrderBlock({
             </div>
           ) : (
             <div className="space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h4 className="text-sm font-semibold">Design details</h4>
-                {lastUsable?.copyable && draft && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    disabled={
-                      designLoading || sameDesigns(draft, lastUsable.designs)
-                    }
-                    onClick={applyLastDesigns}
-                    aria-describedby={`${base}.lastDesigns`}
-                  >
-                    <HistoryIcon className="size-3.5" />
-                    Same as last time
-                  </Button>
-                )}
-              </div>
-              {lastOrder && (
-                <p
-                  id={`${base}.lastDesigns`}
-                  className="text-xs text-muted-foreground"
-                >
-                  Last order ORD-{lastOrder.orderNumber},{' '}
-                  {formatDate(lastOrder.invoiceDate, { month: 'short' })}:{' '}
-                  {describeDesigns(lastOrder.designs, designOptions)}
-                  {lastUsable &&
-                    lastUsable.unavailable.length > 0 &&
-                    (lastUsable.copyable ? (
-                      <>
-                        {' '}
-                        ({lastUsable.unavailable.join(', ')}{' '}
-                        {lastUsable.unavailable.length === 1
-                          ? 'isn’t'
-                          : 'aren’t'}{' '}
-                        in the design catalog and won’t be copied)
-                      </>
-                    ) : (
-                      <>
-                        . None of these are in the design catalog, so choose the
-                        designs below.
-                      </>
-                    ))}
-                </p>
+              <h4 className="text-sm font-semibold">Design details</h4>
+              {draft && (
+                <RecentDesigns
+                  designs={recentDesigns}
+                  options={designOptions}
+                  // Only a catalog that loaded can say what is still offered.
+                  catalogReady={!designLoading && !designError}
+                  current={draft}
+                  onUse={applyDesigns}
+                />
               )}
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {DESIGN_SLOT_LABELS.map(([field, label]) => (

@@ -16,7 +16,7 @@ import {
 } from './types/invoice-form'
 import type { InvoiceFormValues } from './types/invoice-form'
 import { apiGetMock, listResponse } from '@/lib/list-fixtures'
-import { lastOrderSearch } from './hooks/use-last-order-designs'
+import { recentOrdersSearch } from './hooks/use-recent-order-designs'
 
 // Hoisted by vitest above these imports at transform time.
 vi.mock('@tanstack/react-router', () => ({
@@ -597,7 +597,7 @@ describe('Invoice workspace', () => {
       designOption('sleeve', 'cuff', false),
     ])
     client.setQueryData(
-      ['orders', lastOrderSearch('customer-1')],
+      ['orders', recentOrdersSearch('customer-1')],
       listResponse([
         {
           orderNumber: 41,
@@ -614,16 +614,18 @@ describe('Invoice workspace', () => {
     )
     const save = renderInvoice(validInvoice(), client)
     const order = within(screen.getByRole('region', { name: 'Order 1' }))
-    const caption = order.getByText(/Last order ORD-41/).textContent
+    const caption = order.getByText(/Thob Type saudi/).textContent
     expect(caption).toContain('Thob Type saudi · Collar round · Sleeve cuff')
     expect(caption).toContain(
       'Sleeve cuff isn’t in the design catalog and won’t be copied',
     )
-    fireEvent.click(order.getByRole('button', { name: 'Same as last time' }))
+    fireEvent.click(
+      order.getByRole('button', { name: 'Use the designs of ORD-41' }),
+    )
     await waitFor(() =>
       expect(
         order
-          .getByRole('button', { name: 'Same as last time' })
+          .getByRole('button', { name: 'Designs of ORD-41 chosen' })
           .hasAttribute('disabled'),
       ).toBe(true),
     )
@@ -641,6 +643,62 @@ describe('Invoice workspace', () => {
     })
   })
 
+  it("offers the customer's last three different designs to choose from", async () => {
+    const client = clientForForm()
+    seedDesignOptions(client, [
+      designOption('thob_type', 'saudi'),
+      designOption('neck', 'round'),
+      designOption('neck', 'square'),
+      designOption('neck', 'band'),
+    ])
+    const past = (orderNumber: number, collar: string) => ({
+      orderNumber,
+      invoiceDate: '2026-03-02',
+      thobeType: 'saudi',
+      collar,
+      sleeve: null,
+      fPocket: null,
+      sPocket: null,
+      patti: null,
+      emd: null,
+    })
+    client.setQueryData(
+      ['orders', recentOrdersSearch('customer-1')],
+      listResponse([
+        past(44, 'round'),
+        past(43, 'round'),
+        past(42, 'square'),
+        past(41, 'band'),
+        past(40, 'round'),
+      ]),
+    )
+    const save = renderInvoice(validInvoice(), client)
+    const order = within(screen.getByRole('region', { name: 'Order 1' }))
+    const recent = within(order.getByRole('region', { name: 'Recent designs' }))
+    expect(
+      recent
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual([
+      'Use the designs of ORD-44',
+      'Use the designs of ORD-42',
+      'Use the designs of ORD-41',
+    ])
+    fireEvent.click(
+      recent.getByRole('button', { name: 'Use the designs of ORD-42' }),
+    )
+    await waitFor(() =>
+      expect(
+        recent.getByRole('button', { name: 'Designs of ORD-42 chosen' }),
+      ).toBeTruthy(),
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(
+      (save.mock.calls[0][0] as InvoiceFormValues).customers[0].orders[0],
+    ).toMatchObject({ thobeType: 'saudi', collar: 'square' })
+  })
+
   it('copies nothing while the design catalog could not be loaded', async () => {
     const client = clientForForm()
     client.removeQueries({ queryKey: ['design-options'] })
@@ -651,7 +709,7 @@ describe('Invoice workspace', () => {
         : lookup?.(url, ...rest),
     )
     client.setQueryData(
-      ['orders', lastOrderSearch('customer-1')],
+      ['orders', recentOrdersSearch('customer-1')],
       listResponse([
         {
           orderNumber: 41,
@@ -673,11 +731,9 @@ describe('Invoice workspace', () => {
         'error',
       ),
     )
-    const caption = order.getByText(/Last order ORD-41/).textContent
+    const caption = order.getByText(/Thob Type saudi/).textContent
     expect(caption).not.toContain('design catalog')
-    expect(
-      order.queryByRole('button', { name: 'Same as last time' }),
-    ).toBeNull()
+    expect(order.queryByRole('button', { name: /designs of ORD/i })).toBeNull()
   })
 
   it('offers no copy when none of the last order’s designs are in the catalog', () => {
@@ -685,7 +741,7 @@ describe('Invoice workspace', () => {
     seedDesignOptions(client, [designOption('thob_type', 'saudi')])
     // An imported order keeps the free text it was written with.
     client.setQueryData(
-      ['orders', lastOrderSearch('customer-1')],
+      ['orders', recentOrdersSearch('customer-1')],
       listResponse([
         {
           orderNumber: 7,
@@ -702,12 +758,10 @@ describe('Invoice workspace', () => {
     )
     renderInvoice(validInvoice(), client)
     const order = within(screen.getByRole('region', { name: 'Order 1' }))
-    expect(order.getByText(/Last order ORD-7/).textContent).toContain(
+    expect(order.getByText(/Thob Type Kuwaiti/).textContent).toContain(
       'None of these are in the design catalog, so choose the designs below.',
     )
-    expect(
-      order.queryByRole('button', { name: 'Same as last time' }),
-    ).toBeNull()
+    expect(order.queryByRole('button', { name: /designs of ORD/i })).toBeNull()
   })
 
   it('duplicates a saved order as a new line, opens only its editor, and preserves both lines on save', async () => {
