@@ -90,6 +90,13 @@ async function openPastDesigns(
   return within(await screen.findByRole('dialog', { name: title }))
 }
 
+/** Opens an order card's editor, if it is collapsed. */
+function expandOrder(region: HTMLElement) {
+  const toggle = region.querySelector('[aria-controls$=".editor"]')
+  if (toggle?.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
+  return within(region)
+}
+
 function seedDesignOptions(
   client: QueryClient,
   options: ReturnType<typeof designOption>[],
@@ -578,6 +585,93 @@ describe('Invoice workspace', () => {
       (save.mock.calls[0][0] as InvoiceFormValues).customers[0].orders[1]
         .collar,
     ).toBe('round')
+  })
+
+  it("lets an order take another order's designs, and give them back", async () => {
+    const values = validInvoice()
+    const first = values.customers[0].orders[0]
+    first.collar = 'round'
+    values.customers[0].orders.push({
+      ...first,
+      key: 'second',
+      collar: 'square',
+      customerMaterialDescription: 'Grey wool',
+    })
+    const save = renderInvoice(values, clientWithCollars())
+    const second = expandOrder(screen.getByRole('region', { name: 'Order 2' }))
+    fireEvent.click(second.getByRole('button', { name: 'Same design as…' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Order 1/ }))
+    const material = expandOrder(
+      await screen.findByRole('region', { name: 'Order 1, material 2' }),
+    )
+    expect(material.getByText(/Same designs as order 1/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(
+      (save.mock.calls[0][0] as InvoiceFormValues).customers[0].orders[1],
+    ).toMatchObject({ collar: 'round', linkedToKey: first.key })
+
+    fireEvent.click(
+      material.getByRole('button', { name: 'Use its own designs' }),
+    )
+    const own = within(await screen.findByRole('region', { name: 'Order 2' }))
+    // It keeps the designs it had, now as its own to change.
+    expect(
+      own.getByRole('button', { name: 'Choose Collar' }).textContent,
+    ).toContain('round')
+    expect(own.queryByText(/Same designs as order 1/)).toBeNull()
+  })
+
+  it('saves an order that used its own designs again unlinked, with the designs it had', async () => {
+    const values = validInvoice()
+    const first = values.customers[0].orders[0]
+    first.collar = 'round'
+    values.customers[0].orders.push({
+      ...first,
+      key: 'second',
+      collar: 'square',
+      customerMaterialDescription: 'Grey wool',
+    })
+    const save = renderInvoice(values, clientWithCollars())
+    const second = expandOrder(screen.getByRole('region', { name: 'Order 2' }))
+    fireEvent.click(second.getByRole('button', { name: 'Same design as…' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Order 1/ }))
+    const material = expandOrder(
+      await screen.findByRole('region', { name: 'Order 1, material 2' }),
+    )
+    fireEvent.click(
+      material.getByRole('button', { name: 'Use its own designs' }),
+    )
+    await screen.findByRole('region', { name: 'Order 2' })
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    const unlinked = (save.mock.calls[0][0] as InvoiceFormValues).customers[0]
+      .orders[1]
+    expect(unlinked.collar).toBe('round')
+    expect(unlinked.linkedToKey).toBeUndefined()
+  })
+
+  it('keeps an order’s card, and what was picked on it, when it joins another order’s design', async () => {
+    const values = validInvoice()
+    values.customers[0].orders.push({
+      ...values.customers[0].orders[0],
+      key: 'second',
+      customerMaterialDescription: 'Grey wool',
+    })
+    renderInvoice(values, clientWithCollars())
+    const card = screen.getByRole('region', { name: 'Order 2' })
+    const second = expandOrder(card)
+    fireEvent.click(second.getByRole('button', { name: 'Add a note' }))
+    const note = second.getByLabelText('More Details')
+    expect(document.activeElement).toBe(note)
+    fireEvent.click(second.getByRole('button', { name: 'Same design as…' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Order 1/ }))
+    // The same element, renamed: it moved rather than being rebuilt.
+    await waitFor(() =>
+      expect(card.getAttribute('aria-label')).toBe('Order 1, material 2'),
+    )
+    expect(card.isConnected).toBe(true)
+    expect(within(card).getByLabelText('More Details')).toBe(note)
   })
 
   it('keeps the other materials together when their order is removed', () => {

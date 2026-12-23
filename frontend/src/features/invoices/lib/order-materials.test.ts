@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  designLinkTargets,
   designsToFollow,
+  detachOrders,
+  linksToFollow,
   duplicateOrder,
   groupOrders,
   linkDesignGroups,
@@ -123,5 +126,64 @@ describe('order materials', () => {
       undefined,
       'x',
     ])
+  })
+
+  describe("following another order's designs", () => {
+    // a leads b; c and d are on their own; p1 and p2 are package thobes.
+    const orders = [
+      order({ key: 'a' }),
+      order({ key: 'b', linkedToKey: 'a' }),
+      order({ key: 'c' }),
+      order({ key: 'p1', packageKey: 'pkg' }),
+      order({ key: 'p2', packageKey: 'pkg' }),
+    ]
+
+    it('offers every other design group, by order number', () => {
+      expect(
+        designLinkTargets(orders, 'b').map(({ key, orderNumber }) => [
+          key,
+          orderNumber,
+        ]),
+      ).toEqual([
+        ['c', 2],
+        ['p1', 3],
+        ['p2', 4],
+      ])
+    })
+
+    it('lets a package thobe follow another thobe or a standalone order', () => {
+      expect([...linksToFollow(orders, 'p2', 'p1')]).toEqual([[4, 'p1']])
+      expect([...linksToFollow(orders, 'p1', 'c')]).toEqual([[3, 'c']])
+    })
+
+    it('follows the lead when given one of its materials', () => {
+      expect([...linksToFollow(orders, 'c', 'b')]).toEqual([[2, 'a']])
+    })
+
+    it('brings the orders that follow it along', () => {
+      expect([...linksToFollow(orders, 'a', 'p1')]).toEqual([
+        [0, 'p1'],
+        [1, 'p1'],
+      ])
+    })
+
+    it('changes nothing within the same group', () => {
+      expect(linksToFollow(orders, 'b', 'a').size).toBe(0)
+    })
+
+    it('detaches an order, passing its group on to the next one', () => {
+      const detached = detachOrders(
+        [...orders, order({ key: 'e', linkedToKey: 'a' })],
+        new Set(['a']),
+      )
+      expect(detached.map((draft) => draft.linkedToKey)).toEqual([
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        'b',
+      ])
+    })
   })
 })

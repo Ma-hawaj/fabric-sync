@@ -164,3 +164,75 @@ export function linkDesignGroups(
     return { ...order, linkedToKey: lead }
   })
 }
+
+/** The lead of the design group `key` belongs to (itself when it leads one). */
+function groupLeadKey(orders: InvoiceOrderDraft[], key: string): string {
+  const group = groupOrders(orders).find(
+    ({ lead, materials }) =>
+      lead.order.key === key ||
+      materials.some(({ order }) => order.key === key),
+  )
+  return group?.lead.order.key ?? key
+}
+
+/**
+ * The orders `key` could take its designs from: one per other design group,
+ * named by its order number, so a package thobe can follow a standalone order
+ * or another thobe, and the other way round.
+ */
+export function designLinkTargets(
+  orders: InvoiceOrderDraft[],
+  key: string,
+): { key: string; orderNumber: number; order: InvoiceOrderDraft }[] {
+  const own = groupLeadKey(orders, key)
+  return groupOrders(orders)
+    .map(({ lead }, groupIndex) => ({
+      key: lead.order.key,
+      orderNumber: groupIndex + 1,
+      order: lead.order,
+    }))
+    .filter((target) => target.key !== own)
+}
+
+/**
+ * The `linkedToKey` changes, by array index, that make the order `key` follow
+ * `targetKey`'s designs. An order other orders follow brings them along, so a
+ * design group is never split.
+ */
+export function linksToFollow(
+  orders: InvoiceOrderDraft[],
+  key: string,
+  targetKey: string,
+): Map<number, string> {
+  const lead = groupLeadKey(orders, targetKey)
+  const changes = new Map<number, string>()
+  if (lead === groupLeadKey(orders, key)) return changes
+  orders.forEach((order, index) => {
+    if (order.key === key || order.linkedToKey === key) changes.set(index, lead)
+  })
+  return changes
+}
+
+/**
+ * Takes the orders `keys` out of their design groups (a package thobe moved
+ * to another customer, or removed with its package): each loses its own link,
+ * and the orders that followed one follow its next order instead.
+ */
+export function detachOrders(
+  orders: InvoiceOrderDraft[],
+  keys: Set<string>,
+): InvoiceOrderDraft[] {
+  let result = orders
+  for (const key of keys) {
+    const index = result.findIndex((order) => order.key === key)
+    if (index < 0) continue
+    const relinks = relinksOnRemove(result, index)
+    result = result.map((order, at) => {
+      if (at === index) return { ...order, linkedToKey: undefined }
+      return relinks.has(at)
+        ? { ...order, linkedToKey: relinks.get(at) }
+        : order
+    })
+  }
+  return result
+}
