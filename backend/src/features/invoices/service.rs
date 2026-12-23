@@ -3222,6 +3222,11 @@ pub async fn invoice_history(
     use super::history::InvoiceHistoryEntry;
 
     let mut tx = state.db().begin().await?;
+    // One snapshot for every source below: an undo committed between two reads
+    // would otherwise show its collection twice.
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        .execute(&mut *tx)
+        .await?;
     let Some((created_at, created_by)) = repository::invoice_created(&mut tx, invoice_id).await?
     else {
         return Err(AppError::NotFound(format!(
