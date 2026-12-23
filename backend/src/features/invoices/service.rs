@@ -3222,6 +3222,11 @@ pub async fn invoice_history(
     use super::history::InvoiceHistoryEntry;
 
     let mut tx = state.db().begin().await?;
+    // One snapshot for every source below: an undo committed between two reads
+    // would otherwise show its collection twice.
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+        .execute(&mut *tx)
+        .await?;
     let Some((created_at, created_by)) = repository::invoice_created(&mut tx, invoice_id).await?
     else {
         return Err(AppError::NotFound(format!(
@@ -3253,6 +3258,25 @@ pub async fn invoice_history(
             order_id: order.order_id,
             order_number: order.order_number,
             at: order.collected_at,
+        });
+    }
+    // Undoing clears the order's own collection time, so the reversed
+    // collection is shown from the copy the undo kept.
+    for undo in repository::collection_undos(&mut tx, invoice_id).await? {
+        if let Some(at) = undo.collected_at {
+            entries.push(InvoiceHistoryEntry::Collection {
+                order_id: undo.order_id,
+                order_number: undo.order_number,
+                at,
+            });
+        }
+        entries.push(InvoiceHistoryEntry::Uncollection {
+            id: undo.id,
+            order_id: undo.order_id,
+            order_number: undo.order_number,
+            at: undo.occurred_at,
+            actor: undo.actor,
+            reason: undo.reason,
         });
     }
     for record in returns_repository::history(&mut tx, invoice_id).await? {

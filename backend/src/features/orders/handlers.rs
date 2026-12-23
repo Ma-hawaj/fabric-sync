@@ -1,5 +1,6 @@
 use axum::{
     extract::{Path, State},
+    http::StatusCode,
     response::Html,
     Extension, Json,
 };
@@ -174,6 +175,19 @@ pub async fn reopen(
     )
     .await?;
     Ok(Json(service::get_order(&state, order_id).await?.order))
+}
+
+/// Answers with no body: the undo is already committed, so a failed read of the
+/// order must not report it as failed.
+pub async fn undo_collection(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path(order_id): Path<Uuid>,
+    Json(input): Json<super::readiness::ReopenInput>,
+) -> Result<StatusCode, AppError> {
+    let actor = staff_actor(&user)?;
+    super::readiness::undo_collection(state.db(), order_id, actor, &input.reason).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn list_all_repairs(

@@ -56,6 +56,15 @@ pub enum InvoiceHistoryEntry {
         order_number: i64,
         at: DateTime<Utc>,
     },
+    /// A manager's reversal of a collection recorded by mistake.
+    Uncollection {
+        id: Uuid,
+        order_id: Uuid,
+        order_number: i64,
+        at: DateTime<Utc>,
+        actor: String,
+        reason: String,
+    },
     Return {
         id: Uuid,
         at: DateTime<Utc>,
@@ -98,6 +107,7 @@ impl InvoiceHistoryEntry {
             | Self::Edited { at, .. }
             | Self::Payment { at, .. }
             | Self::Collection { at, .. }
+            | Self::Uncollection { at, .. }
             | Self::Return { at, .. }
             | Self::Refund { at, .. }
             | Self::Correction { at, .. } => *at,
