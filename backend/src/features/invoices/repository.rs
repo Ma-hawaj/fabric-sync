@@ -2274,17 +2274,19 @@ pub async fn edit_packages<'e>(
             k.name,
             k.price::float8 AS "price!",
             (SELECT count(*) FROM orders o WHERE o.invoice_package_id = k.id) AS "thobe_count!",
-            stock.branch_id AS "branch_id?",
-            stock.branch_name AS "branch_name?",
             COALESCE((
                 SELECT json_agg(json_build_object(
                     'productId', ii.product_id,
                     'name', ii.description,
                     'quantity', ii.quantity,
                     'shareTotal', ii.line_total,
-                    'familyId', ii.package_family_id
+                    'familyId', ii.package_family_id,
+                    'branchId', ii.branch_id,
+                    'branchName', b.name
                 ) ORDER BY ii.id)
-                FROM invoice_items ii WHERE ii.invoice_package_id = k.id
+                FROM invoice_items ii
+                LEFT JOIN branch b ON b.id = ii.branch_id
+                WHERE ii.invoice_package_id = k.id
             ), '[]') AS "products!: sqlx::types::Json<Vec<InvoiceEditPackageProduct>>",
             COALESCE((
                 SELECT json_agg(json_build_object(
@@ -2321,12 +2323,6 @@ pub async fn edit_packages<'e>(
                 WHERE invoice_package_id = k.id AND material_id IS NOT NULL
             ) AS "kept_material_ids!: Vec<Uuid>"
         FROM invoice_packages k
-        LEFT JOIN LATERAL (
-            SELECT ii.branch_id, b.name AS branch_name
-            FROM invoice_items ii JOIN branch b ON b.id = ii.branch_id
-            WHERE ii.invoice_package_id = k.id
-            LIMIT 1
-        ) stock ON true
         WHERE k.invoice_id = $1
         ORDER BY k.id
         "#,
@@ -2344,8 +2340,6 @@ pub async fn edit_packages<'e>(
             name: row.name,
             price: row.price,
             thobe_count: row.thobe_count,
-            branch_id: row.branch_id,
-            branch_name: row.branch_name,
             products: row.products.0,
             families: row.families.0,
             min_fabric_price: row.min_fabric_price,

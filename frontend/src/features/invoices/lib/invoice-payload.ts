@@ -137,7 +137,10 @@ export function invoicePayload(values: InvoiceFormValues) {
       key: item.key,
       originalPackageId: item.originalPackageId ?? null,
       packageId: item.packageId,
-      branchId: item.branchId || null,
+      products: item.products.map(({ productId, branchId }) => ({
+        productId,
+        branchId,
+      })),
       choices: packageChoices(item),
     })),
     materials: values.materials.map((line) => ({

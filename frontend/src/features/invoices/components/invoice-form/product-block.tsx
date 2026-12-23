@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AsyncCombobox } from '@/components/form/async-combobox'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { NumberField } from '@/components/form/fields'
@@ -7,12 +7,12 @@ import {
   productStockAt,
 } from '@/features/products/types/product'
 import type { Product } from '@/features/products/types/product'
-import { STOCK_FILTERS } from '@/features/locations/lib/location-filters'
 import type { Location } from '@/features/locations/types/location'
 import type { AsyncComboboxOption, PickerFilter } from '@/lib/async-combobox'
 import { CURRENCY } from '@/lib/currency'
 import { GrossVatHint } from './gross-vat-hint'
 import { InvoiceLineItem } from './invoice-line-item'
+import { SoldFromField } from './sold-from-field'
 import type { InvoiceFormApi } from '../../types/invoice-form'
 
 // Products come off the shelf only while they are on sale. A single search
@@ -35,19 +35,6 @@ export function productPickerOption(product: Product): AsyncComboboxOption {
       ? {}
       : { disabled: true, hint: 'Out of stock' }),
   }
-}
-
-/** A sold-from entry, with the picked product's stock there when known. */
-export function soldFromOption(
-  location: Location,
-  product: Product | null,
-): AsyncComboboxOption {
-  const option = { value: location.id, label: location.name }
-  if (!product) return option
-  const stock = productStockAt(product, location.id)
-  return stock > 0
-    ? { ...option, hint: `${stock} available` }
-    : { ...option, disabled: true, hint: 'Out of stock' }
 }
 
 interface ProductBlockProps {
@@ -93,10 +80,6 @@ export function ProductBlock({
   // A row from the picker lists every location's stock; one seeded by an edit
   // form knows only the saved locations, so it can't rule the others out.
   const [catalogProduct, setCatalogProduct] = useState<Product | null>(null)
-  const toLocationOption = useCallback(
-    (location: Location) => soldFromOption(location, catalogProduct),
-    [catalogProduct],
-  )
   // Fills a blank location only. A picked product the default doesn't stock
   // leaves it blank for staff to choose.
   useEffect(() => {
@@ -158,44 +141,18 @@ export function ProductBlock({
           )}
         </form.Field>
 
-        <form.Field name={`${base}.branchId` as never}>
-          {(field: any) => {
-            const stock = picked?.locations.find(
-              (location) => location.locationId === field.state.value,
-            )
-            const available = stock?.quantity ?? (catalogProduct ? 0 : null)
-            return (
-              <Field
-                data-invalid={field.state.meta.errors.length > 0}
-                className="col-span-2 min-w-0 @lg/invoice-line:col-span-1"
-              >
-                <FieldLabel htmlFor={field.name}>Sold From</FieldLabel>
-                <AsyncCombobox<Location>
-                  id={field.name}
-                  endpoint="/locations"
-                  queryKey="invoice-sold-from"
-                  searchField="name"
-                  filters={STOCK_FILTERS}
-                  toOption={toLocationOption}
-                  getValueLabel={locationLabelForId}
-                  value={field.state.value || null}
-                  onValueChange={(id) => field.handleChange(id ?? '')}
-                  onSelectRow={(location) => {
-                    if (location) onLocationPicked(location)
-                  }}
-                  placeholder="Search location..."
-                  emptyMessage="No locations found."
-                />
-                {field.state.value && available !== null && (
-                  <p className="text-xs text-muted-foreground">
-                    Available: {available}
-                  </p>
-                )}
-                <FieldError errors={field.state.meta.errors} />
-              </Field>
-            )
-          }}
-        </form.Field>
+        <SoldFromField
+          form={form}
+          name={`${base}.branchId`}
+          product={catalogProduct}
+          availableAt={(branchId) =>
+            picked?.locations.find((stock) => stock.locationId === branchId)
+              ?.quantity ?? (catalogProduct ? 0 : null)
+          }
+          className="col-span-2 min-w-0 @lg/invoice-line:col-span-1"
+          onLocationPicked={onLocationPicked}
+          locationLabelForId={locationLabelForId}
+        />
 
         <div className="min-w-0">
           <NumberField form={form} name={`${base}.quantity`} label="Qty" />

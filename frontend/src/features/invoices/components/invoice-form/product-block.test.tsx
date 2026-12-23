@@ -10,11 +10,8 @@ import {
   createEmptyProductLine,
 } from '../../types/invoice-form'
 import type { InvoiceProductDraft } from '../../types/invoice-form'
-import {
-  ProductBlock,
-  productPickerOption,
-  soldFromOption,
-} from './product-block'
+import { ProductBlock, productPickerOption } from './product-block'
+import { soldFromOption } from './sold-from-field'
 
 function product(id: string, name: string, stock: number[]): Product {
   return {
@@ -132,6 +129,7 @@ describe('product and location options', () => {
   it('shows the product’s stock at each location', () => {
     expect(soldFromOption(LOCATIONS[0], CAP).hint).toBe('3 available')
     expect(soldFromOption(LOCATIONS[1], CAP).disabled).toBe(true)
+    expect(soldFromOption(LOCATIONS[1], CAP, true).disabled).toBeUndefined()
     expect(soldFromOption(LOCATIONS[1], null).disabled).toBeUndefined()
   })
 })
