@@ -33,10 +33,6 @@ SQLx applies the files in version order:
     per-category default flag, backed by a partial unique index so new invoices
     preselect exactly one choice per design slot.
 
-    `orders.design_group` ties the orders of one garment design cut from
-    several materials (an opaque UUID label with no table; NULL for an order
-    on its own).
-
     Packages (a staff-edited catalog of products and garments at one price) are
     part of the baseline: a sold package is an `invoice_packages` row that its
     orders and product lines point back to.
@@ -86,6 +82,12 @@ SQLx applies the files in version order:
    closure per garment, the stock ledger's per-item, newest-first,
    per-invoice and per-stocktake lookups, and the partial unique index that
    allows one open stocktake per location.
+
+Later changes are ordinary migrations on top of the baseline:
+
+5. `0005_order_design_groups.sql` adds `orders.design_group`, which ties the
+   orders of one garment design cut from several materials (an opaque UUID
+   label with no table; NULL for an order on its own).
 
 The core schema also holds the stock ledger: `stock_movements` (one
 append-only table for materials and products: signed change, resulting balance,
