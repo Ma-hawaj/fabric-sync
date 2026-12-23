@@ -66,6 +66,37 @@ function clientForForm() {
   return client
 }
 
+function designOption(category: string, slug: string, isActive = true) {
+  return {
+    id: `${category}-${slug}`,
+    category,
+    slug,
+    label: slug,
+    cost: 0,
+    sortOrder: 1,
+    isActive,
+    isDefault: false,
+    hasImage: false,
+    imageUrl: '',
+  }
+}
+
+function seedDesignOptions(
+  client: QueryClient,
+  options: ReturnType<typeof designOption>[],
+) {
+  client.setQueryData(['design-options', ''], listResponse(options))
+}
+
+function clientWithCollars() {
+  const client = clientForForm()
+  seedDesignOptions(client, [
+    designOption('neck', 'round'),
+    designOption('neck', 'square'),
+  ])
+  return client
+}
+
 function renderPage(client = clientForForm()) {
   return render(
     <QueryClientProvider client={client}>
@@ -443,69 +474,112 @@ describe('Invoice workspace', () => {
     ).toBeTruthy()
   })
 
-  it('adds several copies of an order at once', async () => {
-    const save = renderInvoice()
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Duplicate order 1 several times',
+  it('adds another material that saves as its own order with the same designs', async () => {
+    const values = validInvoice()
+    values.customers[0].orders[0].collar = 'round'
+    const client = clientWithCollars()
+    // The shop's one workshop, which a new order is made at by default.
+    apiGet.mockImplementation(
+      apiGetMock({
+        '/customers': [],
+        '/locations': [
+          {
+            id: 'workshop',
+            name: 'Workshop',
+            isActive: true,
+            receivesOrders: false,
+            holdsStock: true,
+            producesOrders: true,
+          },
+        ],
+        '/materials': [],
+        '/products': [],
       }),
     )
-    fireEvent.click(await screen.findByRole('button', { name: '+3' }))
-    expect(screen.getByRole('region', { name: 'Order 4' })).toBeTruthy()
-    expect(screen.queryByRole('region', { name: 'Order 5' })).toBeNull()
+    const save = renderInvoice(values, client)
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Add another material to order 1' }),
+    )
+    const material = within(
+      screen.getByRole('region', { name: 'Order 1, material 2' }),
+    )
+    // Its designs come from order 1, so it offers no pickers of its own…
+    expect(material.getByText(/Same designs as order 1/)).toBeTruthy()
+    expect(material.queryByRole('button', { name: 'Choose Collar' })).toBeNull()
+    // …but it needs a fabric of its own before the invoice can be saved.
+    fireEvent.click(material.getByRole('radio', { name: 'Customer' }))
+    fireEvent.change(material.getByLabelText('Customer fabric description'), {
+      target: { value: 'Grey wool' },
+    })
+    // Made at the workshop by default, like any new order.
+    await waitFor(() =>
+      expect(material.getByDisplayValue('Workshop')).toBeTruthy(),
+    )
+    expect(
+      screen.getByText(/— Order 1 · Material 2/, { selector: 'span' }),
+    ).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
     await waitFor(() => expect(save).toHaveBeenCalledOnce())
     const orders = (save.mock.calls[0][0] as InvoiceFormValues).customers[0]
       .orders
-    expect(orders).toHaveLength(4)
-    expect(new Set(orders.map((order) => order.key)).size).toBe(4)
-    for (const order of orders)
-      expect(order).toMatchObject({
-        customerMaterialDescription: 'White linen',
-        materialAmount: 3.5,
-      })
+    expect(orders).toHaveLength(2)
+    expect(orders[0]).toMatchObject({
+      collar: 'round',
+      customerMaterialDescription: 'White linen',
+    })
+    expect(orders[1]).toMatchObject({
+      collar: 'round',
+      customerMaterialDescription: 'Grey wool',
+      materialAmount: 3.5,
+      productionLocationId: 'workshop',
+    })
   })
 
-  it('copies only the designs when each copy gets its own fabric', async () => {
+  it("keeps another material's designs in step with its order", async () => {
     const values = validInvoice()
-    values.customers[0].orders[0].collar = 'round'
-    renderInvoice(values)
-    fireEvent.click(
-      screen.getByRole('button', {
-        name: 'Duplicate order 1 several times',
-      }),
+    const lead = values.customers[0].orders[0]
+    lead.collar = 'round'
+    values.customers[0].orders.push({
+      ...lead,
+      key: 'material-2',
+      linkedToKey: lead.key,
+      collar: 'square',
+      customerMaterialDescription: 'Grey wool',
+    })
+    const save = renderInvoice(values, clientWithCollars())
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(
+      (save.mock.calls[0][0] as InvoiceFormValues).customers[0].orders[1]
+        .collar,
+    ).toBe('round')
+  })
+
+  it('keeps the other materials together when their order is removed', () => {
+    const values = validInvoice()
+    const lead = values.customers[0].orders[0]
+    values.customers[0].orders.push(
+      { ...lead, key: 'm2', linkedToKey: lead.key },
+      { ...lead, key: 'm3', linkedToKey: lead.key },
     )
-    fireEvent.click(await screen.findByRole('radio', { name: 'Designs only' }))
-    fireEvent.click(screen.getByRole('button', { name: '+2' }))
-    const copy = within(screen.getByRole('region', { name: 'Order 2' }))
-    expect(screen.getByRole('region', { name: 'Order 3' })).toBeTruthy()
-    // The first copy opens on its fabric, which it doesn't carry over.
-    expect(copy.getByRole('button', { name: 'Choose Collar' })).toBeTruthy()
-    expect(copy.queryByDisplayValue('White linen')).toBeNull()
+    renderInvoice(values)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove order 1' }))
+    expect(screen.getByRole('region', { name: 'Order 1' })).toBeTruthy()
+    expect(
+      screen.getByRole('region', { name: 'Order 1, material 2' }),
+    ).toBeTruthy()
+    expect(
+      screen.queryByRole('region', { name: 'Order 1, material 3' }),
+    ).toBeNull()
   })
 
   it("fills an order's designs from the customer's last order", async () => {
     const client = clientForForm()
-    const option = (category: string, slug: string, isActive = true) => ({
-      id: `${category}-${slug}`,
-      category,
-      slug,
-      label: slug,
-      cost: 0,
-      sortOrder: 1,
-      isActive,
-      isDefault: false,
-      hasImage: false,
-      imageUrl: '',
-    })
-    client.setQueryData(
-      ['design-options', ''],
-      listResponse([
-        option('thob_type', 'saudi'),
-        option('neck', 'round'),
-        option('sleeve', 'cuff', false),
-      ]),
-    )
+    seedDesignOptions(client, [
+      designOption('thob_type', 'saudi'),
+      designOption('neck', 'round'),
+      designOption('sleeve', 'cuff', false),
+    ])
     client.setQueryData(
       ['orders', lastOrderSearch('customer-1')],
       listResponse([

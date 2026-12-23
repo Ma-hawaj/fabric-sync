@@ -52,6 +52,12 @@ export interface InvoiceOrderDraft {
   key: string
   /** Set on a thobe sold as part of a package; the package price covers it. */
   packageKey?: string
+  /**
+   * Form-only: the order this one is another material of. It takes that
+   * order's designs and is shown inside its card, but saves as an ordinary
+   * order of its own — the API never sees the link.
+   */
+  linkedToKey?: string
   originalOrderId?: string
   originalPricing?: {
     inputs: Pick<

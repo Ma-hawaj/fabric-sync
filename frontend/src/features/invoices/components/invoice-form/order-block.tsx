@@ -35,17 +35,8 @@ import {
   ComboboxList,
 } from '@/components/ui/combobox'
 import { Field, FieldError, FieldLabel } from '@/components/ui/field'
-import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
-import {
-  Popover,
-  PopoverContent,
-  PopoverDescription,
-  PopoverHeader,
-  PopoverTitle,
-  PopoverTrigger,
-} from '@/components/ui/popover'
 import { formatDate } from '@/lib/format'
 import { CURRENCY } from '@/lib/currency'
 import { useDesignOptions } from '@/features/design-options/hooks/use-design-options'
@@ -67,11 +58,12 @@ import {
   DESIGN_SLOTS,
   DESIGN_SLOT_LABELS,
   describeDesigns,
+  designValuesFrom,
+  hasAnyDesign,
   sameDesigns,
   usableDesigns,
 } from '../../lib/design-slots'
-import { MAX_ORDER_COPIES } from '../../lib/order-copies'
-import type { OrderCopyMode } from '../../lib/order-copies'
+import { designsToFollow } from '../../lib/order-materials'
 import { useLastOrderDesigns } from '../../hooks/use-last-order-designs'
 import { cn } from '@/lib/utils'
 import {
@@ -112,10 +104,11 @@ interface OrderBlockProps {
   onRemove: () => void
   removable: boolean
   /**
-   * Adds `count` copies of this order after the customer's last one — whole,
-   * or with only the designs when each copy is cut from a different fabric.
+   * Set on another material of order `orderNumber` (2 for its second): the
+   * card takes that order's designs rather than offering its own.
    */
-  onDuplicate?: (count: number, copy: OrderCopyMode) => void
+  materialNumber?: number
+  onDuplicate?: () => void
 }
 
 export function OrderBlock({
@@ -128,6 +121,7 @@ export function OrderBlock({
   locationLabelForId,
   onRemove,
   removable,
+  materialNumber = 0,
   onDuplicate,
 }: OrderBlockProps) {
   const base = `customers[${customerIndex}].orders[${orderIndex}]`
@@ -327,6 +321,23 @@ export function OrderBlock({
     else setLocalExpanded(next)
   }
   const validation = orderDraftSchema.safeParse(draft)
+  const name = materialNumber
+    ? `Order ${orderNumber}, material ${materialNumber}`
+    : `Order ${orderNumber}`
+  // Another material of an order follows that order's designs: whatever the
+  // lead's pickers (or "Same as last time") set, this order takes too.
+  const lead = useStore(form.store, (state) =>
+    draft?.linkedToKey
+      ? state.values.customers
+          .at(customerIndex)
+          ?.orders.find((order) => order.key === draft.linkedToKey)
+      : undefined,
+  )
+  React.useEffect(() => {
+    if (!draft || !lead) return
+    for (const [field, value] of Object.entries(designsToFollow(draft, lead)))
+      form.setFieldValue(`${base}.${field}` as never, value as never)
+  }, [form, base, draft, lead])
   // A returning customer's most recent order, for "Same as last time".
   const customerId = useStore(form.store, (state) => {
     const customer = state.values.customers.at(customerIndex)
@@ -372,7 +383,7 @@ export function OrderBlock({
         'overflow-hidden rounded-xl border bg-card transition-colors',
         expanded ? 'border-primary/50' : 'border-border/60',
       )}
-      aria-label={`Order ${orderNumber}`}
+      aria-label={name}
     >
       <div className="flex flex-wrap items-center gap-2 p-4">
         <button
@@ -383,11 +394,15 @@ export function OrderBlock({
           aria-controls={`${base}.editor`}
         >
           <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted font-mono text-xs text-muted-foreground">
-            {String(orderNumber).padStart(2, '0')}
+            {materialNumber
+              ? `M${materialNumber}`
+              : String(orderNumber).padStart(2, '0')}
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-semibold">
-              {thobe?.label ?? `Order ${orderNumber}`}
+              {materialNumber
+                ? `Material ${materialNumber}`
+                : (thobe?.label ?? name)}
             </span>
             <span className="block truncate text-xs text-muted-foreground">
               {fabric || 'Choose fabric and production location'}
@@ -445,28 +460,22 @@ export function OrderBlock({
                   <Switch.Thumb className="ms-0.5 block size-4 rounded-full bg-background shadow-sm transition-transform data-checked:translate-x-4 rtl:data-checked:-translate-x-4" />
                 </Switch.Root>
                 <FieldLabel htmlFor={field.name}>
-                  Urgent <span className="sr-only">order {orderNumber}</span>
+                  Urgent <span className="sr-only">{name.toLowerCase()}</span>
                 </FieldLabel>
               </Field>
             )}
           </form.Field>
         </div>
         {onDuplicate && (
-          <div className="flex items-center">
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon"
-              aria-label={`Duplicate order ${orderNumber}`}
-              onClick={() => onDuplicate(1, 'everything')}
-            >
-              <CopyIcon className="size-4" />
-            </Button>
-            <DuplicateManyButton
-              orderNumber={orderNumber}
-              onDuplicate={onDuplicate}
-            />
-          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={`Duplicate order ${orderNumber}`}
+            onClick={onDuplicate}
+          >
+            <CopyIcon className="size-4" />
+          </Button>
         )}
         {removable && (
           <Button
@@ -474,7 +483,7 @@ export function OrderBlock({
             size="icon"
             onClick={onRemove}
             type="button"
-            aria-label={`Remove order ${orderNumber}`}
+            aria-label={`Remove ${name.toLowerCase()}`}
           >
             <XIcon className="size-4" />
           </Button>
@@ -846,61 +855,74 @@ export function OrderBlock({
               </p>
             )}
           </div>
-          <div className="space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          {materialNumber > 0 && draft ? (
+            <div className="space-y-1">
               <h4 className="text-sm font-semibold">Design details</h4>
-              {lastOrder && lastUsable && draft && (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={
-                    designLoading || sameDesigns(draft, lastUsable.designs)
-                  }
-                  onClick={applyLastDesigns}
-                  aria-describedby={`${base}.lastDesigns`}
+              <p className="text-xs text-muted-foreground">
+                Same designs as order {orderNumber}
+                {hasAnyDesign(designValuesFrom(draft))
+                  ? `: ${describeDesigns(designValuesFrom(draft), designOptions)}.`
+                  : '.'}{' '}
+                Change them on order {orderNumber}.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-sm font-semibold">Design details</h4>
+                {lastOrder && lastUsable && draft && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    disabled={
+                      designLoading || sameDesigns(draft, lastUsable.designs)
+                    }
+                    onClick={applyLastDesigns}
+                    aria-describedby={`${base}.lastDesigns`}
+                  >
+                    <HistoryIcon className="size-3.5" />
+                    Same as last time
+                  </Button>
+                )}
+              </div>
+              {lastOrder && (
+                <p
+                  id={`${base}.lastDesigns`}
+                  className="text-xs text-muted-foreground"
                 >
-                  <HistoryIcon className="size-3.5" />
-                  Same as last time
-                </Button>
+                  Last order ORD-{lastOrder.orderNumber},{' '}
+                  {formatDate(lastOrder.invoiceDate, { month: 'short' })}:{' '}
+                  {describeDesigns(lastOrder.designs, designOptions)}
+                  {lastUsable && lastUsable.unavailable.length > 0 && (
+                    <>
+                      {' '}
+                      ({lastUsable.unavailable.join(', ')}{' '}
+                      {lastUsable.unavailable.length === 1 ? 'is' : 'are'} no
+                      longer offered and won’t be copied)
+                    </>
+                  )}
+                </p>
+              )}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {DESIGN_SLOT_LABELS.map(([field, label]) => (
+                  <DesignPicker
+                    key={field}
+                    form={form}
+                    name={`${base}.${field}`}
+                    category={DESIGN_SLOTS[field]}
+                    label={label}
+                    options={designOptions}
+                  />
+                ))}
+              </div>
+              {designLoading && (
+                <p className="text-xs text-muted-foreground">
+                  Loading design options...
+                </p>
               )}
             </div>
-            {lastOrder && (
-              <p
-                id={`${base}.lastDesigns`}
-                className="text-xs text-muted-foreground"
-              >
-                Last order ORD-{lastOrder.orderNumber},{' '}
-                {formatDate(lastOrder.invoiceDate, { month: 'short' })}:{' '}
-                {describeDesigns(lastOrder.designs, designOptions)}
-                {lastUsable && lastUsable.unavailable.length > 0 && (
-                  <>
-                    {' '}
-                    ({lastUsable.unavailable.join(', ')}{' '}
-                    {lastUsable.unavailable.length === 1 ? 'is' : 'are'} no
-                    longer offered and won’t be copied)
-                  </>
-                )}
-              </p>
-            )}
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {DESIGN_SLOT_LABELS.map(([field, label]) => (
-                <DesignPicker
-                  key={field}
-                  form={form}
-                  name={`${base}.${field}`}
-                  category={DESIGN_SLOTS[field]}
-                  label={label}
-                  options={designOptions}
-                />
-              ))}
-            </div>
-            {designLoading && (
-              <p className="text-xs text-muted-foreground">
-                Loading design options...
-              </p>
-            )}
-          </div>
+          )}
           <div className="space-y-2">
             <Button
               type="button"
@@ -945,111 +967,5 @@ export function OrderBlock({
         </div>
       </div>
     </section>
-  )
-}
-
-const COPY_MODE_LABELS = ['Everything', 'Designs only'] as const
-
-/** "× N": adds several copies of an order at once, for identical garments. */
-function DuplicateManyButton({
-  orderNumber,
-  onDuplicate,
-}: {
-  orderNumber: number
-  onDuplicate: (count: number, copy: OrderCopyMode) => void
-}) {
-  const [open, setOpen] = useState(false)
-  const [count, setCount] = useState('')
-  const [copy, setCopy] = useState<OrderCopyMode>('everything')
-  const parsed = Number(count)
-  const valid =
-    Number.isInteger(parsed) && parsed >= 1 && parsed <= MAX_ORDER_COPIES
-  const add = (copies: number) => {
-    onDuplicate(copies, copy)
-    setOpen(false)
-    setCount('')
-  }
-  return (
-    <Popover
-      open={open}
-      onOpenChange={(next) => {
-        if (next) setCopy('everything')
-        setOpen(next)
-      }}
-    >
-      <PopoverTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            className="px-1.5 text-xs"
-            aria-label={`Duplicate order ${orderNumber} several times`}
-          />
-        }
-      >
-        ×N
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-72">
-        <PopoverHeader>
-          <PopoverTitle>Copies of order {orderNumber}</PopoverTitle>
-          <PopoverDescription>
-            {copy === 'everything'
-              ? 'Same fabric, designs and notes. Change any copy afterwards.'
-              : 'Same designs and notes; pick a fabric on each copy.'}
-          </PopoverDescription>
-        </PopoverHeader>
-        <SegmentedOptions
-          ariaLabel="What to copy"
-          options={COPY_MODE_LABELS}
-          value={
-            copy === 'everything' ? COPY_MODE_LABELS[0] : COPY_MODE_LABELS[1]
-          }
-          onChange={(next) =>
-            setCopy(next === COPY_MODE_LABELS[0] ? 'everything' : 'designs')
-          }
-        />
-        <div className="flex gap-1.5">
-          {[1, 2, 3, 4, 5].map((copies) => (
-            <Button
-              key={copies}
-              type="button"
-              variant="outline"
-              size="sm"
-              className="flex-1"
-              onClick={() => add(copies)}
-            >
-              +{copies}
-            </Button>
-          ))}
-        </div>
-        <form
-          className="flex items-end gap-1.5"
-          onSubmit={(event) => {
-            event.preventDefault()
-            event.stopPropagation()
-            if (valid) add(parsed)
-          }}
-        >
-          <div className="flex-1 space-y-1">
-            <Label htmlFor={`duplicate-count-${orderNumber}`}>
-              Number of copies
-            </Label>
-            <Input
-              id={`duplicate-count-${orderNumber}`}
-              type="number"
-              inputMode="numeric"
-              min={1}
-              max={MAX_ORDER_COPIES}
-              value={count}
-              onChange={(event) => setCount(event.target.value)}
-            />
-          </div>
-          <Button type="submit" size="sm" disabled={!valid}>
-            Add
-          </Button>
-        </form>
-      </PopoverContent>
-    </Popover>
   )
 }
