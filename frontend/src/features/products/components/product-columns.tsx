@@ -1,6 +1,7 @@
 import { PermissionGuard } from '@/components/permission-guard'
 import { Link } from '@tanstack/react-router'
 import {
+  ArrowRightLeftIcon,
   BellRingIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -18,6 +19,7 @@ import { RowActions } from '@/components/data-table/row-actions'
 import type { Location } from '@/features/locations/types/location'
 import { CURRENCY } from '@/lib/currency'
 import { rowFields } from '../lib/product-rows'
+import { productTotalStock } from '../types/product'
 import type { Product } from '../types/product'
 import type { ProductGroup, ProductRow } from '../types/product-group'
 import { LowStockBadge } from '@/features/stock/components/low-stock-badge'
@@ -32,6 +34,7 @@ export interface ProductRowHandlers {
   onToggleActive: (product: Product) => void
   isToggling: boolean
   onReorderLevels: (product: Product) => void
+  onTransfer: (product: Product) => void
   onEditFamily: (family: ProductGroup) => void
   onAddSize: (family: ProductGroup) => void
 }
@@ -335,6 +338,17 @@ export const getProductColumns = (
                 },
                 icon: BellRingIcon,
                 onClick: () => handlers.onReorderLevels(product),
+              },
+              {
+                label: 'Move Stock',
+                permission: {
+                  method: 'POST',
+                  path: '/products/:id/stock/transfer',
+                },
+                icon: ArrowRightLeftIcon,
+                // Nothing to move until some location holds stock.
+                disabled: productTotalStock(product) <= 0,
+                onClick: () => handlers.onTransfer(product),
               },
               {
                 label: product.isActive ? 'Deactivate' : 'Activate',

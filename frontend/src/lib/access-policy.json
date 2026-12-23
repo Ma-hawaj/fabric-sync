@@ -110,6 +110,11 @@
     "roles": ["inventory"]
   },
   {
+    "method": "POST",
+    "path": "/products/:id/stock/transfer",
+    "roles": ["inventory"]
+  },
+  {
     "method": "PATCH",
     "path": "/products/:id",
     "roles": ["inventory"]

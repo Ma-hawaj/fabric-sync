@@ -11,7 +11,7 @@ use super::{
     repository,
     types::{
         AddStockInput, CreateProductInput, Product, ProductGroup, StockEntryInput,
-        UpdateProductInput,
+        TransferStockInput, UpdateProductInput,
     },
 };
 
@@ -232,6 +232,52 @@ pub async fn add_stock(
         .expect("product was just confirmed to exist"))
 }
 
+fn validate_transfer(input: &TransferStockInput) -> Result<(), AppError> {
+    if input.from_location_id == input.to_location_id {
+        return Err(AppError::BadRequest(
+            "pick different source and destination locations".into(),
+        ));
+    }
+    if input.quantity < 0.01
+        || crate::features::pricing::service::validate_amount(input.quantity).is_err()
+    {
+        return Err(AppError::BadRequest(
+            "move a quantity of at least 0.01 with at most two decimal places".into(),
+        ));
+    }
+    Ok(())
+}
+
+pub async fn transfer_stock(
+    state: &AppState,
+    product_id: Uuid,
+    input: TransferStockInput,
+    actor: &Actor,
+) -> Result<Product, AppError> {
+    validate_transfer(&input)?;
+    use repository::TransferResult;
+    match repository::transfer_stock(state.db(), product_id, &input, actor).await? {
+        TransferResult::MissingProduct => {
+            return Err(AppError::NotFound(format!(
+                "product {product_id} not found"
+            )))
+        }
+        TransferResult::InvalidDestination => {
+            return Err(AppError::BadRequest(
+                "pick an active destination that holds stock".into(),
+            ))
+        }
+        TransferResult::InsufficientStock => {
+            return Err(AppError::BadRequest(
+                "not enough of this product at the source location".into(),
+            ))
+        }
+        TransferResult::Transferred => {}
+    }
+    tracing::info!(product_id = %product_id, from = %input.from_location_id, to = %input.to_location_id, quantity = input.quantity, "product stock moved");
+    get_product(state, product_id).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -338,5 +384,106 @@ mod tests {
         assert!(validate_entries(&entries(&[0.0, 12.0])).is_ok());
         let error = validate_entries(&entries(&[3.0, -1.0])).unwrap_err();
         assert!(matches!(error, AppError::BadRequest(_)));
+    }
+
+    #[test]
+    fn transfer_requires_distinct_locations_and_a_positive_storable_quantity() {
+        let from = Uuid::new_v4();
+        let to = Uuid::new_v4();
+        let transfer = |from_location_id, to_location_id, quantity| TransferStockInput {
+            from_location_id,
+            to_location_id,
+            quantity,
+            note: None,
+        };
+        for quantity in [0.0, -1.0, 0.001, 1.001, f64::NAN, f64::INFINITY] {
+            assert!(validate_transfer(&transfer(from, to, quantity)).is_err());
+        }
+        assert!(validate_transfer(&transfer(from, from, 1.0)).is_err());
+        assert!(validate_transfer(&transfer(from, to, 1.0)).is_ok());
+        assert!(validate_transfer(&transfer(from, to, 0.01)).is_ok());
+    }
+
+    #[sqlx::test]
+    async fn moving_a_size_moves_its_familys_stock_between_locations(pool: sqlx::PgPool) {
+        let family: Uuid = sqlx::query_scalar(
+            "INSERT INTO product_families(name,unit_price) VALUES('Shemagh',10) RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        let mut branches = Vec::new();
+        for name in ["Main Store", "Riffa"] {
+            let id: Uuid = sqlx::query_scalar("INSERT INTO branch(name) VALUES($1) RETURNING id")
+                .bind(name)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+            branches.push(id);
+        }
+        let (main, riffa) = (branches[0], branches[1]);
+        let mut sizes = Vec::new();
+        for (name, stock) in [("Shemagh S", 6.0), ("Shemagh M", 4.0)] {
+            let id: Uuid = sqlx::query_scalar(
+                "INSERT INTO products(name,family_id) VALUES($1,$2) RETURNING id",
+            )
+            .bind(name)
+            .bind(family)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+            sqlx::query(
+                "INSERT INTO product_stock(product_id,branch_id,quantity) VALUES($1,$2,$3::float8)",
+            )
+            .bind(id)
+            .bind(main)
+            .bind(stock)
+            .execute(&pool)
+            .await
+            .unwrap();
+            sizes.push(id);
+        }
+        let state = crate::test_support::state(pool.clone(), None, None).await;
+
+        let moved = transfer_stock(
+            &state,
+            sizes[1],
+            TransferStockInput {
+                from_location_id: main,
+                to_location_id: riffa,
+                quantity: 3.0,
+                note: None,
+            },
+            &Actor::NONE,
+        )
+        .await
+        .unwrap();
+        assert_eq!(moved.family_id, Some(family));
+        assert_eq!(product_stock_at(&moved.locations, main), 1.0);
+        assert_eq!(product_stock_at(&moved.locations, riffa), 3.0);
+
+        // The family row sums its sizes: the same 10 in all, now split.
+        let page = list_groups(&state, &ListParams::default()).await.unwrap();
+        let row = page
+            .data
+            .iter()
+            .find(|row| row.family_id == Some(family))
+            .expect("the family has a row");
+        assert_eq!(row.total_quantity, 10.0);
+        assert_eq!(product_stock_at(&row.locations, main), 7.0);
+        assert_eq!(product_stock_at(&row.locations, riffa), 3.0);
+        let medium = row
+            .variants
+            .iter()
+            .find(|size| size.id == sizes[1])
+            .unwrap();
+        assert_eq!(product_stock_at(&medium.locations, riffa), 3.0);
+    }
+
+    fn product_stock_at(locations: &[super::super::types::ProductLocationStock], at: Uuid) -> f64 {
+        locations
+            .iter()
+            .find(|stock| stock.location_id == at)
+            .map_or(0.0, |stock| stock.quantity)
     }
 }

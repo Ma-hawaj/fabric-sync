@@ -2449,6 +2449,45 @@ async fn resolve_measurement(
     }
 }
 
+/// Takes the per-item lock of every material and product this invoice is
+/// about to take or hand back stock for, before any stock row is touched.
+/// Transfers and receipts hold that lock while they write several locations
+/// of one item; an invoice can now sell one item from two locations too, so
+/// without it a sale and a transfer between the same two locations could each
+/// hold one stock row and wait for the other's. Locking every item first, in
+/// one fixed order (materials, then products, each by id), also keeps two
+/// sales from locking items in opposite orders.
+async fn lock_stock_items(
+    tx: &mut sqlx::PgTransaction<'_>,
+    mut material_ids: Vec<Uuid>,
+    mut product_ids: Vec<Uuid>,
+) -> Result<(), AppError> {
+    material_ids.sort();
+    material_ids.dedup();
+    product_ids.sort();
+    product_ids.dedup();
+    for material_id in material_ids {
+        materials_repository::lock_material(tx, material_id).await?;
+    }
+    for product_id in product_ids {
+        products_repository::lock_product(tx, product_id).await?;
+    }
+    Ok(())
+}
+
+/// The materials and products the new lines of `input` take stock from.
+fn input_stock_items(input: &CreateInvoiceInput) -> (Vec<Uuid>, Vec<Uuid>) {
+    let mut materials: Vec<Uuid> = input
+        .customers
+        .iter()
+        .flat_map(|customer| &customer.orders)
+        .filter_map(|order| order.material_id)
+        .collect();
+    materials.extend(input.materials.iter().map(|line| line.material_id));
+    let products = input.products.iter().map(|line| line.product_id).collect();
+    (materials, products)
+}
+
 /// Writes the rebuilt garment lines, returning each new order id paired with
 /// the original id the client sent (when the line was kept). The pairing lets
 /// an edit carry production records and audit identity onto the rebuilt rows.
@@ -2777,6 +2816,8 @@ pub async fn create_invoice(
     }
 
     let package_ids = packages::insert_packages(&mut tx, invoice_id, &sold_packages).await?;
+    let (material_ids, product_ids) = input_stock_items(&input);
+    lock_stock_items(&mut tx, material_ids, product_ids).await?;
     let stock = StockContext::new(Reason::Sale, &stock_actor).invoice(invoice_id);
     for customer in &input.customers {
         let customer_id = resolve_customer_id(&mut tx, customer).await?;
@@ -3335,6 +3376,14 @@ pub async fn update_invoice(
     for redemption in &redemptions {
         repository::refund_gift_card(&mut tx, redemption.gift_card_id, redemption.amount).await?;
     }
+
+    // Every item the edit hands stock back to or takes it from, locked before
+    // the first stock row is.
+    let (mut material_ids, mut product_ids) = input_stock_items(&input);
+    material_ids.extend(order_lines.iter().filter_map(|line| line.material_id));
+    material_ids.extend(material_lines.iter().filter_map(|line| line.material_id));
+    product_ids.extend(product_lines.iter().filter_map(|line| line.product_id));
+    lock_stock_items(&mut tx, material_ids, product_ids).await?;
 
     // Hand back what the old lines consumed. The locations are nullable in the
     // schema for legacy rows; a missing one has no stock row to restore to, so

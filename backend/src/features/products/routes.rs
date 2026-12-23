@@ -19,4 +19,8 @@ pub fn router() -> Router<AppState> {
         )
         .route("/products/:id/stock", post(handlers::add_stock))
         .route("/product-groups", get(handlers::list_groups))
+        .route(
+            "/products/:id/stock/transfer",
+            post(handlers::transfer_stock),
+        )
 }
