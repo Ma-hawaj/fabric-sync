@@ -19,8 +19,8 @@ export interface ProductFormValues {
   // outside a family always has its own.
   ownPrice: boolean
   isActive: boolean
-  // Always additive: on create these are the opening quantities, on edit they
-  // are added to whatever is already on the shelf.
+  // Opening quantities for a new product. Editing never changes stock, so
+  // the edit form leaves this empty and doesn't show it.
   entries: ProductStockEntryDraft[]
 }
 

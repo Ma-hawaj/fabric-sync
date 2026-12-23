@@ -36,6 +36,27 @@ const stockEntrySchema = z
     }
   })
 
+const stockEntriesSchema = z
+  .array(stockEntrySchema)
+  .superRefine((entries, ctx) => {
+    const seenLocations = new Set<string>()
+    entries.forEach((entry, index) => {
+      if (!entry.locationId || !seenLocations.has(entry.locationId)) {
+        seenLocations.add(entry.locationId)
+        return
+      }
+
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Each location can only be added once.',
+        path: [index, 'locationId'],
+      })
+    })
+  })
+
+/** Receiving stock for an existing product (the Add Stock dialog). */
+export const productStockSchema = z.object({ entries: stockEntriesSchema })
+
 export const productFormSchema = z
   .object({
     name: z.string().trim().min(1, 'Enter a product name.'),
@@ -45,7 +66,7 @@ export const productFormSchema = z
     ownPrice: z.boolean(),
     isActive: z.boolean(),
     // Stock is optional — a product can be catalogued before any arrives.
-    entries: z.array(stockEntrySchema),
+    entries: stockEntriesSchema,
   })
   .superRefine((value, ctx) => {
     if (needsOwnPrice(value) && value.unitPrice === '') {
@@ -62,18 +83,4 @@ export const productFormSchema = z
         path: ['unitPrice'],
       })
     }
-
-    const seenLocations = new Set<string>()
-    value.entries.forEach((entry, index) => {
-      if (!entry.locationId || !seenLocations.has(entry.locationId)) {
-        seenLocations.add(entry.locationId)
-        return
-      }
-
-      ctx.addIssue({
-        code: 'custom',
-        message: 'Each location can only be added once.',
-        path: ['entries', index, 'locationId'],
-      })
-    })
   })

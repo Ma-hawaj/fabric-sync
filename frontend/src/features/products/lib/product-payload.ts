@@ -4,8 +4,8 @@ import type {
   ProductStockEntryDraft,
 } from '../types/product-form'
 
-// Rows left completely blank are dropped rather than sent as zeroes — stock is
-// optional on both the create and edit forms.
+// Rows left completely blank are dropped rather than sent as zeroes — opening
+// stock is optional on a new product.
 export function stockEntriesPayload(entries: ProductStockEntryDraft[]) {
   return entries
     .filter((entry) => entry.locationId && entry.quantity !== '')

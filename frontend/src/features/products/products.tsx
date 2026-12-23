@@ -12,6 +12,7 @@ import { DataTableAdvancedToolbar } from '@/components/data-table/data-table-adv
 import { useAllLocations } from '@/features/locations/hooks/use-locations'
 import { useListParams } from '@/hooks/use-list-params'
 import { getProductColumns } from './components/product-columns'
+import { AddProductStockDialog } from './components/add-product-stock-dialog'
 import { ProductFamilyDialog } from './components/product-family-dialog'
 import { NewProductDialog } from './components/new-product-dialog'
 import { useProductGroups } from './hooks/use-products'
@@ -54,6 +55,7 @@ export function ProductsPage() {
   )
 
   const navigate = useNavigate()
+  const [stockingProduct, setStockingProduct] = useState<Product | null>(null)
   const [reorderItem, setReorderItem] = useState<ReorderItem | null>(null)
   const [editingFamily, setEditingFamily] = useState<ProductFamily | null>(null)
   const [creating, setCreating] = useState(false)
@@ -62,6 +64,7 @@ export function ProductsPage() {
       getProductColumns(locations, {
         onToggleActive: toggleActive,
         isToggling: updateProduct.isPending,
+        onAddStock: setStockingProduct,
         onReorderLevels: (product) =>
           setReorderItem({
             kind: 'product',
@@ -157,6 +160,11 @@ export function ProductsPage() {
       <ProductFamilyDialog
         family={editingFamily}
         onOpenChange={(open) => !open && setEditingFamily(null)}
+      />
+
+      <AddProductStockDialog
+        product={stockingProduct}
+        onOpenChange={(open) => !open && setStockingProduct(null)}
       />
 
       <ReorderLevelsDialog

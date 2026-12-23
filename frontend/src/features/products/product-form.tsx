@@ -12,10 +12,7 @@ import { useCreateProduct } from './hooks/use-create-product'
 import { useProduct } from './hooks/use-product'
 import { useUpdateProduct } from './hooks/use-update-product'
 import { ProductFamilyFields } from './components/product-family-fields'
-import {
-  stockEntriesPayload,
-  updateProductPricing,
-} from './lib/product-payload'
+import { updateProductPricing } from './lib/product-payload'
 import { productFormSchema } from './lib/product-schema'
 import {
   createEmptyProductForm,
@@ -86,7 +83,6 @@ function ProductForm({
             sku: value.sku.trim(),
             ...updateProductPricing(value),
             isActive: value.isActive,
-            entries: stockEntriesPayload(value.entries),
           })
         : createProduct.mutateAsync(value)
 
@@ -161,46 +157,44 @@ function ProductForm({
           )}
         </div>
 
-        <div className="space-y-4 rounded-xl border border-border/60 bg-card p-5">
-          <div>
-            <h2 className="text-sm font-semibold">
-              {existing ? 'Add Stock' : 'Opening Stock'}
-            </h2>
-            <p className="text-xs text-muted-foreground">
-              {existing
-                ? 'Quantities entered here are added to what is already on the shelf.'
-                : 'Optional — a product can be catalogued before any of it arrives.'}
-            </p>
-          </div>
+        {!existing && (
+          <div className="space-y-4 rounded-xl border border-border/60 bg-card p-5">
+            <div>
+              <h2 className="text-sm font-semibold">Opening Stock</h2>
+              <p className="text-xs text-muted-foreground">
+                Optional — a product can be catalogued before any of it arrives.
+              </p>
+            </div>
 
-          <form.Field name="entries">
-            {(entriesField) => (
-              <div className="space-y-3">
-                {entriesField.state.value.map((entry, index) => (
-                  <StockEntryRow
-                    key={entry.key}
-                    form={form as never}
-                    entryIndex={index}
-                    removable
-                    onRemove={() => entriesField.removeValue(index)}
-                  />
-                ))}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  type="button"
-                  onClick={() =>
-                    entriesField.pushValue(createEmptyProductStockEntry())
-                  }
-                  className="w-full border-dashed"
-                >
-                  <PlusIcon className="h-3.5 w-3.5" />
-                  Add a Location
-                </Button>
-              </div>
-            )}
-          </form.Field>
-        </div>
+            <form.Field name="entries">
+              {(entriesField) => (
+                <div className="space-y-3">
+                  {entriesField.state.value.map((entry, index) => (
+                    <StockEntryRow
+                      key={entry.key}
+                      form={form as never}
+                      entryIndex={index}
+                      removable
+                      onRemove={() => entriesField.removeValue(index)}
+                    />
+                  ))}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    onClick={() =>
+                      entriesField.pushValue(createEmptyProductStockEntry())
+                    }
+                    className="w-full border-dashed"
+                  >
+                    <PlusIcon className="h-3.5 w-3.5" />
+                    Add a Location
+                  </Button>
+                </div>
+              )}
+            </form.Field>
+          </div>
+        )}
 
         <form.Subscribe
           selector={(state) =>

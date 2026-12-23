@@ -6,6 +6,7 @@ import {
   ChevronRightIcon,
   HistoryIcon,
   LayersIcon,
+  PackagePlusIcon,
   PencilIcon,
   PlusIcon,
   PowerIcon,
@@ -31,6 +32,7 @@ const currencyFormatter = new Intl.NumberFormat('en-US', {
 export interface ProductRowHandlers {
   onToggleActive: (product: Product) => void
   isToggling: boolean
+  onAddStock: (product: Product) => void
   onReorderLevels: (product: Product) => void
   onEditFamily: (family: ProductGroup) => void
   onAddSize: (family: ProductGroup) => void
@@ -315,6 +317,12 @@ export const getProductColumns = (
                     params={{ productId: product.id }}
                   />
                 ),
+              },
+              {
+                label: 'Add Stock',
+                permission: { method: 'POST', path: '/products/:id/stock' },
+                icon: PackagePlusIcon,
+                onClick: () => handlers.onAddStock(product),
               },
               {
                 label: 'Stock History',
