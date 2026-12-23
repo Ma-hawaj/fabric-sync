@@ -103,6 +103,22 @@ function redemptionPayload(redemption: GiftCardRedemptionDraft) {
 }
 
 /** Serialize an invoice draft for creation or replacement, including the quoted delivery fee. */
+function buyerPayload(values: InvoiceFormValues) {
+  if (values.buyerMode === 'new') {
+    return values.customers.length === 0
+      ? {
+          customerId: null,
+          newCustomer: {
+            name: values.newBuyer.name.trim(),
+            mobileNo: values.newBuyer.mobileNo.trim(),
+            address: values.newBuyer.address.trim() || null,
+          },
+        }
+      : { customerId: null }
+  }
+  return { customerId: values.customerId || null }
+}
+
 export function invoicePayload(values: InvoiceFormValues) {
   return {
     expectedVatRate: values.expectedVatRate,
@@ -128,8 +144,10 @@ export function invoicePayload(values: InvoiceFormValues) {
         paymentType: payment.paymentType || null,
       })),
     // Only meaningful for a sale with no orders to find a customer through;
-    // it is left blank otherwise.
-    customerId: values.customerId || null,
+    // it is left blank otherwise. A new buyer is created by the server with
+    // the invoice — and only sent while its fields are on screen, so a
+    // half-typed buyer can't be created behind a customer block.
+    ...buyerPayload(values),
     customers: values.customers.map(customerPayload),
     // Only the choice goes up: the server expands a package's products and
     // prices it from its own catalog.

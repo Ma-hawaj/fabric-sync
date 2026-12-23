@@ -350,6 +350,12 @@ export const invoiceFormSchema = z
     deliveryCharge: numberInputSchema,
     collectionMethod: z.enum(['delivery', 'pickup']),
     customerId: z.string(),
+    buyerMode: z.enum(['existing', 'new']),
+    newBuyer: z.object({
+      name: z.string(),
+      mobileNo: z.string(),
+      address: z.string(),
+    }),
     discount: numberInputSchema,
     discountUnit: z.enum(['amount', 'percent']),
     payments: z.array(paymentDraftSchema),
@@ -420,6 +426,22 @@ export const invoiceFormSchema = z
     redemptions: z.array(redemptionDraftSchema),
   })
   .superRefine((value, ctx) => {
+    // A buyer created with the invoice needs the same identity a customer
+    // block does. Only checked while its fields are shown — with no
+    // customer blocks — since the payload drops it otherwise.
+    if (value.customers.length === 0 && value.buyerMode === 'new') {
+      const identity = customerIdentitySchema.safeParse(value.newBuyer)
+      if (!identity.success) {
+        identity.error.issues.forEach((issue) =>
+          ctx.addIssue({
+            code: 'custom',
+            path: ['newBuyer', ...issue.path],
+            message: issue.message,
+          }),
+        )
+      }
+    }
+
     // A pickup invoice has to say where the customer collects the order;
     // delivery uses the customer's address and leaves this branch blank.
     if (value.collectionMethod === 'pickup' && !value.receivingBranch.trim()) {

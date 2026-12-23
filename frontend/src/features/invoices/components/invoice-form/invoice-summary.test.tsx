@@ -118,6 +118,14 @@ function rowValue(label: string) {
 // Line prices are gross (VAT included): a 90 order holds 81.82 of net and
 // 8.18 of VAT, and the total is the 90 quoted — never 90 plus tax.
 describe('InvoiceSummary', () => {
+  it('labels the existing-customer picker of an invoice without orders', () => {
+    render(<Harness defaultValues={baseValues()} />)
+    const customerSection = within(
+      screen.getByRole('region', { name: 'Customer' }),
+    )
+    expect(customerSection.getByLabelText('Existing customer')).toBeTruthy()
+  })
+
   it('starts with one visible blank payment entry', () => {
     render(<Harness defaultValues={baseValues()} />)
     const paymentSection = within(

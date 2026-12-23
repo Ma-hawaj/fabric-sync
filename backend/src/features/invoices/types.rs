@@ -301,6 +301,12 @@ pub struct CreateInvoiceInput {
     // directly here instead.
     #[serde(default)]
     pub customer_id: Option<Uuid>,
+    /// A buyer created with the invoice, in place of `customer_id` — so a
+    /// retail sale to someone not yet on file still has a customer to send
+    /// the invoice to. At most one of the two; resolved into `customer_id`
+    /// inside the save's transaction.
+    #[serde(default)]
+    pub new_customer: Option<NewCustomerInput>,
     // Defaulted rather than required: an invoice may now consist entirely of
     // products or gift cards, with no customer block at all.
     #[serde(default)]
