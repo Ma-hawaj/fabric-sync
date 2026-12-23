@@ -25,39 +25,6 @@ const INK = '#10151c'
 const MUTED = '#6b7280'
 const RULE = '#d8dee7'
 
-/** Arabic row labels, matching `measurement_labels` in backend/templates/order.html. */
-const MEASUREMENT_LABELS_AR: Record<string, string> = {
-  frontHeight: 'الطول (أمام)',
-  backHeight: 'الطول (خلف)',
-  shoulder: 'الكتف',
-  shoulderDown: 'نزلة الكتف',
-  chest: 'الصدر',
-  chestUp: 'الصدر (علوي)',
-  waist: 'الخصر',
-  hip: 'الأوراك',
-  bottom: 'الأسفل',
-  bottomFold: 'ثنية الأسفل',
-  fullBody: 'الجسم الكامل',
-  sleeveHalf: 'نصف الكم',
-  openFold: 'الثنية المفتوحة',
-  sleeveLength: 'طول الكم',
-  neckSize: 'الرقبة',
-  neckWidth: 'عرض الرقبة',
-  openHand: 'فتحة اليد',
-  cuffWidth: 'عرض الأسوارة',
-  cuffSize: 'الكفلنج',
-  armhole: 'فتحة الإبط',
-  foWidth: 'عرض الفو',
-  fo: 'الفو',
-  frontPocketLength: 'طول الجيب الأمامي',
-  frontPocketLengthByWidth: 'الجيب الأمامي بالعرض',
-  sidePocket: 'طول الجيب الجانبي',
-  sidePocketLengthByWidth: 'الجيب الجانبي بالعرض',
-  mobilePocketLengthByWidth: 'جيب الجوال بالعرض',
-  type: 'النوع',
-  fit: 'القصّة',
-}
-
 function escapeHtml(str: string): string {
   return str
     .replace(/&/g, '&amp;')
@@ -172,13 +139,6 @@ function gridValue(field: MeasurementField, value: unknown): string {
   return String(value).trim()
 }
 
-/** Bilingual group headings, matching `backend/templates/order.html`. */
-const GROUP_TITLES: Record<string, string> = {
-  body: 'مقاسات الجسم · Body dimensions',
-  pockets: 'الجيوب · Pockets',
-  style: 'التفاصيل والإكسسوارات · Style & finishing',
-}
-
 function groupCard(
   title: string,
   fields: MeasurementField[],
@@ -188,9 +148,8 @@ function groupCard(
     .map((field) => {
       const value = measurementValue(measurement, field)
       if (value === undefined || value === null || value === '') return null
-      const label = MEASUREMENT_LABELS_AR[field.name] ?? field.label
       return (
-        `<div class="m"><span>${escapeHtml(label)}</span>` +
+        `<div class="m"><span>${escapeHtml(field.label)}</span>` +
         `<span class="num">${escapeHtml(gridValue(field, value))}</span></div>`
       )
     })
@@ -206,11 +165,7 @@ function groupCard(
 
 function measurementsGrid(measurement: Measurement): string {
   const groups = MEASUREMENT_GROUPS.map((group) =>
-    groupCard(
-      GROUP_TITLES[group.id] ?? group.title,
-      fieldsInGroup(group.id),
-      measurement,
-    ),
+    groupCard(group.title, fieldsInGroup(group.id), measurement),
   ).join('')
 
   const date = formatMeasurementDate(measurement.date)
@@ -219,20 +174,20 @@ function measurementsGrid(measurement: Measurement): string {
   // them, so each row only prints when captured.
   const metaRows = [
     measurement.type
-      ? `<div class="m"><span>النوع<span class="en">Type</span></span>` +
+      ? `<div class="m"><span>Type</span>` +
         `<span class="num">${escapeHtml(measurement.type)}</span></div>`
       : '',
     measurement.fit
-      ? `<div class="m"><span>القصّة<span class="en">Fit</span></span>` +
+      ? `<div class="m"><span>Fit</span>` +
         `<span class="num">${escapeHtml(measurement.fit)}</span></div>`
       : '',
   ].join('')
   return (
     groups +
-    `<div class="measurement-group"><h3>المقايسة · Recorded</h3>` +
+    `<div class="measurement-group"><h3>Recorded</h3>` +
     `<div class="measurement-grid">` +
     metaRows +
-    `<div class="m"><span>تاريخ المقايسة<span class="en">Measured on</span></span>` +
+    `<div class="m"><span>Measured on</span>` +
     `<span class="num" dir="ltr">${escapeHtml(date)}</span></div>` +
     `</div></div>`
   )
@@ -250,11 +205,8 @@ export function generateMeasurementsHtml(
   customer: Customer,
   measurement: Measurement,
 ): string {
-  const primaryName = customer.nameArabic ? customer.nameArabic : customer.name
-  const englishName = customer.nameArabic ? customer.name : null
-
   return `<!DOCTYPE html>
-<html lang="ar" dir="rtl">
+<html lang="en" dir="ltr">
 <head>
 <meta charset="utf-8"/>
 <title>Measurements - ${escapeHtml(measurement.readableId)} - ${escapeHtml(customer.name)}</title>
@@ -271,7 +223,7 @@ export function generateMeasurementsHtml(
   body {
     margin: 0;
     padding: 12mm;
-    font-family: 'Noto Sans Arabic', 'IBM Plex Sans Arabic', 'Segoe UI', Tahoma, Arial, sans-serif;
+    font-family: 'Segoe UI', Tahoma, Arial, sans-serif;
     font-size: 11px;
     line-height: 1.5;
     color: var(--ink);
@@ -280,14 +232,6 @@ export function generateMeasurementsHtml(
     print-color-adjust: exact;
   }
   @media print { body { padding: 0; } }
-  .en {
-    display: block;
-    font-size: 0.82em;
-    color: var(--muted);
-    font-weight: 400;
-    direction: ltr;
-    text-align: right;
-  }
   header {
     display: flex;
     justify-content: space-between;
@@ -302,12 +246,10 @@ export function generateMeasurementsHtml(
     font-weight: 700;
     line-height: 1.25;
   }
-  .company-name .en { font-size: 13px; color: var(--ink); }
   .company-meta { margin-top: 5px; color: var(--muted); font-size: 10px; }
   .company-meta div + div { margin-top: 1px; }
-  .doc-title { text-align: left; flex-shrink: 0; }
+  .doc-title { text-align: right; flex-shrink: 0; }
   .doc-title h2 { margin: 0; font-size: 16px; font-weight: 700; letter-spacing: 0.02em; }
-  .doc-title h2 .en { text-align: left; font-size: 11px; }
   .doc-number {
     margin-top: 6px;
     font-family: 'SFMono-Regular', Consolas, monospace;
@@ -331,14 +273,6 @@ export function generateMeasurementsHtml(
     border: 1px solid var(--rule);
     border-radius: 6px;
     padding: 8px 10px;
-  }
-  .thob-panel h3 {
-    margin: 0 0 2px;
-    font-size: 9px;
-    font-weight: 700;
-    text-transform: uppercase;
-    letter-spacing: 0.08em;
-    color: var(--muted);
   }
   .thob-svg { display: block; width: 100%; height: 460px; margin: 0 auto; }
   .thob-garment {
@@ -389,7 +323,7 @@ export function generateMeasurementsHtml(
   .measurement-group .m span:first-child { color: var(--muted); font-size: 9.5px; }
   .measurement-group .m span:last-child { font-weight: 600; }
   .num {
-    text-align: left;
+    text-align: right;
     direction: ltr;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
@@ -408,7 +342,7 @@ export function generateMeasurementsHtml(
   <header>
     <div>
       <h1 class="company-name">
-        ${escapeHtml(primaryName)}${englishName ? `<span class="en">${escapeHtml(englishName)}</span>` : ''}
+        ${escapeHtml(customer.name)}
       </h1>
       <div class="company-meta">
         <div dir="ltr">${escapeHtml(customer.mobileNo)}</div>
@@ -416,18 +350,16 @@ export function generateMeasurementsHtml(
     </div>
     <div class="doc-title">
       <h2>
-        مقاسات العميل
-        <span class="en">Customer Measurements</span>
+        Customer Measurements
       </h2>
       <div class="doc-number" dir="ltr">${escapeHtml(measurement.readableId)}</div>
       <div>${escapeHtml(formatMeasurementDate(measurement.date))}</div>
     </div>
   </header>
 
-  <h2 class="section-title">ورقة الثوب · Thobe Sheet</h2>
+  <h2 class="section-title">Thobe Sheet</h2>
   <div class="thob-sheet">
     <div class="thob-panel">
-      <h3>الثوب · Thobe</h3>
       ${thobeSheetSvg(measurement)}
     </div>
   </div>
@@ -437,7 +369,7 @@ export function generateMeasurementsHtml(
   </div>
 
   <footer>
-    شكراً لتعاملكم معنا · Thank you for your business
+    Thank you for your business
     <div dir="ltr">${escapeHtml(formatMeasurementDate(measurement.date))}</div>
   </footer>
 </body>
