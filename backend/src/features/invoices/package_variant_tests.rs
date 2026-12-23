@@ -470,3 +470,212 @@ async fn an_any_size_item_takes_whole_pieces(db: PgPool) {
         .await
         .unwrap();
 }
+
+/// A second location holding ten of everything the package can use.
+async fn second_branch(db: &PgPool, shop: &Shop) -> Uuid {
+    let branch = id(
+        db,
+        "INSERT INTO branch(name,holds_stock) VALUES('Second shop',true) RETURNING id",
+    )
+    .await;
+    for product in [shop.small, shop.medium, shop.large, shop.other] {
+        sqlx::query("INSERT INTO product_stock(product_id,branch_id,quantity) VALUES($1,$2,10)")
+            .bind(product)
+            .bind(branch)
+            .execute(db)
+            .await
+            .unwrap();
+    }
+    branch
+}
+
+fn choice_from(shop: &Shop, product: Uuid, quantity: f64, branch: Uuid) -> Value {
+    let mut choice = choice(shop, product, quantity);
+    choice["branchId"] = json!(branch);
+    choice
+}
+
+async fn stock_at(db: &PgPool, product: Uuid, branch: Uuid) -> f64 {
+    sqlx::query_scalar(
+        "SELECT quantity::float8 FROM product_stock WHERE product_id=$1 AND branch_id=$2",
+    )
+    .bind(product)
+    .bind(branch)
+    .fetch_one(db)
+    .await
+    .unwrap()
+}
+
+/// (description, quantity, share) of every line at a location.
+async fn lines_at(db: &PgPool, invoice: Uuid, branch: Uuid) -> Vec<(String, f64, f64)> {
+    sqlx::query_as(
+        "SELECT description, quantity::float8, line_total::float8 FROM invoice_items
+         WHERE invoice_id=$1 AND branch_id=$2 ORDER BY description",
+    )
+    .bind(invoice)
+    .bind(branch)
+    .fetch_all(db)
+    .await
+    .unwrap()
+}
+
+#[sqlx::test]
+async fn each_packaged_product_comes_off_its_own_location(db: PgPool) {
+    let shop = shop(&db).await;
+    let second = second_branch(&db, &shop).await;
+    sqlx::query("INSERT INTO package_products(package_id,product_id,quantity) VALUES($1,$2,1)")
+        .bind(shop.package)
+        .bind(shop.other)
+        .execute(&db)
+        .await
+        .unwrap();
+    let state = test_support::state(db.clone(), None, None).await;
+    // One small from each location; the cap from the second. No location on
+    // the package itself.
+    let mut input = payload(
+        &shop,
+        json!([
+            choice_from(&shop, shop.small, 1.0, shop.branch),
+            choice_from(&shop, shop.small, 1.0, second)
+        ]),
+    );
+    input["packages"][0]["branchId"] = Value::Null;
+    input["packages"][0]["products"] = json!([{ "productId": shop.other, "branchId": second }]);
+    let created = service::create_invoice(
+        &state,
+        serde_json::from_value(input.clone()).unwrap(),
+        "staff",
+    )
+    .await
+    .unwrap();
+
+    // 30.00 over 10 + 10 + 5 of list value.
+    assert_eq!(created.total_price, 30.0);
+    assert_eq!(
+        lines_at(&db, created.id, shop.branch).await,
+        vec![("Shemagh S".into(), 1.0, 12.0)]
+    );
+    assert_eq!(
+        lines_at(&db, created.id, second).await,
+        vec![("Cap".into(), 1.0, 6.0), ("Shemagh S".into(), 1.0, 12.0)]
+    );
+    assert_eq!(stock_at(&db, shop.small, shop.branch).await, 9.0);
+    assert_eq!(stock_at(&db, shop.small, second).await, 9.0);
+    assert_eq!(stock_at(&db, shop.other, shop.branch).await, 10.0);
+    assert_eq!(stock_at(&db, shop.other, second).await, 9.0);
+
+    // The edit screen gets each line's own location back.
+    let saved = service::get_invoice_for_edit(&state, created.id)
+        .await
+        .unwrap();
+    let mut places: Vec<_> = saved.packages[0]
+        .products
+        .iter()
+        .map(|line| (line.name.as_str(), line.branch_name.as_deref().unwrap()))
+        .collect();
+    places.sort();
+    assert_eq!(
+        places,
+        vec![
+            ("Cap", "Second shop"),
+            ("Shemagh S", "Second shop"),
+            ("Shemagh S", "Variant shop"),
+        ]
+    );
+
+    // A product with no location, or one the package doesn't hold, is refused.
+    let mut unplaced = input.clone();
+    unplaced["packages"][0]["products"] = json!([]);
+    let mut stranger = input;
+    stranger["packages"][0]["products"] = json!([{ "productId": shop.large, "branchId": second }]);
+    for input in [unplaced, stranger] {
+        let refused =
+            service::create_invoice(&state, serde_json::from_value(input).unwrap(), "staff").await;
+        assert!(
+            matches!(refused, Err(AppError::BadRequest(_))),
+            "{refused:?}"
+        );
+    }
+}
+
+#[sqlx::test]
+async fn moving_a_packaged_product_keeps_its_share_and_returns_its_stock(db: PgPool) {
+    let shop = shop(&db).await;
+    let second = second_branch(&db, &shop).await;
+    let state = test_support::state(db.clone(), None, None).await;
+    let input = payload(
+        &shop,
+        json!([
+            choice_from(&shop, shop.small, 1.0, shop.branch),
+            choice_from(&shop, shop.large, 1.0, second)
+        ]),
+    );
+    let created = service::create_invoice(&state, serde_json::from_value(input).unwrap(), "staff")
+        .await
+        .unwrap();
+    // Repriced since, so a fresh split would no longer be 10 / 20.
+    sqlx::query("UPDATE products SET unit_price=80 WHERE id=$1")
+        .bind(shop.small)
+        .execute(&db)
+        .await
+        .unwrap();
+
+    // Kept with no choices and no location: every line stays where it was.
+    let saved = service::get_invoice_for_edit(&state, created.id)
+        .await
+        .unwrap();
+    let mut edit = payload(&shop, json!([]));
+    edit["packages"][0]["branchId"] = Value::Null;
+    edit["packages"][0]["originalPackageId"] = json!(saved.packages[0].original_package_id);
+    service::update_invoice(
+        &state,
+        created.id,
+        serde_json::from_value(edit.clone()).unwrap(),
+        "staff",
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(stock_at(&db, shop.small, shop.branch).await, 9.0);
+    assert_eq!(stock_at(&db, shop.large, second).await, 9.0);
+
+    // Small moves to the second location.
+    let saved = service::get_invoice_for_edit(&state, created.id)
+        .await
+        .unwrap();
+    edit["packages"][0]["originalPackageId"] = json!(saved.packages[0].original_package_id);
+    edit["packages"][0]["choices"] = json!([
+        choice_from(&shop, shop.small, 1.0, second),
+        choice_from(&shop, shop.large, 1.0, second)
+    ]);
+    service::update_invoice(
+        &state,
+        created.id,
+        serde_json::from_value(edit).unwrap(),
+        "staff",
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        lines_at(&db, created.id, second).await,
+        vec![
+            ("Shemagh L".into(), 1.0, 20.0),
+            ("Shemagh S".into(), 1.0, 10.0)
+        ]
+    );
+    assert_eq!(stock_at(&db, shop.small, shop.branch).await, 10.0);
+    assert_eq!(stock_at(&db, shop.small, second).await, 9.0);
+
+    let history = service::invoice_history(&state, created.id).await.unwrap();
+    let labels: Vec<&str> = history
+        .iter()
+        .filter_map(|entry| match entry {
+            super::history::InvoiceHistoryEntry::Edited { changes, .. } => Some(changes),
+            _ => None,
+        })
+        .flatten()
+        .map(|change| change.label.as_str())
+        .collect();
+    assert_eq!(labels, vec!["Shemagh S location"]);
+}

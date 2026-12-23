@@ -5,6 +5,8 @@
 //! Nothing in the page is fetched at render time: styles are inline and the
 //! logo (if any) is a `data:` URI.
 
+use std::collections::BTreeMap;
+
 use minijinja::{context, Environment};
 use serde::Serialize;
 
@@ -16,7 +18,10 @@ use crate::{
     state::AppState,
 };
 
-use super::{repository, service};
+use super::{
+    document, repository, service,
+    types::{OrderDetail, OrderRepair},
+};
 
 /// The copy of the template compiled into the binary, used unless
 /// `INVOICE_TEMPLATE_DIR` points somewhere else (all documents live in the
@@ -229,14 +234,38 @@ pub async fn render_repair_document(
         None => None,
     };
 
-    let branding = state.invoice_branding();
-    let timezone = state.timezone()?;
+    render_slip(
+        &detail,
+        &repair,
+        fixed.as_ref(),
+        state.invoice_branding(),
+        state.timezone()?,
+    )
+}
+
+fn render_slip(
+    detail: &OrderDetail,
+    repair: &OrderRepair,
+    fixed: Option<&Measurement>,
+    branding: &InvoiceBranding,
+    timezone: chrono_tz::Tz,
+) -> Result<String, AppError> {
+    let changes = measurement_changes(&detail.measurement, fixed);
+    let by_field: BTreeMap<_, _> = changes
+        .iter()
+        .map(|change| (change.field, change))
+        .collect();
+    let off_sheet: Vec<_> = changes
+        .iter()
+        .filter(|change| !document::has_thobe_slot(change.field))
+        .collect();
+
     let env = environment(branding)?;
     let template = env.get_template(TEMPLATE_NAME)?;
 
     Ok(template.render(context! {
-        repair => minijinja::Value::from_serialize(&repair),
-        order => minijinja::Value::from_serialize(&detail),
+        repair => minijinja::Value::from_serialize(repair),
+        order => minijinja::Value::from_serialize(detail),
         company => minijinja::Value::from_serialize(branding),
         reported_on => repair.reported_on.to_string(),
         completed_at => repair
@@ -247,8 +276,12 @@ pub async fn render_repair_document(
             .received_at
             .as_ref()
             .map(|value| format_datetime(value, timezone)),
-        measurement_changes => minijinja::Value::from_serialize(&measurement_changes(&detail.measurement, fixed.as_ref())),
+        measurement_changes => minijinja::Value::from_serialize(&changes),
+        thob_changes => minijinja::Value::from_serialize(&by_field),
+        off_sheet_changes => minijinja::Value::from_serialize(&off_sheet),
+        thob_values => document::formatted_measurement(fixed.unwrap_or(&detail.measurement)),
         has_fix => fixed.is_some(),
+        ..document::thobe_drawing()
     })?)
 }
 
@@ -332,5 +365,98 @@ mod tests {
         let after = measurement(Some(108.0), None);
 
         assert!(measurement_changes(&before, Some(&after)).is_empty());
+    }
+
+    fn slip(before: Measurement, after: Option<Measurement>) -> String {
+        let repair = OrderRepair {
+            id: Uuid::nil(),
+            invoice_id: Uuid::nil(),
+            invoice_number: 4,
+            reason: "Too tight".into(),
+            reported_on: NaiveDate::from_ymd_opt(2026, 8, 1).unwrap(),
+            charge: 0.0,
+            invoice_total: 0.0,
+            balance_due: 0.0,
+            payment_status: "paid".into(),
+            status: "open".into(),
+            completed_at: None,
+            received_at: None,
+            fixed_measurement_id: after.as_ref().map(|m| m.id),
+            notes: None,
+        };
+        let detail = OrderDetail {
+            order: document::services_order(),
+            invoice_number: 7,
+            measurement: before,
+        };
+        let branding = InvoiceBranding {
+            name_en: "Fabric Sync".into(),
+            name_ar: "متجر".into(),
+            vat_number: String::new(),
+            cr_number: String::new(),
+            address_en: String::new(),
+            address_ar: String::new(),
+            phone: String::new(),
+            email: String::new(),
+            logo_data_url: None,
+            template_dir: None,
+        };
+        render_slip(
+            &detail,
+            &repair,
+            after.as_ref(),
+            &branding,
+            chrono_tz::Asia::Bahrain,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn a_fix_is_marked_on_the_diagram_with_the_old_value_struck_through() {
+        let before = measurement(Some(108.0), Some(96.0));
+        let mut after = measurement(Some(110.0), Some(96.0));
+        after.hip = Some(50.0);
+        let html = slip(before, Some(after));
+
+        assert_eq!(html.matches("<svg ").count(), 1);
+        assert!(!html.contains("<table"));
+        assert!(html.contains(r#"class="thob-before">108</text>"#));
+        assert!(html.contains(r#"class="thob-value">110</text>"#));
+        // Newly recorded, so there is no old number to strike.
+        assert!(html.contains(r#"class="thob-before">—</text>"#));
+        // Unchanged values print plainly.
+        assert!(html.contains(r#"class="thob-value">96</text>"#));
+        assert_eq!(html.matches(r#"thob-halo-changed">"#).count(), 2);
+        assert!(!html.contains(r#"<ul class="off-sheet">"#));
+    }
+
+    #[test]
+    fn a_cleared_measurement_still_shows_on_the_diagram() {
+        let html = slip(
+            measurement(Some(108.0), None),
+            Some(measurement(None, None)),
+        );
+        assert!(html.contains(r#"class="thob-before">108</text>"#));
+        assert!(html.contains(r#"class="thob-value">—</text>"#));
+    }
+
+    #[test]
+    fn changes_without_a_slot_are_listed_under_the_diagram() {
+        let before = measurement(Some(108.0), None);
+        let mut after = before.clone();
+        after.mobile_pocket_length_by_width = Some("6 <x> 4".into());
+        let html = slip(before, Some(after));
+
+        assert!(html.contains("Mobile Pocket L×W"));
+        assert!(html.contains("6 &lt;x&gt; 4"));
+        assert!(!html.contains(r#"thob-halo-changed">"#));
+    }
+
+    #[test]
+    fn without_a_fix_the_original_measurements_are_drawn() {
+        let html = slip(measurement(Some(108.0), None), None);
+        assert!(html.contains("No measurement changes recorded"));
+        assert!(html.contains(r#"class="thob-value">108</text>"#));
+        assert!(!html.contains(r#"class="thob-before">"#));
     }
 }

@@ -88,10 +88,18 @@ pub(crate) fn template_environment(
     embedded: &'static str,
 ) -> Result<Environment<'static>, AppError> {
     let mut env = Environment::new();
-    // Also available to disk overrides that include the shared fitting helper.
+    // Also available to disk overrides that include the shared partials.
     env.add_template(
         "print-fit.html",
         include_str!("../templates/print-fit.html"),
+    )?;
+    env.add_template(
+        "thob-sheet.html",
+        include_str!("../templates/thob-sheet.html"),
+    )?;
+    env.add_template(
+        "thob-sheet.css",
+        include_str!("../templates/thob-sheet.css"),
     )?;
 
     match &branding.template_dir {

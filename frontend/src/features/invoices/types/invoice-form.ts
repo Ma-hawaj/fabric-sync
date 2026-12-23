@@ -25,11 +25,14 @@ export interface InvoicePackageDraft {
   name: string
   price: number
   thobeCount: number
-  /** Where its products come off the shelf. */
-  branchId: string
-  /** Its exact products. */
-  products: Array<{ productId: string; name: string; quantity: number }>
-  /** Its "any size of" items, with the size picked for each piece. */
+  /** Its exact products, each with the location it comes off. */
+  products: Array<{
+    productId: string
+    name: string
+    quantity: number
+    branchId: string
+  }>
+  /** Its "any size of" items, with the size and location of each piece. */
   families: InvoicePackageFamilyDraft[]
   /** The normal-price range its thobe fabrics qualify by. */
   minFabricPrice: number | null
@@ -44,8 +47,14 @@ export interface InvoicePackageFamilyDraft {
   name: string
   quantity: number
   variants: PackageVariant[]
-  /** The variant picked for each piece, `''` until one is. */
-  picks: string[]
+  picks: InvoicePackagePick[]
+}
+
+/** One piece of an "any size of" item; each is `''` until picked. */
+export interface InvoicePackagePick {
+  productId: string
+  /** The location it comes off, which can differ per piece. */
+  branchId: string
 }
 
 export interface InvoiceOrderDraft {
@@ -121,6 +130,8 @@ export interface InvoiceProductDraft {
   key: string
   originalItemId?: string
   productId: string
+  /** The location this line's stock comes off, which can differ per line. */
+  branchId: string
   quantity: NumberInput
   unitPrice: NumberInput
 }
@@ -194,10 +205,6 @@ export interface InvoiceFormValues {
   // blocks, like `customerId`.
   buyerMode: CustomerMode
   newBuyer: NewBuyerDraft
-  // One "sold from" location for every product line, since product stock is
-  // held per location. Distinct from receivingBranch, which is where a
-  // finished order is collected.
-  productBranch: string
   discount: NumberInput
   discountUnit: DiscountUnit
   payments: PaymentDraft[]
@@ -290,7 +297,6 @@ export function createEmptyInvoiceForm(
     customerId: '',
     buyerMode: 'existing',
     newBuyer: createEmptyNewBuyer(),
-    productBranch: '',
     discount: '',
     discountUnit: 'amount',
     // Start with one visible entry. Creation needs a completed payment or
@@ -313,10 +319,11 @@ export function createEmptyPayment(): PaymentDraft {
   }
 }
 
-export function createEmptyProductLine(): InvoiceProductDraft {
+export function createEmptyProductLine(branchId = ''): InvoiceProductDraft {
   return {
     key: crypto.randomUUID(),
     productId: '',
+    branchId,
     quantity: 1,
     unitPrice: '',
   }

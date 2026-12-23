@@ -1,0 +1,10 @@
+.thob-garment { fill: none; stroke: var(--ink); stroke-width: 1.2; stroke-linejoin: round; stroke-linecap: round; }
+.thob-dim { fill: none; stroke: var(--ink); stroke-width: 1; }
+.thob-arrow { fill: var(--ink); }
+.thob-value { font-weight: 700; fill: #000; }
+/* A wide white outline clears garment lines and arrowheads from behind (and between) the digits. */
+.thob-halo { fill: #fff; stroke: #fff; stroke-width: 7; stroke-linejoin: round; }
+.thob-frac { font-size: 1.3em; }
+/* A changed value: the halo becomes a highlighter mark, with the old value struck through beneath. */
+.thob-halo-changed { fill: #ffd98a; stroke: #ffd98a; stroke-width: 11; }
+.thob-before { fill: #444; font-weight: 600; text-decoration: line-through 1px #843a45; }

@@ -75,15 +75,13 @@ function customerPayload(customer: InvoiceCustomerDraft) {
   }
 }
 
-// One "sold from" location on the form is stamped onto every product line,
-// since the backend records it per line for the stock it came off.
-function productPayload(line: InvoiceProductDraft, branchId: string) {
+function productPayload(line: InvoiceProductDraft) {
   return {
     originalItemId: line.originalItemId ?? null,
     productId: line.productId,
     quantity: numberOrZero(line.quantity),
     unitPrice: numberOrZero(line.unitPrice),
-    branchId,
+    branchId: line.branchId,
   }
 }
 
@@ -157,7 +155,10 @@ export function invoicePayload(values: InvoiceFormValues) {
       key: item.key,
       originalPackageId: item.originalPackageId ?? null,
       packageId: item.packageId,
-      branchId: item.branchId || null,
+      products: item.products.map(({ productId, branchId }) => ({
+        productId,
+        branchId,
+      })),
       choices: packageChoices(item),
     })),
     materials: values.materials.map((line) => ({
@@ -167,9 +168,7 @@ export function invoicePayload(values: InvoiceFormValues) {
       quantity: numberOrZero(line.quantity),
       unitPrice: numberOrZero(line.unitPrice),
     })),
-    products: values.products.map((line) =>
-      productPayload(line, values.productBranch),
-    ),
+    products: values.products.map(productPayload),
     giftCards: values.giftCards.map(giftCardPayload),
     giftCardRedemptions: values.redemptions.map(redemptionPayload),
   }
