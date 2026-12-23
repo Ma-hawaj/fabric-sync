@@ -735,7 +735,9 @@ async fn a_pickup_notice_can_go_out_early_for_only_the_ready_orders(pool: PgPool
     let source = service::source(&state, invoice, "invoice_ready", None)
         .await
         .unwrap();
-    assert_eq!(source.card.unwrap().customer, "First Customer");
+    let card = source.card.unwrap();
+    assert_eq!(card.customer, "First Customer");
+    assert_eq!(card.ready.as_deref(), Some("1 of 2"));
     let early = service::prepare(&state, invoice, prepare("invoice_ready"), "staff")
         .await
         .unwrap();
@@ -777,6 +779,13 @@ async fn a_pickup_notice_can_go_out_early_for_only_the_ready_orders(pool: PgPool
         .unwrap();
     assert_ne!(full.id, early.id);
     assert!(full.snapshot.partial_readiness.is_none());
+    assert!(service::source(&state, invoice, "invoice_ready", None)
+        .await
+        .unwrap()
+        .card
+        .unwrap()
+        .ready
+        .is_none());
     assert_eq!(full.recipients.len(), 2);
     service::approve(&state, full.id, send(&full), "staff", true)
         .await

@@ -9,7 +9,8 @@ card. Closing or skipping a preview does not undo the saved invoice or readiness
 A pickup notice can also go out **before every order is ready** — for an urgent
 garment finished ahead of the rest. **Notify ready orders** on a partially ready
 invoice (or **Notify ready for pickup** on a ready order) opens the same preview,
-but the card lists only the ready orders' customers and measurements, only the
+but the card lists only the ready orders' customers and measurements and adds a
+**Ready Garments** field ("1 of 3"), only the
 buyer and those customers are recipients, and the preview says how many orders are
 ready. The early send stays on the Notifications page like any other (a failed
 one still needs attention). Marking the remaining orders ready later still raises

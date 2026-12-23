@@ -116,6 +116,14 @@ pub(crate) async fn source(
             balance.clone(),
             date,
         ))
+        .map(|card| {
+            if partial {
+                let ready = detail.readiness.ready_order_count;
+                card.partial(ready, ready + detail.readiness.pending_order_count)
+            } else {
+                card
+            }
+        })
     } else {
         None
     };
