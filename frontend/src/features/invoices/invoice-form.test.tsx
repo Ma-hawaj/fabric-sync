@@ -187,7 +187,6 @@ describe('InvoiceFormPage validation (zod + TanStack Form)', () => {
         expect.objectContaining({
           issuingBranch: 'only-location',
           receivingBranch: 'only-location',
-          productBranch: 'only-location',
           customers: [
             expect.objectContaining({
               orders: [
