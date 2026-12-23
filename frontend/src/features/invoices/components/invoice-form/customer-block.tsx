@@ -1,6 +1,13 @@
 import { useEffect, useState } from 'react'
 import { useStore } from '@tanstack/react-form'
-import { CheckIcon, PlusIcon, RulerIcon, UserIcon, XIcon } from 'lucide-react'
+import {
+  CheckIcon,
+  LayersIcon,
+  PlusIcon,
+  RulerIcon,
+  UserIcon,
+  XIcon,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { FieldError } from '@/components/ui/field'
 import { AsyncCombobox } from '@/components/form/async-combobox'
@@ -419,22 +426,20 @@ export function CustomerBlock({
                         )}
                       </div>
                     )}
-                    {!lead.order.packageKey && (
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        type="button"
-                        className="sm:ms-4"
-                        onClick={() => {
-                          const order = materialOrder(lead.order)
-                          ordersField.pushValue(order)
-                          workspace?.setActiveOrderKey(order.key)
-                        }}
-                      >
-                        <PlusIcon className="h-3.5 w-3.5" />
-                        Add another material to order {groupIndex + 1}
-                      </Button>
-                    )}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      className="border-dashed sm:ms-4"
+                      onClick={() => {
+                        const order = materialOrder(lead.order)
+                        ordersField.pushValue(order)
+                        workspace?.setActiveOrderKey(order.key)
+                      }}
+                    >
+                      <LayersIcon className="h-3.5 w-3.5" />
+                      Add another material to order {groupIndex + 1}
+                    </Button>
                   </div>
                 )
               },

@@ -90,6 +90,13 @@ async function openPastDesigns(
   return within(await screen.findByRole('dialog', { name: title }))
 }
 
+/** Opens an order card's editor, if it is collapsed. */
+function expandOrder(region: HTMLElement) {
+  const toggle = region.querySelector('[aria-controls$=".editor"]')
+  if (toggle?.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
+  return within(region)
+}
+
 function seedDesignOptions(
   client: QueryClient,
   options: ReturnType<typeof designOption>[],
@@ -578,6 +585,36 @@ describe('Invoice workspace', () => {
       (save.mock.calls[0][0] as InvoiceFormValues).customers[0].orders[1]
         .collar,
     ).toBe('round')
+  })
+
+  it("lets an order take another order's designs, and give them back", async () => {
+    const values = validInvoice()
+    const first = values.customers[0].orders[0]
+    first.collar = 'round'
+    values.customers[0].orders.push({
+      ...first,
+      key: 'second',
+      collar: 'square',
+      customerMaterialDescription: 'Grey wool',
+    })
+    const save = renderInvoice(values, clientWithCollars())
+    const second = expandOrder(screen.getByRole('region', { name: 'Order 2' }))
+    fireEvent.click(second.getByRole('button', { name: 'Same design as…' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Order 1/ }))
+    const material = expandOrder(
+      await screen.findByRole('region', { name: 'Order 1, material 2' }),
+    )
+    expect(material.getByText(/Same designs as order 1/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(
+      (save.mock.calls[0][0] as InvoiceFormValues).customers[0].orders[1],
+    ).toMatchObject({ collar: 'round', linkedToKey: first.key })
+
+    fireEvent.click(
+      material.getByRole('button', { name: 'Use its own designs' }),
+    )
+    expect(await screen.findByRole('region', { name: 'Order 2' })).toBeTruthy()
   })
 
   it('keeps the other materials together when their order is removed', () => {

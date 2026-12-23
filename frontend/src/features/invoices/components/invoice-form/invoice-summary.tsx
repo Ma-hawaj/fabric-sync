@@ -2,7 +2,7 @@ import { orderLabels } from '../../lib/order-materials'
 import { useEffect, useState } from 'react'
 import type { MutableRefObject, ReactNode } from 'react'
 import { useStore } from '@tanstack/react-form'
-import { PlusIcon, XIcon } from 'lucide-react'
+import { PercentIcon, PlusIcon, XIcon } from 'lucide-react'
 import {
   DateField,
   NumberField,
@@ -243,12 +243,12 @@ export function InvoiceSummary({
         ) : (
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="sm"
-            className="-ms-2"
+            className="self-start border-dashed"
             onClick={() => setDiscountOpen(true)}
           >
-            <PlusIcon />
+            <PercentIcon />
             Add discount
           </Button>
         )}

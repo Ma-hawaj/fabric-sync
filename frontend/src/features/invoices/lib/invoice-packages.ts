@@ -8,6 +8,7 @@ import type {
 } from '../types/invoice-form'
 import type { InvoiceEditPackage } from '../types/invoice-edit'
 import type { DesignDefaults } from './design-slots'
+import { detachOrders } from './order-materials'
 
 /**
  * The package's terms are copied onto the draft, so the form needs no lookup.
@@ -229,13 +230,17 @@ export function movePackageThobe(
     .flatMap((customer) => customer.orders)
     .find((item) => item.key === orderKey)
   if (!order) return customers
+  // The thobe leaves its design group: the designs are a customer's choice.
+  const moved = { ...order, linkedToKey: undefined }
   return customers
     .map((customer) => ({
       ...customer,
-      orders: customer.orders.filter((item) => item.key !== orderKey),
+      orders: detachOrders(customer.orders, new Set([orderKey])).filter(
+        (item) => item.key !== orderKey,
+      ),
     }))
     .map((customer, index) =>
-      index === customerIndex ? withOrder(customer, order, defaults) : customer,
+      index === customerIndex ? withOrder(customer, moved, defaults) : customer,
     )
     .map((customer) => refill(customer, defaults))
 }
@@ -260,7 +265,10 @@ export function replacePackageThobe(
     refill(
       {
         ...customer,
-        orders: customer.orders.flatMap((order) => {
+        orders: (isBlank(thobe, defaults)
+          ? detachOrders(customer.orders, new Set([thobeKey]))
+          : customer.orders
+        ).flatMap((order) => {
           if (order.key === orderKey) return [{ ...order, packageKey }]
           if (order.key !== thobeKey) return [order]
           return isBlank(order, defaults)
@@ -282,9 +290,14 @@ export function removePackageThobes(
     refill(
       {
         ...customer,
-        orders: customer.orders.filter(
-          (order) => order.packageKey !== packageKey,
-        ),
+        orders: detachOrders(
+          customer.orders,
+          new Set(
+            customer.orders
+              .filter((order) => order.packageKey === packageKey)
+              .map((order) => order.key),
+          ),
+        ).filter((order) => order.packageKey !== packageKey),
       },
       defaults,
     ),

@@ -16,7 +16,14 @@ import {
   PRODUCTION_FILTERS,
   productionLocations,
 } from '@/features/locations/lib/location-filters'
-import { CheckIcon, ChevronDownIcon, CopyIcon, XIcon } from 'lucide-react'
+import {
+  CheckIcon,
+  ChevronDownIcon,
+  CopyIcon,
+  NotebookPenIcon,
+  UnlinkIcon,
+  XIcon,
+} from 'lucide-react'
 import { NumberField, TextField } from '@/components/form/fields'
 import { AsyncCombobox } from '@/components/form/async-combobox'
 import { Button } from '@/components/ui/button'
@@ -55,9 +62,14 @@ import {
   hasAnyDesign,
 } from '../../lib/design-slots'
 import type { DesignValues } from '../../lib/design-slots'
-import { designsToFollow } from '../../lib/order-materials'
+import {
+  designLinkTargets,
+  designsToFollow,
+  linksToFollow,
+} from '../../lib/order-materials'
 import { useRecentOrderDesigns } from '../../hooks/use-recent-order-designs'
 import { RecentDesigns } from './recent-designs'
+import { SameDesignMenu } from './same-design-menu'
 import { cn } from '@/lib/utils'
 import {
   materialTotalStock,
@@ -334,6 +346,33 @@ export function OrderBlock({
     for (const [field, value] of Object.entries(designsToFollow(draft, lead)))
       form.setFieldValue(`${base}.${field}` as never, value as never)
   }, [form, base, draft, lead])
+  // Any of the customer's other orders, packaged or not, can lend this one
+  // its designs; it then follows them like another material of that order.
+  const customerOrders = useStore(
+    form.store,
+    (state) => state.values.customers.at(customerIndex)?.orders,
+  )
+  const linkTargets = React.useMemo(
+    () =>
+      customerOrders && draft
+        ? designLinkTargets(customerOrders, draft.key)
+        : [],
+    [customerOrders, draft],
+  )
+  const followDesigns = (targetKey: string) => {
+    if (!customerOrders || !draft) return
+    for (const [index, leadKey] of linksToFollow(
+      customerOrders,
+      draft.key,
+      targetKey,
+    ))
+      form.setFieldValue(
+        `customers[${customerIndex}].orders[${index}].linkedToKey` as never,
+        leadKey as never,
+      )
+  }
+  const keepOwnDesigns = () =>
+    form.setFieldValue(`${base}.linkedToKey` as never, undefined as never)
   // A returning customer's recent designs, any of which this order can reuse.
   const customerId = useStore(form.store, (state) => {
     const customer = state.values.customers.at(customerIndex)
@@ -857,20 +896,37 @@ export function OrderBlock({
                   : '.'}{' '}
                 Change them on order {orderNumber}.
               </p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={keepOwnDesigns}
+              >
+                <UnlinkIcon className="size-3.5" />
+                Use its own designs
+              </Button>
             </div>
           ) : (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="text-sm font-semibold">Design details</h4>
                 {draft && (
-                  <RecentDesigns
-                    designs={recentDesigns}
-                    options={designOptions}
-                    // Only a catalog that loaded can say what is still offered.
-                    catalogReady={!designLoading && !designError}
-                    current={draft}
-                    onUse={applyDesigns}
-                  />
+                  <div className="flex flex-wrap gap-2">
+                    <SameDesignMenu
+                      orderName={name}
+                      targets={linkTargets}
+                      options={designOptions}
+                      onFollow={followDesigns}
+                    />
+                    <RecentDesigns
+                      designs={recentDesigns}
+                      options={designOptions}
+                      // Only a catalog that loaded can say what is still offered.
+                      catalogReady={!designLoading && !designError}
+                      current={draft}
+                      onUse={applyDesigns}
+                    />
+                  </div>
                 )}
               </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -893,15 +949,20 @@ export function OrderBlock({
             </div>
           )}
           <div className="space-y-2">
-            <Button
-              type="button"
-              variant="ghost"
-              size="sm"
-              aria-expanded={showNotes || !!draft?.moreDetails}
-              onClick={() => setShowNotes(!showNotes)}
-            >
-              Add a note
-            </Button>
+            {!showNotes && !draft?.moreDetails && (
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                className="border-dashed"
+                aria-expanded={false}
+                aria-controls={`${base}.moreDetails`}
+                onClick={() => setShowNotes(true)}
+              >
+                <NotebookPenIcon className="size-3.5" />
+                Add a note
+              </Button>
+            )}
             <div hidden={!showNotes && !draft?.moreDetails}>
               <form.Field name={`${base}.moreDetails` as never}>
                 {(field: any) => (
@@ -909,6 +970,7 @@ export function OrderBlock({
                     <Label htmlFor={field.name}>More Details</Label>
                     <Textarea
                       id={field.name}
+                      autoFocus={showNotes && !field.state.value}
                       placeholder="e.g. double stitching on hem, rush order for Eid..."
                       value={field.state.value}
                       onBlur={field.handleBlur}

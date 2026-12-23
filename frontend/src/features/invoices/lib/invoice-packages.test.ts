@@ -8,7 +8,7 @@ import {
   removePackageThobes,
   replacePackageThobe,
 } from './invoice-packages'
-import { createEmptyCustomer } from '../types/invoice-form'
+import { createEmptyCustomer, createEmptyOrder } from '../types/invoice-form'
 
 describe('package thobes', () => {
   it('replaces the untouched order a new form starts with', () => {
@@ -46,6 +46,34 @@ describe('package thobes', () => {
     const [customer] = removePackageThobes(customers, 'a')
     expect(customer.orders).toHaveLength(1)
     expect(customer.orders[0].packageKey).toBeUndefined()
+  })
+
+  it('takes a moved or removed thobe out of its design group', () => {
+    const thobe = {
+      ...createEmptyOrder(),
+      key: 't',
+      packageKey: 'a',
+      collar: 'round',
+    }
+    const follower = {
+      ...createEmptyOrder(),
+      key: 'f',
+      collar: 'round',
+      linkedToKey: 't',
+    }
+    const linked = [
+      { ...createEmptyCustomer(), orders: [thobe, follower] },
+      createEmptyCustomer(),
+    ]
+    const moved = movePackageThobe(linked, 't', 1)
+    expect(moved[0].orders.map((order) => order.linkedToKey)).toEqual([
+      undefined,
+    ])
+    expect(moved[1].orders.at(-1)?.linkedToKey).toBeUndefined()
+    const [customer] = removePackageThobes(linked, 'a')
+    expect(
+      customer.orders.map((order) => [order.key, order.linkedToKey]),
+    ).toEqual([['f', undefined]])
   })
 
   it('puts a standalone order in place of a blank package thobe', () => {
