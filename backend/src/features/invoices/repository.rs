@@ -173,6 +173,7 @@ pub async fn fetch_invoice_detail(
             -- LEFT JOIN may not match.
             CASE WHEN i.collection_method = 'pickup' THEN b.name END AS "branch_name?",
             c.id AS "buyer_id?",
+            c.customer_number AS "buyer_number?",
             c.name AS "buyer_name?",
             c.mobile_no AS "buyer_mobile_no?",
             c.address AS "buyer_address?"
@@ -210,6 +211,7 @@ pub async fn fetch_invoice_detail(
         SELECT
             o.id AS order_id,
             c.id AS customer_id,
+            c.customer_number,
             o.invoice_package_id,
             c.name AS customer_name,
             c.mobile_no AS customer_mobile_no,
@@ -309,6 +311,7 @@ pub async fn fetch_invoice_detail(
                 ),
                 customer: Some(InvoiceParty {
                     customer_id: Some(row.customer_id),
+                    customer_number: Some(row.customer_number),
                     name: row.customer_name,
                     mobile_no: row.customer_mobile_no,
                     address: row.customer_address,
@@ -380,6 +383,7 @@ pub async fn fetch_invoice_detail(
                 .zip(invoice.buyer_mobile_no)
                 .map(|(name, mobile_no)| InvoiceParty {
                     customer_id: invoice.buyer_id,
+                    customer_number: invoice.buyer_number,
                     name,
                     mobile_no,
                     address: invoice.buyer_address,
