@@ -12,6 +12,9 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import type { NotificationDraft, NotificationKind } from './types'
+import { recipientName } from './lib/recipient-name'
+import { OtherNumberForm } from './other-number-form'
+import { useAddNotificationRecipient } from './hooks/use-add-notification-recipient'
 import { usePrepareNotification } from './hooks/use-prepare-notification'
 import { useSelectNotificationRecipients } from './hooks/use-select-notification-recipients'
 import { useSendNotification } from './hooks/use-send-notification'
@@ -45,7 +48,9 @@ function Preview({
 }: Props & { invoiceId: string }) {
   const { mutate: discard } = useDiscardNotificationPreview()
   const selection = useSelectNotificationRecipients()
+  const addRecipient = useAddNotificationRecipient()
   const send = useSendNotification()
+  const [numberPending, setNumberPending] = useState(false)
   const [requestId] = useState(() => crypto.randomUUID())
   const [draft, setDraft] = useState<NotificationDraft | null>(null)
   const active = useRef(false)
@@ -102,15 +107,19 @@ function Preview({
     if ('status' in error && (error.status === 409 || error.status === 404))
       setDraft((value) => (value ? { ...value, state: 'stale' } : value))
   }
+  const changingRecipients = selection.isPending || addRecipient.isPending
   const close = () => {
-    if (send.isPending || selection.isPending) return
+    if (send.isPending || changingRecipients) return
     active.current = false
     if (draft) discard(draft.id)
     onClose()
   }
   const selectedCount = draft?.recipients.filter((r) => r.selected).length ?? 0
   const recipientsDisabled =
-    selection.isPending || send.isPending || draft?.state !== 'draft'
+    preparing ||
+    changingRecipients ||
+    send.isPending ||
+    draft?.state !== 'draft'
   const ready =
     draft &&
     (!repairId || draft.snapshot.repairId === repairId) &&
@@ -214,7 +223,7 @@ function Preview({
                     }}
                   />
                   <span>
-                    {recipient.customers.map((c) => c.name).join(', ')} —{' '}
+                    {recipientName(recipient)} —{' '}
                     <span dir="ltr">{recipient.normalizedMobile}</span>
                   </span>
                 </label>
@@ -223,6 +232,28 @@ function Preview({
                 <p>No valid mobile numbers are available for this invoice.</p>
               )}
             </fieldset>
+            {draft.state !== 'approved' && (
+              <OtherNumberForm
+                disabled={recipientsDisabled}
+                onPendingChange={setNumberPending}
+                onAdd={async (mobile) => {
+                  try {
+                    updateDraft(
+                      await addRecipient.mutateAsync({
+                        id: draft.id,
+                        previewVersion: draft.previewVersion,
+                        mobile,
+                      }),
+                    )
+                    setProblem('')
+                    return true
+                  } catch (error) {
+                    handlePreviewError(error as Error)
+                    return false
+                  }
+                }}
+              />
+            )}
             {draft.snapshot.exclusions.length > 0 && (
               <div className="rounded-lg border p-3 text-sm">
                 <p className="font-semibold">Excluded recipients</p>
@@ -323,7 +354,7 @@ function Preview({
           <Button
             variant="outline"
             onClick={close}
-            disabled={send.isPending || selection.isPending}
+            disabled={send.isPending || changingRecipients}
           >
             {draft?.state === 'approved' ? 'Close' : 'Not now'}
           </Button>
@@ -334,7 +365,7 @@ function Preview({
             attachment.isError) && (
             <Button
               variant="outline"
-              disabled={preparing || send.isPending}
+              disabled={preparing || changingRecipients || send.isPending}
               onClick={() => {
                 setProblem('')
                 if (draft?.artifactId) void attachment.refetch()
@@ -350,7 +381,8 @@ function Preview({
               !draft.canSend ||
               selectedCount === 0 ||
               preparing ||
-              selection.isPending ||
+              changingRecipients ||
+              numberPending ||
               send.isPending
             }
             onClick={() => {

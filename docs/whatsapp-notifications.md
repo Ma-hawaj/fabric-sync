@@ -61,6 +61,18 @@ Changing the checkbox or cancelling the form does not persist the preference.
 The preference defaults to enabled for new customers and is independent of
 marketing messages.
 
+### Sending to another number
+
+**Send to another number** in the preview adds a number that isn't the
+customer's, for invoice, pickup, and repair messages alike
+(`POST /notifications/:id/recipients`). It is added beside the customers; untick
+them to send only to the other number. The number is normalized the same way,
+appears as **Other number** in the preview and delivery history, and applies to
+that preview only: no customer record changes, and a refreshed preview or a
+later resend starts from the invoice's customers again. A number excluded on
+the preview because its customer disabled WhatsApp updates is refused.
+A number that is typed but not added blocks Send, so it can't be missed.
+
 ## PDF rendering
 
 Run `docker compose up -d document-renderer` and set

@@ -745,6 +745,28 @@ pub async fn insert_recipient(
     Ok(())
 }
 
+/// Select a number staff typed in for this preview. One already listed keeps
+/// its customers and is only selected again.
+pub async fn add_recipient(
+    conn: &mut PgConnection,
+    id: Uuid,
+    mobile: &str,
+) -> Result<(), AppError> {
+    sqlx::query(
+        r#"
+        INSERT INTO notification_recipients(notification_id,normalized_mobile,customers)
+        VALUES($1,$2,'[]')
+            ON CONFLICT(notification_id,normalized_mobile) DO UPDATE
+           SET selected = TRUE
+        "#,
+    )
+    .bind(id)
+    .bind(mobile)
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 pub async fn mobiles(
     conn: &mut PgConnection,
     id: Uuid,

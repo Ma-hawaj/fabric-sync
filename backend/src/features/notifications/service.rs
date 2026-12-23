@@ -582,6 +582,44 @@ pub async fn approve(
     get(state, id).await
 }
 
+/// Add a number that belongs to none of the invoice's customers to an unsent
+/// preview. It applies to this preview only and is never saved on a customer.
+pub async fn add_recipient(
+    state: &AppState,
+    id: Uuid,
+    input: AddRecipientInput,
+) -> Result<Notification, AppError> {
+    let notification = repository::get(state.db(), id).await?;
+    let mobile = phone::normalize(&input.mobile, &state.notifications().default_region)
+        .ok_or_else(|| AppError::BadRequest("Enter a valid phone number.".into()))?;
+    // Typing an opted-out customer's number must not get around the opt-out.
+    if notification
+        .snapshot
+        .exclusions
+        .iter()
+        .any(|excluded| excluded.mobile == mobile)
+    {
+        return Err(AppError::BadRequest(
+            "WhatsApp invoice updates are disabled for this mobile.".into(),
+        ));
+    }
+    let mut tx = state.db().begin().await?;
+    let revision = repository::lock_invoice(&mut tx, notification.invoice_id()?).await?;
+    let (status, version) = repository::lock_notification(&mut tx, id).await?;
+    if status != "draft"
+        || version != input.preview_version
+        || revision != notification.snapshot.revision
+    {
+        return Err(AppError::Conflict(
+            "The invoice or preview changed. Refresh before adding a number.".into(),
+        ));
+    }
+    repository::add_recipient(&mut tx, id, &mobile).await?;
+    repository::refresh_version(&mut tx, id).await?;
+    tx.commit().await?;
+    get(state, id).await
+}
+
 async fn validate_resend(
     conn: &mut sqlx::PgConnection,
     invoice_id: Uuid,

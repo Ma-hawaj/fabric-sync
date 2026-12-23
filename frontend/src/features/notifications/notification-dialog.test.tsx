@@ -98,6 +98,24 @@ describe('notification preview and approval', () => {
           })),
         }
       }
+      if (String(path).endsWith('/recipients')) {
+        const input = body as { mobile: string }
+        draft = {
+          ...draft,
+          previewVersion: 'version-added',
+          recipients: [
+            ...draft.recipients,
+            {
+              id: 'recipient-other',
+              normalizedMobile: input.mobile,
+              customers: [],
+              selected: true,
+              status: 'draft',
+              errorMessage: null,
+            },
+          ],
+        }
+      }
       if (String(path).endsWith('/send'))
         draft = { ...draft, state: 'approved' }
       return { data: draft }
@@ -182,6 +200,57 @@ describe('notification preview and approval', () => {
         name: 'Send via WhatsApp',
       }).disabled,
     ).toBe(true)
+  })
+  it('adds another number to the recipients and blocks sending until it is added', async () => {
+    mount()
+    await screen.findByTitle('Invoice PDF preview')
+    const sendButton = () =>
+      screen.getByRole<HTMLButtonElement>('button', {
+        name: 'Send via WhatsApp',
+      })
+    const input = screen.getByLabelText<HTMLInputElement>(
+      'Send to another number',
+    )
+    fireEvent.change(input, { target: { value: '334' } })
+    await waitFor(() => expect(sendButton().disabled).toBe(true))
+    fireEvent.click(screen.getByRole('button', { name: 'Add number' }))
+    await screen.findByText(/enter a valid phone number/i)
+
+    fireEvent.change(input, { target: { value: '33445566' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add number' }))
+    await screen.findByText(/Other number/)
+    expect(apiClient.post).toHaveBeenCalledWith(
+      '/notifications/draft-1/recipients',
+      { previewVersion: 'version-1', mobile: '+97333445566' },
+    )
+    expect(screen.getByText(/3 unique mobiles selected/)).toBeTruthy()
+    await waitFor(() => expect(sendButton().disabled).toBe(false))
+    expect(input.value).toBe('')
+    fireEvent.click(sendButton())
+    await waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith(
+        '/notifications/draft-1/send',
+        {
+          previewVersion: 'version-added',
+          selectedMobiles: ['+97333112233', '+97333991122', '+97333445566'],
+        },
+      ),
+    )
+  })
+  it('keeps a refused number in the field and explains why', async () => {
+    mount()
+    await screen.findByTitle('Invoice PDF preview')
+    vi.mocked(apiClient.post).mockRejectedValueOnce(
+      new Error('WhatsApp invoice updates are disabled for this mobile.'),
+    )
+    const input = screen.getByLabelText<HTMLInputElement>(
+      'Send to another number',
+    )
+    fireEvent.change(input, { target: { value: '33445566' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add number' }))
+    await screen.findByText(/updates are disabled for this mobile/)
+    expect(input.value).not.toBe('')
+    expect(screen.queryByText(/Other number/)).toBeNull()
   })
   it('prompts for the updated invoice after an edit and skipping makes no send request', async () => {
     const { onClose } = mount('invoice_updated')
