@@ -121,6 +121,26 @@
   },
   {
     "method": "GET",
+    "path": "/product-groups",
+    "roles": ["sales", "inventory"]
+  },
+  {
+    "method": "GET",
+    "path": "/product-families",
+    "roles": ["sales", "inventory"]
+  },
+  {
+    "method": "POST",
+    "path": "/product-families",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "PATCH",
+    "path": "/product-families/:id",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "GET",
     "path": "/stock-movements",
     "roles": ["inventory"]
   },
@@ -132,6 +152,51 @@
   {
     "method": "PUT",
     "path": "/products/:id/reorder-levels",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "GET",
+    "path": "/stocktakes",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "POST",
+    "path": "/stocktakes",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "GET",
+    "path": "/stocktakes/:id",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "GET",
+    "path": "/stocktakes/:id/items",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "PUT",
+    "path": "/stocktakes/:id/lines",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "DELETE",
+    "path": "/stocktakes/:id/lines/:kind/:item_id",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "GET",
+    "path": "/stocktakes/:id/preview",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "POST",
+    "path": "/stocktakes/:id/confirm",
+    "roles": ["inventory"]
+  },
+  {
+    "method": "POST",
+    "path": "/stocktakes/:id/abandon",
     "roles": ["inventory"]
   },
   {
@@ -341,6 +406,11 @@
   },
   {
     "method": "PUT",
+    "path": "/orders/:id/current-stage",
+    "roles": ["production"]
+  },
+  {
+    "method": "PUT",
     "path": "/orders/:id/stages/:stageId/assignee",
     "roles": ["manager"]
   },
@@ -482,6 +552,11 @@
   {
     "method": "POST",
     "path": "/notifications/:id/selection",
+    "roles": ["sales"]
+  },
+  {
+    "method": "POST",
+    "path": "/notifications/:id/recipients",
     "roles": ["sales"]
   },
   {

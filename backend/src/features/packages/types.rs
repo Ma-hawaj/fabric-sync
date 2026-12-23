@@ -4,9 +4,27 @@ use uuid::Uuid;
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PackageProduct {
-    pub product_id: Uuid,
+    /// The exact product, or `None` for an "any variant of" item.
+    pub product_id: Option<Uuid>,
+    /// The family whose variant is chosen at the sale, for an "any variant
+    /// of" item.
+    #[serde(default)]
+    pub family_id: Option<Uuid>,
+    /// The product's name, or the family's.
     pub name: String,
     pub quantity: f64,
+    /// The product's effective price, or the family's.
+    pub unit_price: f64,
+    /// The family's variants still sold, for the sale to choose from.
+    #[serde(default)]
+    pub variants: Vec<PackageVariant>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PackageVariant {
+    pub product_id: Uuid,
+    pub name: String,
     pub unit_price: f64,
 }
 
@@ -48,7 +66,11 @@ pub struct Package {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PackageProductInput {
-    pub product_id: Uuid,
+    /// Exactly one of `productId` and `familyId`.
+    #[serde(default)]
+    pub product_id: Option<Uuid>,
+    #[serde(default)]
+    pub family_id: Option<Uuid>,
     pub quantity: f64,
 }
 

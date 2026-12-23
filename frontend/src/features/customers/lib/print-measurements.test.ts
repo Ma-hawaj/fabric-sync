@@ -22,7 +22,7 @@ const measurement: Measurement = {
   frontHeight: 48,
   shoulder: 18,
   chest: 42,
-  sleeveLength: 25,
+  sleeveLength: '25',
   foWidth: 3,
   frontPocketLengthByWidth: '12×8',
   sidePocket: 9,
@@ -67,20 +67,20 @@ describe('generateMeasurementsHtml', () => {
     expect(html).toContain('26 Aug 2026')
   })
 
-  it('includes bilingual measurement group headings', () => {
+  it('includes measurement group headings', () => {
     const html = generateMeasurementsHtml(customer, measurement)
 
-    expect(html).toContain('مقاسات الجسم · Body dimensions')
-    expect(html).toContain('الجيوب · Pockets')
-    expect(html).toContain('التفاصيل والإكسسوارات · Style &amp; finishing')
-    expect(html).toContain('المقايسة · Recorded')
+    expect(html).toContain('Body Dimensions')
+    expect(html).toContain('Pockets')
+    expect(html).toContain('Style &amp; Finishing')
+    expect(html).toContain('Recorded')
   })
 
   it('draws the recorded values on a single thobe sheet', () => {
     const html = generateMeasurementsHtml(customer, measurement)
 
     expect((html.match(/viewBox="0 -32 800 667"/g) ?? []).length).toBe(1)
-    expect(html).toContain('ورقة الثوب · Thobe Sheet')
+    expect(html).toContain('Thobe Sheet')
     expect(html).toContain('aria-label="Thobe measurement sheet"')
     // Values print as plain numbers at their slots, with no unit.
     expect(html).toContain('>48</text>')
@@ -91,6 +91,28 @@ describe('generateMeasurementsHtml', () => {
     expect(html).not.toContain('cx="567.5" cy="88"')
   })
 
+  it('styles the sheet values like the printed order sheet', () => {
+    const html = generateMeasurementsHtml(customer, {
+      ...measurement,
+      neckSize: 16.5,
+    })
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const neck = [...doc.querySelectorAll('text.thob-value')].filter(
+      (el) => el.textContent === '16 ½',
+    )
+
+    // A white halo behind the value, both enlarged and nudged left.
+    expect(neck.map((el) => el.classList.contains('thob-halo'))).toEqual([
+      true,
+      false,
+    ])
+    for (const el of neck) {
+      expect(el.getAttribute('x')).toBe('258')
+      expect(el.getAttribute('font-size')).toBe('21.6')
+      expect(el.querySelector('.thob-frac')?.textContent).toBe('½')
+    }
+  })
+
   it('skips unrecorded fields on the sheet', () => {
     const html = generateMeasurementsHtml(customer, measurement)
 
@@ -98,15 +120,24 @@ describe('generateMeasurementsHtml', () => {
     expect(html).not.toContain('>96</text>')
   })
 
-  it('labels the grid rows in Arabic, like the order document', () => {
-    const html = generateMeasurementsHtml(customer, measurement)
+  it('prints in English only, left to right', () => {
+    const html = generateMeasurementsHtml(
+      { ...customer, nameArabic: 'أحمد علي' },
+      { ...measurement, type: 'Bahraini', fit: 'Regular' },
+    )
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const labels = [
+      ...doc.querySelectorAll('.measurement-grid .m span:first-child'),
+    ].map((el) => el.textContent)
 
-    expect(html).toContain('الطول (أمام)')
-    expect(html).toContain('الكتف')
-    expect(html).toContain('الصدر')
-    expect(html).toContain('طول الكم')
-    expect(html).toContain('طول الجيب الجانبي')
-    expect(html).toContain('عرض الفو')
+    expect(html).not.toMatch(/\p{Script=Arabic}/u)
+    expect(doc.documentElement.dir).toBe('ltr')
+    expect(doc.querySelector('.company-name')?.textContent.trim()).toBe(
+      'Ahmed Ali',
+    )
+    for (const label of ['Front Height', 'Chest', 'Sleeve Length', 'Type']) {
+      expect(labels).toContain(label)
+    }
   })
 })
 

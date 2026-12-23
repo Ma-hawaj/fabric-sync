@@ -15,8 +15,7 @@ SQLx applies the files in version order:
    taxable/VAT amounts so later configuration changes cannot alter issued tax figures. The invoice charge column stores the computed sum of its
    order charges. Numeric measurements use three decimal places to preserve
    eighth-inch fractions. Material SKUs are unique (blank SKUs
-   are stored as NULL), as product SKUs are. Armhole has an optional second number
-   (`armhole_second`) for armholes recorded as two ("22-33"). Fabric families
+   are stored as NULL), as product SKUs are. Armhole, sleeve length, bottom and sleeve half are text, since the sheet writes them as pairs, sums and ranges ("22 - 33", "26/26 ½", "30 + 5 ½", "7 - 17 ½"). `measurements.notes` holds free-form remarks. Fabric families
    (`material_families`, names unique ignoring case) own the junior/normal/large price their colours share;
    `materials.family_id` links a colour to its family, and a colour's own
    prices are an optional override (effective price `COALESCE(colour, family)`). Gift card recipient names and phone numbers are
@@ -37,6 +36,12 @@ SQLx applies the files in version order:
     Packages (a staff-edited catalog of products and garments at one price) are
     part of the baseline: a sold package is an `invoice_packages` row that its
     orders and product lines point back to.
+
+    Product families (`product_families`) group the sizes or colours of a retail
+    product: each variant is a `products` row with `family_id`, and its nullable
+    `unit_price` overrides the family's. A package item names either a product
+    or a family (`package_products.family_id`); the variant chosen at the sale
+    keeps `invoice_items.package_family_id` so an edit can swap it.
 
     The invoice audit trails are part of the baseline too:
     `invoice_edit_events` records invoice creation and each edit (actor,
@@ -74,14 +79,21 @@ SQLx applies the files in version order:
    and one that refuses updates and deletes on the ledger itself.
 4. `0004_list_indexes.sql` adds indexes used by list queries and joins, including
    gift-card sale and return-line lookups, the unique index allowing one
-   closure per garment, and the stock ledger's per-item, newest-first and
-   per-invoice lookups.
+   closure per garment, the stock ledger's per-item, newest-first,
+   per-invoice and per-stocktake lookups, and the partial unique index that
+   allows one open stocktake per location.
 
 The core schema also holds the stock ledger: `stock_movements` (one
 append-only table for materials and products: signed change, resulting balance,
 reason, source references, actor and note) and a per-location `reorder_level`
 on `material_stock` and `product_stock` (default 10; NULL means never low). The
 baseline assumes a fresh database, so there is no opening-balance backfill.
+Stocktakes (`stocktakes`, a saved draft count per location, and
+`stocktake_lines`, one saved count per item, and `stocktake_item_versions`,
+the version every save or clear of an item's count takes from
+`stocktake_item_version_seq`) sit beside it; a confirmed
+stocktake writes `stocktake` movements that reference it through
+`stock_movements.stocktake_id`.
 
 The core schema also holds each production stage's staff list
 (`order_stage_workers`: stage id + Zitadel user id). Only those people can be
@@ -89,9 +101,14 @@ assigned to the stage; a stage with no rows can't be assigned.
 
 The core schema defines readable customer IDs (`C-6216`) and permanent
 per-customer measurement IDs (`C-6216-001`) alongside their UUID keys.
-Customer numbers use an identity sequence; the workbook importer preserves each
-customer's highest legacy Measurement No and advances the sequence beyond the
-workbook's range. A measurement counter and insert trigger serialize concurrent
+Customer numbers are assigned by a `BEFORE INSERT` trigger from a counter row
+(`customer_number_counter`), like invoice numbers, so they are gapless: an insert
+that rolls back returns its number, where a sequence would have skipped it. A
+second trigger refuses changes to a saved number. Staff may choose a number
+when creating a customer (`POST /customers` with `customerNumber`); it must be
+free (409 otherwise), and a number above the counter moves the counter up to it. The workbook
+importer preserves each customer's highest legacy Measurement No and advances
+the counter beyond the workbook's range. A measurement counter and insert trigger serialize concurrent
 saves and retain used numbers after deletion. Imports and app-created snapshots
 use the same allocation trigger.
 

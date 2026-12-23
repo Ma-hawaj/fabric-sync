@@ -134,6 +134,7 @@ describe('move stock dialog', () => {
     )
     await waitFor(() => expect(close).toHaveBeenCalledWith(false))
     expect(invalidate).toHaveBeenCalledWith({ queryKey: ['products'] })
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ['invoice-product'] })
   })
   it('does not close a newer dialog when an earlier move finishes', async () => {
     let finish: (value: unknown) => void = () => {}

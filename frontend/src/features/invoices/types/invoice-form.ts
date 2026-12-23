@@ -1,6 +1,8 @@
+import type { PackageVariant } from '@/features/packages/types/package'
 import type { ReactFormExtendedApi } from '@tanstack/react-form'
 import { createEmptyMeasurement } from '@/features/customers/types/measurement-form'
 import type { MeasurementDraft } from '@/features/customers/types/measurement-form'
+import { defaultGiftCardExpiry } from '@/features/gift-cards/lib/gift-card-expiry'
 import type { DesignDefaults } from '../lib/design-slots'
 
 export type CollectionMethod = 'delivery' | 'pickup'
@@ -23,14 +25,36 @@ export interface InvoicePackageDraft {
   name: string
   price: number
   thobeCount: number
-  /** Where its products come off the shelf. */
-  branchId: string
-  products: Array<{ productId: string; name: string; quantity: number }>
+  /** Its exact products, each with the location it comes off. */
+  products: Array<{
+    productId: string
+    name: string
+    quantity: number
+    branchId: string
+  }>
+  /** Its "any size of" items, with the size and location of each piece. */
+  families: InvoicePackageFamilyDraft[]
   /** The normal-price range its thobe fabrics qualify by. */
   minFabricPrice: number | null
   maxFabricPrice: number | null
   /** Fabrics already on a saved sale, selectable whatever they cost now. */
   keptMaterialIds: string[]
+}
+
+/** An "any size of" item of a package on this invoice. */
+export interface InvoicePackageFamilyDraft {
+  familyId: string
+  name: string
+  quantity: number
+  variants: PackageVariant[]
+  picks: InvoicePackagePick[]
+}
+
+/** One piece of an "any size of" item; each is `''` until picked. */
+export interface InvoicePackagePick {
+  productId: string
+  /** The location it comes off, which can differ per piece. */
+  branchId: string
 }
 
 export interface InvoiceOrderDraft {
@@ -106,6 +130,8 @@ export interface InvoiceProductDraft {
   key: string
   originalItemId?: string
   productId: string
+  /** The location this line's stock comes off, which can differ per line. */
+  branchId: string
   quantity: NumberInput
   unitPrice: NumberInput
 }
@@ -150,6 +176,16 @@ export interface PaymentDraft {
   paymentType: PaymentType | ''
 }
 
+export interface NewBuyerDraft {
+  name: string
+  mobileNo: string
+  address: string
+}
+
+export function createEmptyNewBuyer(): NewBuyerDraft {
+  return { name: '', mobileNo: '', address: '' }
+}
+
 export interface InvoiceFormValues {
   deliveryCharge: NumberInput
   expectedVatRate: NumberInput
@@ -161,12 +197,14 @@ export interface InvoiceFormValues {
   receivingBranch: string
   issuingBranch: string
   // Who a sale with no tailoring orders is billed to; a tailoring invoice
-  // finds its customer through the orders instead.
+  // finds its customer through the orders instead. Without one, the invoice
+  // has nobody to be sent to.
   customerId: string
-  // One "sold from" location for every product line, since product stock is
-  // held per location. Distinct from receivingBranch, which is where a
-  // finished order is collected.
-  productBranch: string
+  // `new` creates the buyer from `newBuyer` when the invoice is saved, in
+  // place of picking `customerId`. Only used while there are no customer
+  // blocks, like `customerId`.
+  buyerMode: CustomerMode
+  newBuyer: NewBuyerDraft
   discount: NumberInput
   discountUnit: DiscountUnit
   payments: PaymentDraft[]
@@ -257,7 +295,8 @@ export function createEmptyInvoiceForm(
     receivingBranch: '',
     issuingBranch: '',
     customerId: '',
-    productBranch: '',
+    buyerMode: 'existing',
+    newBuyer: createEmptyNewBuyer(),
     discount: '',
     discountUnit: 'amount',
     // Start with one visible entry. Creation needs a completed payment or
@@ -280,10 +319,11 @@ export function createEmptyPayment(): PaymentDraft {
   }
 }
 
-export function createEmptyProductLine(): InvoiceProductDraft {
+export function createEmptyProductLine(branchId = ''): InvoiceProductDraft {
   return {
     key: crypto.randomUUID(),
     productId: '',
+    branchId,
     quantity: 1,
     unitPrice: '',
   }
@@ -296,7 +336,7 @@ export function createEmptyGiftCardLine(): InvoiceGiftCardDraft {
     boughtFor: '',
     recipientPhone: '',
     amount: '',
-    expiresOn: '',
+    expiresOn: defaultGiftCardExpiry(),
   }
 }
 

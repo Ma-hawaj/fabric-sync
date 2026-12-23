@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
-    list::{self, ColumnDef, ColumnKind, ListParams, ListSpec},
+    list::{self, ColumnDef, ColumnKind, ListParams, ListSpec, SearchReference, SearchSpec},
     state::AppState,
 };
 
@@ -29,6 +29,20 @@ use super::types::{AssignmentRow, OrderRow, ProgressRow, RepairRow, StageRow};
 // two must not be conflated. `effective_production_location` is the same
 // fallback as a displayable column, so the Production filter matches what the
 // table shows rather than only explicitly assigned rows.
+// The toolbar's search box. An order sits on one sale invoice (`INV-`) and
+// may have come back on repair invoices (`REP-`); a bare number tries every
+// reference, and from four digits up the customer's mobile too.
+const SEARCH: SearchSpec = SearchSpec {
+    references: &[
+        SearchReference::one("ORD", "order_number"),
+        SearchReference::one("INV", "invoice_number"),
+        SearchReference::many("REP", "repair_invoice_numbers"),
+        SearchReference::one("C", "customer_number"),
+    ],
+    phones: "customer_mobile",
+    names: "customer_name",
+};
+
 const SPEC: ListSpec = ListSpec {
     base_sql: r#"
         SELECT
@@ -37,6 +51,7 @@ const SPEC: ListSpec = ListSpec {
             o.invoice_id,
             i.invoice_number,
             i.invoice_date,
+            i.target_date,
             o.measurement_id,
             c.id AS customer_id,
             c.customer_number,
@@ -91,6 +106,14 @@ const SPEC: ListSpec = ListSpec {
             method.payment_type AS invoice_payment_method,
             balance.balance_due::float8 AS balance_due,
             method.payment_type AS payment_method,
+            -- A garment back for rework (booked in and not yet handed back
+            -- or cancelled) is the repairs workflow's, timed from its own
+            -- booking date, so production views filter it out on this.
+            EXISTS (
+                SELECT 1 FROM order_repairs r
+                WHERE r.order_id = o.id
+                  AND r.status IN ('open', 'in_progress', 'completed')
+            ) AS has_active_repair,
             CASE
                 WHEN oc.outcome = 'cancelled' THEN 'Cancelled'
                 WHEN oc.outcome = 'returned' THEN 'Returned'
@@ -99,7 +122,15 @@ const SPEC: ListSpec = ListSpec {
                     SELECT 1 FROM order_stage_progress p WHERE p.order_id = o.id
                 ) THEN 'Not started'
                 ELSE next_stage.name
-            END AS current_stage
+            END AS current_stage,
+            -- For the search box only: the repair invoices this garment came
+            -- back on, so `REP-5` finds the order it repaired.
+            ARRAY(
+                SELECT ri.invoice_number
+                FROM order_repairs r
+                JOIN invoices ri ON ri.id = r.invoice_id
+                WHERE r.order_id = o.id
+            ) AS repair_invoice_numbers
         FROM orders o
         JOIN order_outcomes oc ON oc.order_id = o.id
         JOIN invoices i ON i.id = o.invoice_id
@@ -161,6 +192,7 @@ const SPEC: ListSpec = ListSpec {
     "#,
     columns: &[
         ("id", ColumnDef::new("id", ColumnKind::Uuid)),
+        ("search", ColumnDef::search(&SEARCH)),
         (
             "orderNumber",
             ColumnDef::new("order_number", ColumnKind::Number),
@@ -179,6 +211,10 @@ const SPEC: ListSpec = ListSpec {
             ColumnDef::new("customer_name", ColumnKind::Text),
         ),
         (
+            "customerNumber",
+            ColumnDef::new("customer_number", ColumnKind::Number),
+        ),
+        (
             "customerMobile",
             ColumnDef::new("customer_mobile", ColumnKind::Text),
         ),
@@ -192,6 +228,19 @@ const SPEC: ListSpec = ListSpec {
         ),
         ("price", ColumnDef::new("price", ColumnKind::Number)),
         ("status", ColumnDef::new("status", ColumnKind::Text)),
+        // The quick filters' columns: the promised date (Overdue, Due this
+        // week), the urgent flag, and when the garment became ready (Ready
+        // for pickup sorts oldest first).
+        (
+            "targetDate",
+            ColumnDef::new("target_date", ColumnKind::Date),
+        ),
+        ("isUrgent", ColumnDef::new("is_urgent", ColumnKind::Bool)),
+        (
+            "hasActiveRepair",
+            ColumnDef::new("has_active_repair", ColumnKind::Bool),
+        ),
+        ("readyAt", ColumnDef::new("ready_at", ColumnKind::Date)),
         ("outcome", ColumnDef::new("outcome", ColumnKind::Text)),
         (
             "collectedAt",
@@ -652,7 +701,6 @@ pub struct RepairOrderContext {
     pub order_number: i64,
     pub branch_id: Option<Uuid>,
     pub issuing_branch_id: Option<Uuid>,
-    pub collection_method: String,
 }
 
 pub async fn repair_order_context(
@@ -665,8 +713,7 @@ pub async fn repair_order_context(
         SELECT m.customer_id,
                o.order_number AS "order_number!",
                i.branch_id,
-               i.issuing_branch_id,
-               i.collection_method
+               i.issuing_branch_id
         FROM orders o
         JOIN measurements m ON m.id = o.measurement_id
         JOIN invoices i ON i.id = o.invoice_id
@@ -930,4 +977,163 @@ pub async fn update_repair(
     )
     .fetch_optional(&mut **tx)
     .await
+}
+
+/// The Orders page's quick filters are ordinary list filters on these columns;
+/// this checks each one the frontend's presets rely on against a real query.
+#[cfg(test)]
+mod quick_filter_tests {
+    use super::*;
+    use crate::list::{parse, RawListParams};
+    use chrono::NaiveDate;
+    use serde_json::json;
+    use sqlx::PgPool;
+
+    fn params(filters: serde_json::Value, sort: Option<serde_json::Value>) -> ListParams {
+        parse(RawListParams {
+            page: None,
+            per_page: None,
+            sort: sort.map(|sort| sort.to_string()),
+            filters: Some(filters.to_string()),
+            join_operator: None,
+        })
+        .unwrap()
+    }
+
+    fn rule(id: &str, operator: &str, value: serde_json::Value) -> serde_json::Value {
+        json!({ "id": id, "operator": operator, "value": value, "variant": "text" })
+    }
+
+    async fn ids(state: &AppState, params: ListParams) -> Vec<Uuid> {
+        list_orders(state, &params)
+            .await
+            .unwrap()
+            .data
+            .into_iter()
+            .map(|row| row.id)
+            .collect()
+    }
+
+    #[sqlx::test]
+    async fn presets_filter_on_promised_date_urgency_readiness_and_balance(db: PgPool) {
+        let (invoice, orders, _, _) = crate::test_support::invoice(&db, 3, false).await;
+        let state = crate::test_support::state(db.clone(), None, None).await;
+        let today: NaiveDate = sqlx::query_scalar("SELECT current_date")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        let day = |offset: i64| (today + chrono::Duration::days(offset)).to_string();
+
+        sqlx::query("UPDATE invoices SET target_date = $2::date WHERE id = $1")
+            .bind(invoice)
+            .bind(day(-2))
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE orders SET is_urgent = true, urgent_charge = 5 WHERE id = $1")
+            .bind(orders[0])
+            .execute(&db)
+            .await
+            .unwrap();
+        sqlx::query("UPDATE orders SET status = 'ready', ready_at = now() WHERE id = $1")
+            .bind(orders[2])
+            .execute(&db)
+            .await
+            .unwrap();
+
+        // Overdue: promised before today and still pending.
+        let overdue = ids(
+            &state,
+            params(
+                json!([
+                    rule("targetDate", "lt", json!(day(0))),
+                    rule("status", "inArray", json!(["pending"])),
+                ]),
+                Some(json!([{ "id": "targetDate", "desc": false }])),
+            ),
+        )
+        .await;
+        assert_eq!(overdue.len(), 2);
+        assert!(!overdue.contains(&orders[2]));
+
+        let row = get_order(&state, orders[0]).await.unwrap().unwrap();
+        assert_eq!(row.target_date, Some(today - chrono::Duration::days(2)));
+
+        // Urgent.
+        let urgent = ids(
+            &state,
+            params(json!([rule("isUrgent", "eq", json!("true"))]), None),
+        )
+        .await;
+        assert_eq!(urgent, vec![orders[0]]);
+
+        // Ready, owes money — nothing has been paid on the invoice.
+        let owing = ids(
+            &state,
+            params(
+                json!([
+                    rule("status", "inArray", json!(["ready"])),
+                    rule("balanceDue", "gt", json!("0")),
+                ]),
+                Some(json!([{ "id": "readyAt", "desc": false }])),
+            ),
+        )
+        .await;
+        assert_eq!(owing, vec![orders[2]]);
+
+        // Due this week: a promise three days out is in, overdue is then empty.
+        sqlx::query("UPDATE invoices SET target_date = $2::date WHERE id = $1")
+            .bind(invoice)
+            .bind(day(3))
+            .execute(&db)
+            .await
+            .unwrap();
+        let this_week = ids(
+            &state,
+            params(
+                json!([
+                    rule("targetDate", "isBetween", json!([day(0), day(6)])),
+                    rule("status", "inArray", json!(["pending"])),
+                ]),
+                None,
+            ),
+        )
+        .await;
+        assert_eq!(this_week.len(), 2);
+        let overdue = ids(
+            &state,
+            params(json!([rule("targetDate", "lt", json!(day(0)))]), None),
+        )
+        .await;
+        assert!(overdue.is_empty());
+    }
+
+    #[sqlx::test]
+    async fn has_active_repair_is_true_until_the_repair_is_handed_back(db: PgPool) {
+        let (_, orders, _, _) = crate::test_support::invoice(&db, 3, false).await;
+        let state = crate::test_support::state(db.clone(), None, None).await;
+        for order in &orders {
+            crate::test_support::collect(&db, *order).await;
+        }
+        crate::test_support::repair(&db, orders[0], "Hem", 5.0, "open").await;
+        crate::test_support::repair(&db, orders[1], "Collar", 5.0, "received").await;
+        crate::test_support::repair(&db, orders[2], "Sleeve", 5.0, "completed").await;
+
+        let mut active = ids(
+            &state,
+            params(json!([rule("hasActiveRepair", "eq", json!("true"))]), None),
+        )
+        .await;
+        active.sort();
+        let mut expected = vec![orders[0], orders[2]];
+        expected.sort();
+        assert_eq!(active, expected);
+
+        let idle = ids(
+            &state,
+            params(json!([rule("hasActiveRepair", "eq", json!("false"))]), None),
+        )
+        .await;
+        assert_eq!(idle, vec![orders[1]]);
+    }
 }

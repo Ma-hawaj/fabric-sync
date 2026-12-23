@@ -28,7 +28,8 @@ use super::{
         CreateInvoiceInput, CreateMaterialLineInput, CreateOrderInput, CreateProductLineInput,
         CreatedInvoice, DiscountUnit, GiftCardRedemptionInput, InvoiceCustomerInput, InvoiceDetail,
         InvoiceEdit, InvoiceListItem, InvoiceTotalsBreakdown, IssuedGiftCard, MaterialSource,
-        PaymentSummary, PaymentType, RecordPaymentInput, RecordedPayment, RemovePaymentInput,
+        NewCustomerInput, PaymentSummary, PaymentType, RecordPaymentInput, RecordedPayment,
+        RemovePaymentInput,
     },
 };
 use crate::features::customers::types::{normalize_customer_identity, CreateMeasurementInput};
@@ -1156,37 +1157,84 @@ fn validate(input: &CreateInvoiceInput) -> Result<(), AppError> {
     Ok(())
 }
 
+/// Takes the customer number counter before anything else when the invoice
+/// adds a customer: see `customers_repository::lock_customer_numbers`.
+async fn lock_customer_numbers_if_needed(
+    tx: &mut sqlx::PgTransaction<'_>,
+    input: &CreateInvoiceInput,
+) -> Result<(), AppError> {
+    if input.new_customer.is_some()
+        || input
+            .customers
+            .iter()
+            .any(|customer| customer.new_customer.is_some())
+    {
+        customers_repository::lock_customer_numbers(tx).await?;
+    }
+    Ok(())
+}
+
 async fn resolve_customer_id(
     tx: &mut sqlx::PgTransaction<'_>,
     customer: &InvoiceCustomerInput,
 ) -> Result<uuid::Uuid, AppError> {
     match (&customer.existing_customer_id, &customer.new_customer) {
         (Some(id), None) => Ok(*id),
-        (None, Some(new_customer)) => {
-            let (name, mobile_no) =
-                normalize_customer_identity(&new_customer.name, &new_customer.mobile_no)?;
-            customers_repository::insert_customer(
-                tx,
-                &name,
-                &mobile_no,
-                true,
-                new_customer.address.as_deref(),
-            )
-                .await
-                .map_err(|error| match &error {
-                    sqlx::Error::Database(db_error)
-                        if db_error.code().as_deref() == Some("23505") =>
-                    {
-                        AppError::Conflict(format!(
-                            "customer {name} with this phone number already exists; select Existing Customer instead"
-                        ))
-                    }
-                    _ => error.into(),
-                })
-        }
+        (None, Some(new_customer)) => insert_new_customer(tx, new_customer).await,
         // Already rejected by validate().
         _ => unreachable!("validated: exactly one of existing/new customer is set"),
     }
+}
+
+async fn insert_new_customer(
+    tx: &mut sqlx::PgTransaction<'_>,
+    new_customer: &NewCustomerInput,
+) -> Result<uuid::Uuid, AppError> {
+    let (name, mobile_no) =
+        normalize_customer_identity(&new_customer.name, &new_customer.mobile_no)?;
+    customers_repository::insert_customer(
+        tx,
+        &name,
+        &mobile_no,
+        true,
+        new_customer.address.as_deref(),
+        None,
+    )
+    .await
+    .map_err(|error| match &error {
+        sqlx::Error::Database(db_error) if db_error.code().as_deref() == Some("23505") => {
+            AppError::Conflict(format!(
+                "customer {name} with this phone number already exists; select Existing Customer instead"
+            ))
+        }
+        _ => error.into(),
+    })
+}
+
+/// Turns a buyer created with the invoice into its `customer_id`, before
+/// anything reads it. Runs right after the customer number lock, so the new
+/// row exists for the invoice insert (or header update) and its foreign key.
+async fn resolve_new_buyer(
+    tx: &mut sqlx::PgTransaction<'_>,
+    input: &mut CreateInvoiceInput,
+) -> Result<(), AppError> {
+    let Some(new_customer) = input.new_customer.take() else {
+        return Ok(());
+    };
+    if input.customer_id.is_some() {
+        return Err(AppError::BadRequest(
+            "the invoice buyer needs at most one of customerId or newCustomer".to_string(),
+        ));
+    }
+    // A tailoring invoice reaches its customers through its customer blocks;
+    // a buyer created beside them would be a hidden extra customer.
+    if !input.customers.is_empty() {
+        return Err(AppError::BadRequest(
+            "newCustomer is only for an invoice without customer blocks".to_string(),
+        ));
+    }
+    input.customer_id = Some(insert_new_customer(tx, &new_customer).await?);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1787,6 +1835,8 @@ mod tests {
             .unwrap();
         assert_eq!(html.matches("Urgent charge for this order").count(), 1);
         assert!(html.contains("5.000") && html.contains("52.700"));
+        let number = editing.customers[0].customer_number;
+        assert!(html.contains(&format!("<dd>C-{number}</dd>")));
 
         input.customers[0].orders[1].is_urgent = true;
         assert_eq!(
@@ -2399,6 +2449,45 @@ async fn resolve_measurement(
     }
 }
 
+/// Takes the per-item lock of every material and product this invoice is
+/// about to take or hand back stock for, before any stock row is touched.
+/// Transfers and receipts hold that lock while they write several locations
+/// of one item; an invoice can now sell one item from two locations too, so
+/// without it a sale and a transfer between the same two locations could each
+/// hold one stock row and wait for the other's. Locking every item first, in
+/// one fixed order (materials, then products, each by id), also keeps two
+/// sales from locking items in opposite orders.
+async fn lock_stock_items(
+    tx: &mut sqlx::PgTransaction<'_>,
+    mut material_ids: Vec<Uuid>,
+    mut product_ids: Vec<Uuid>,
+) -> Result<(), AppError> {
+    material_ids.sort();
+    material_ids.dedup();
+    product_ids.sort();
+    product_ids.dedup();
+    for material_id in material_ids {
+        materials_repository::lock_material(tx, material_id).await?;
+    }
+    for product_id in product_ids {
+        products_repository::lock_product(tx, product_id).await?;
+    }
+    Ok(())
+}
+
+/// The materials and products the new lines of `input` take stock from.
+fn input_stock_items(input: &CreateInvoiceInput) -> (Vec<Uuid>, Vec<Uuid>) {
+    let mut materials: Vec<Uuid> = input
+        .customers
+        .iter()
+        .flat_map(|customer| &customer.orders)
+        .filter_map(|order| order.material_id)
+        .collect();
+    materials.extend(input.materials.iter().map(|line| line.material_id));
+    let products = input.products.iter().map(|line| line.product_id).collect();
+    (materials, products)
+}
+
 /// Writes the rebuilt garment lines, returning each new order id paired with
 /// the original id the client sent (when the line was kept). The pairing lets
 /// an edit carry production records and audit identity onto the rebuilt rows.
@@ -2679,6 +2768,8 @@ pub async fn create_invoice(
         card.code.clear();
     }
     let mut tx = state.db().begin().await?;
+    lock_customer_numbers_if_needed(&mut tx, &input).await?;
+    resolve_new_buyer(&mut tx, &mut input).await?;
     normalize_fulfilment(&mut input);
     validate_invoice_locations(&mut tx, &input, None).await?;
     resolve_order_prices(
@@ -2725,6 +2816,8 @@ pub async fn create_invoice(
     }
 
     let package_ids = packages::insert_packages(&mut tx, invoice_id, &sold_packages).await?;
+    let (material_ids, product_ids) = input_stock_items(&input);
+    lock_stock_items(&mut tx, material_ids, product_ids).await?;
     let stock = StockContext::new(Reason::Sale, &stock_actor).invoice(invoice_id);
     for customer in &input.customers {
         let customer_id = resolve_customer_id(&mut tx, customer).await?;
@@ -2809,13 +2902,13 @@ pub struct RepairLineInput {
     pub charge: f64,
 }
 
-/// Where a repair invoice is issued and collected, copied from the sale it
-/// repairs, plus one line per garment brought back.
+/// Where a repair invoice is issued and collected (the branch handling the
+/// repair, or else copied from the sale it repairs), plus one line per garment
+/// brought back. A repair is always a pickup.
 pub struct RepairInvoiceInput<'a> {
     pub customer_id: Uuid,
     pub branch_id: Option<Uuid>,
     pub issuing_branch_id: Option<Uuid>,
-    pub collection_method: &'a str,
     pub lines: &'a [RepairLineInput],
     pub actor: &'a str,
 }
@@ -2825,6 +2918,21 @@ pub struct CreatedRepairInvoice {
     pub invoice_number: i64,
     /// The new lines, in the order they were given.
     pub item_ids: Vec<Uuid>,
+}
+
+/// A branch chosen to handle a repair must be active and receive orders,
+/// the same rule as a newly chosen collection branch on a sale.
+pub async fn validate_repair_branch(
+    tx: &mut sqlx::PgTransaction<'_>,
+    branch_id: Uuid,
+) -> Result<(), AppError> {
+    if repository::invoice_location_usable(tx, branch_id, true, None).await? {
+        Ok(())
+    } else {
+        Err(AppError::BadRequest(
+            "choose an active branch that receives orders for the repair".into(),
+        ))
+    }
 }
 
 fn validate_repair_charge(charge: f64) -> Result<f64, AppError> {
@@ -2875,7 +2983,8 @@ pub async fn create_repair_invoice(
             customer_id: Some(input.customer_id),
             gift_card_redeemed: 0.0,
             urgent_charge: 0.0,
-            collection_method: input.collection_method,
+            // Repairs are always collected in person; there is no delivery.
+            collection_method: "pickup",
             actor: input.actor,
             vat_rate,
             taxable_amount: totals.taxable,
@@ -3124,6 +3233,8 @@ pub async fn update_invoice(
     // already legitimately held.
     input.payments = Vec::new();
     let mut tx = state.db().begin().await?;
+    lock_customer_numbers_if_needed(&mut tx, &input).await?;
+    resolve_new_buyer(&mut tx, &mut input).await?;
     let locked = repository::lock_invoice(&mut tx, invoice_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("invoice {invoice_id} not found")))?;
@@ -3265,6 +3376,14 @@ pub async fn update_invoice(
     for redemption in &redemptions {
         repository::refund_gift_card(&mut tx, redemption.gift_card_id, redemption.amount).await?;
     }
+
+    // Every item the edit hands stock back to or takes it from, locked before
+    // the first stock row is.
+    let (mut material_ids, mut product_ids) = input_stock_items(&input);
+    material_ids.extend(order_lines.iter().filter_map(|line| line.material_id));
+    material_ids.extend(material_lines.iter().filter_map(|line| line.material_id));
+    product_ids.extend(product_lines.iter().filter_map(|line| line.product_id));
+    lock_stock_items(&mut tx, material_ids, product_ids).await?;
 
     // Hand back what the old lines consumed. The locations are nullable in the
     // schema for legacy rows; a missing one has no stock row to restore to, so

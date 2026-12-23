@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router'
 import { defineColumns } from '@/lib/define-columns'
 import { Badge } from '@/components/ui/badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
@@ -8,9 +9,10 @@ import { formatChange } from '../lib/stock-history'
 import type { StockMovement } from '../types/stock'
 
 /** What a movement points back to, in the words staff use. */
-function sourceLabel(movement: StockMovement): string | null {
+export function sourceLabel(movement: StockMovement): string | null {
   if (movement.invoiceReference) return movement.invoiceReference
   if (movement.transferId) return 'Transfer'
+  if (movement.stocktakeId) return 'Stocktake'
   return null
 }
 
@@ -189,6 +191,18 @@ export const getMovementColumns = (locations: Location[]) =>
       header: 'Source',
       cell: ({ row }) => {
         const label = sourceLabel(row.original)
+        const { stocktakeId } = row.original
+        // A stocktake movement links back to the sheet that wrote it.
+        if (stocktakeId && !row.original.invoiceReference)
+          return (
+            <Link
+              to="/stocktakes/$stocktakeId"
+              params={{ stocktakeId }}
+              className="hover:underline"
+            >
+              {label}
+            </Link>
+          )
         return label ? (
           <span
             className={

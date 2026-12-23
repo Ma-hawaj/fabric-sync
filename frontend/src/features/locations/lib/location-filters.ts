@@ -13,6 +13,7 @@ export const LOCATION_QUERY_KEYS = [
   'production-location-picker',
   'stock-entry-locations',
   'return-restock-locations',
+  'repair-branch',
 ] as const
 
 // The single place the capability rules live. GET /locations returns every

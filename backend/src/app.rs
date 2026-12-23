@@ -8,8 +8,8 @@ use crate::{
     auth,
     features::{
         customers, design_options, gift_cards, health, invoices, locations, material_families,
-        materials, notifications, order_stages, orders, packages, preferences, pricing, products,
-        returns, stock, users,
+        materials, notifications, order_stages, orders, packages, preferences, pricing,
+        product_families, products, returns, stock, stocktakes, users,
     },
     request_log,
     state::AppState,
@@ -43,6 +43,12 @@ pub fn router(state: AppState) -> Router {
             state.clone(),
             auth::require_auth,
         )))
+        .merge(
+            stocktakes::router().route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                auth::require_auth,
+            )),
+        )
         .merge(
             returns::router().route_layer(middleware::from_fn_with_state(
                 state.clone(),
@@ -85,6 +91,12 @@ pub fn router(state: AppState) -> Router {
         )))
         .merge(
             products::router().route_layer(middleware::from_fn_with_state(
+                state.clone(),
+                auth::require_auth,
+            )),
+        )
+        .merge(
+            product_families::router().route_layer(middleware::from_fn_with_state(
                 state.clone(),
                 auth::require_auth,
             )),

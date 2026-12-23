@@ -57,22 +57,20 @@ pub struct Measurement {
     pub hip: Option<f64>,
     pub shoulder: Option<f64>,
     pub shoulder_down: Option<f64>,
-    pub sleeve_length: Option<f64>,
+    pub sleeve_length: Option<String>,
     pub neck_size: Option<f64>,
     pub open_hand: Option<f64>,
     pub chest_up: Option<f64>,
     pub cuff_width: Option<f64>,
     pub cuff_size: Option<f64>,
     pub neck_width: Option<f64>,
-    pub armhole: Option<f64>,
-    /// Second armhole number when it is written as two ("22-33").
-    pub armhole_second: Option<f64>,
+    pub armhole: Option<String>,
     pub fo_width: Option<f64>,
     pub fo: Option<f64>,
-    pub bottom: Option<f64>,
+    pub bottom: Option<String>,
     pub bottom_fold: Option<f64>,
     pub full_body: Option<f64>,
-    pub sleeve_half: Option<f64>,
+    pub sleeve_half: Option<String>,
     pub open_fold: Option<f64>,
     pub front_pocket_length: Option<f64>,
     pub front_pocket_length_by_width: Option<String>,
@@ -132,22 +130,20 @@ pub struct CreateMeasurementInput {
     pub hip: Option<f64>,
     pub shoulder: Option<f64>,
     pub shoulder_down: Option<f64>,
-    pub sleeve_length: Option<f64>,
+    pub sleeve_length: Option<String>,
     pub neck_size: Option<f64>,
     pub open_hand: Option<f64>,
     pub chest_up: Option<f64>,
     pub cuff_width: Option<f64>,
     pub cuff_size: Option<f64>,
     pub neck_width: Option<f64>,
-    pub armhole: Option<f64>,
-    /// Second armhole number when it is written as two ("22-33").
-    pub armhole_second: Option<f64>,
+    pub armhole: Option<String>,
     pub fo_width: Option<f64>,
     pub fo: Option<f64>,
-    pub bottom: Option<f64>,
+    pub bottom: Option<String>,
     pub bottom_fold: Option<f64>,
     pub full_body: Option<f64>,
-    pub sleeve_half: Option<f64>,
+    pub sleeve_half: Option<String>,
     pub open_fold: Option<f64>,
     pub front_pocket_length: Option<f64>,
     pub front_pocket_length_by_width: Option<String>,
@@ -161,6 +157,10 @@ pub struct CreateMeasurementInput {
 pub struct CreateCustomerInput {
     pub name: String,
     pub mobile_no: String,
+    /// A number chosen by staff (e.g. the one on a customer's old card).
+    /// Omitted, the next free number is assigned. Fixed once saved.
+    #[serde(default)]
+    pub customer_number: Option<i64>,
     #[serde(default = "default_whatsapp_notifications_enabled")]
     pub whatsapp_notifications_enabled: bool,
     pub address: Option<String>,
@@ -206,12 +206,6 @@ pub fn validate_measurement(measurement: &CreateMeasurementInput) -> Result<(), 
         ));
     }
 
-    if measurement.armhole_second.is_some() && measurement.armhole.is_none() {
-        return Err(AppError::BadRequest(
-            "enter the first armhole number before the second".to_string(),
-        ));
-    }
-
     let fit = measurement.fit.as_deref().unwrap_or("");
     if fit.trim().is_empty() {
         return Err(AppError::BadRequest(
@@ -246,7 +240,6 @@ mod tests {
             cuff_size: None,
             neck_width: None,
             armhole: None,
-            armhole_second: None,
             fo_width: None,
             fo: None,
             bottom: None,
@@ -303,7 +296,7 @@ mod tests {
             "front_height": 152.5, "back_height": null, "chest": 108.0, "waist": null,
             "hip": null, "shoulder": null, "shoulder_down": null, "sleeve_length": null, "neck_size": null,
             "open_hand": null, "chest_up": null,
-            "cuff_width": null, "cuff_size": null, "neck_width": null, "armhole": null, "armhole_second": null,
+            "cuff_width": null, "cuff_size": null, "neck_width": null, "armhole": null,
             "fo_width": null, "fo": null, "bottom": null, "bottom_fold": null, "full_body": null,
             "sleeve_half": null, "open_fold": null,
             "front_pocket_length": null,

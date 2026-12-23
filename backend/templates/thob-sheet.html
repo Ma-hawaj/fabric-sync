@@ -1,0 +1,67 @@
+{#- The front+back thobe drawing with its measurements, shared by the order sheet
+   and the repair slip. Pair it with thob-sheet.css inside the page's <style>.
+   Needs the thob_* geometry (document.rs `thobe_drawing`) and `thob_values`
+   (field key → display value). Optional `thob_changes` (field key → before,
+   after) highlights a slot's new value and strikes the old one beneath it. -#}
+{%- macro thobe_ellipse(e) -%}
+  <ellipse class="thob-garment" cx="{{ e.cx }}" cy="{{ e.cy }}" rx="{{ e.rx }}" ry="{{ e.ry }}"{% if e.transform %} transform="{{ e.transform }}"{% endif %}{% if e.stroke_width %} stroke-width="{{ e.stroke_width }}"{% endif %} />
+{%- endmacro -%}
+{%- macro thob_value_text(value) -%}
+  {#- Vulgar-fraction glyphs (½ ¼ ¾ …) are drawn far smaller than digits; enlarge them so "16 ½" doesn't read as "16". -#}
+  {%- for ch in value | list -%}
+    {%- if ch in '½¼¾⅛⅜⅝⅞⅓⅔' -%}<tspan class="thob-frac">{{ ch }}</tspan>{%- else -%}{{ ch }}{%- endif -%}
+  {%- endfor -%}
+{%- endmacro -%}
+<svg class="thob-svg" viewBox="{{ thob_viewbox }}" role="img" aria-label="Thobe measurement sheet">
+<g>
+  {%- for e in thob_front_ellipses %}
+    {{ thobe_ellipse(e) }}
+  {%- endfor %}
+  {%- for p in thob_front_paths %}
+    <path class="thob-garment" d="{{ p.d }}"{% if p.grey %} stroke="#999" stroke-width="0.8"{% endif %} />
+  {%- endfor %}
+  {%- for e in thob_back_ellipses %}
+    {%- if not e.show_when %}
+      {{ thobe_ellipse(e) }}
+    {%- elif thob_values[e.show_when] is defined and thob_values[e.show_when] is not none and thob_values[e.show_when] != '' %}
+      {{ thobe_ellipse(e) }}
+    {%- endif %}
+  {%- endfor %}
+  {%- for p in thob_back_paths %}
+    <path class="thob-garment" d="{{ p.d }}"{% if p.dashed %} stroke-dasharray="6 3" stroke-width="1"{% endif %} />
+  {%- endfor %}
+</g>
+<g>
+  {%- for d in thob_dims %}
+    <path class="thob-dim" d="{{ d }}" />
+  {%- endfor %}
+  {%- for d in thob_arrows %}
+    <path class="thob-arrow" d="{{ d }}" />
+  {%- endfor %}
+</g>
+{#- Enlarges every measurement number on the sheet, keeping each slot's relative size. #}
+{%- set value_scale = 1.2 %}
+{#- Print-only nudges (viewBox units) for neighbours the larger numbers would otherwise run together. #}
+{%- set slot_dx = {'neckSize': -14, 'shoulderF': 14} %}
+<g font-family="Arial, sans-serif" direction="ltr">
+  {%- for slot in thob_slots %}
+    {%- set change = thob_changes[slot.key] if thob_changes is defined %}
+    {%- set value = change.after if change else thob_values[slot.key] %}
+    {%- set x = slot.x + (slot_dx[slot.id] or 0) %}
+    {%- set size = (slot.size * value_scale) | round(1) %}
+    {%- if value is defined and value is not none and value != '' %}
+      <g>
+        <title>{{ slot.label }}</title>
+        <text x="{{ x }}" y="{{ slot.y }}" font-size="{{ size }}" text-anchor="middle" class="thob-value thob-halo{% if change %} thob-halo-changed{% endif %}">{{ thob_value_text(value) }}</text>
+        {%- if change %}
+        {%- set before_size = (size * 0.8) | round(1) %}
+        {%- set before_y = (slot.y + size * 0.95) | round(1) %}
+        <text x="{{ x }}" y="{{ before_y }}" font-size="{{ before_size }}" text-anchor="middle" class="thob-value thob-halo">{{ thob_value_text(change.before) }}</text>
+        <text x="{{ x }}" y="{{ before_y }}" font-size="{{ before_size }}" text-anchor="middle" class="thob-before">{{ thob_value_text(change.before) }}</text>
+        {%- endif %}
+        <text x="{{ x }}" y="{{ slot.y }}" font-size="{{ size }}" text-anchor="middle" class="thob-value">{{ thob_value_text(value) }}</text>
+      </g>
+    {%- endif %}
+  {%- endfor %}
+</g>
+</svg>

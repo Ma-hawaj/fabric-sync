@@ -64,8 +64,20 @@ pub struct UpdateDesignOptionInput {
     pub sort_order: Option<i32>,
     pub is_active: Option<bool>,
     pub is_default: Option<bool>,
-    #[serde(default)]
+    // Plain `Option<Option<_>>` would read `null` as the outer `None` (serde
+    // treats null as a missing Option), so "remove the image" would be
+    // silently ignored. Wrapping whatever is present in `Some` keeps the three
+    // states apart; `default` covers the key being absent.
+    #[serde(default, deserialize_with = "present")]
     pub image_data_url: Option<Option<String>>,
+}
+
+fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::<T>::deserialize(deserializer).map(Some)
 }
 
 /// Body of PUT /design-options/order: every option in `category` — retired
@@ -88,4 +100,25 @@ pub struct DesignAsset {
     pub label: String,
     pub image: Option<Vec<u8>>,
     pub image_mime: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn update_input_tells_an_absent_image_from_a_cleared_one() {
+        let parse = |value| serde_json::from_value::<UpdateDesignOptionInput>(value).unwrap();
+
+        assert_eq!(parse(json!({ "label": "A" })).image_data_url, None);
+        assert_eq!(
+            parse(json!({ "imageDataUrl": null })).image_data_url,
+            Some(None)
+        );
+        assert_eq!(
+            parse(json!({ "imageDataUrl": "data:image/png;base64,AA==" })).image_data_url,
+            Some(Some("data:image/png;base64,AA==".to_string()))
+        );
+    }
 }

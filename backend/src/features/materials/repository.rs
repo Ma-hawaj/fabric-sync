@@ -34,6 +34,11 @@ const SPEC: ListSpec = ListSpec {
             COALESCE(m.normal_price, f.normal_price)::float8 AS normal_price,
             COALESCE(m.large_price, f.large_price)::float8 AS large_price,
             (m.family_id IS NOT NULL AND m.normal_price IS NOT NULL) AS price_overridden,
+            -- What the inventory table's name search reads for one colour:
+            -- its family's name, its own name and its SKU (`GROUP_SPEC`'s
+            -- `search_text` is the same per family). The export re-checks
+            -- each colour of a matched family against it.
+            concat_ws(' ', f.name, m.name, m.sku) AS search_text,
             COALESCE(sum(ms.quantity), 0)::float8 AS total_quantity,
             -- Low when any location is at or below its own reorder level.
             COALESCE(bool_or(ms.quantity <= ms.reorder_level), false) AS low_stock,
@@ -69,6 +74,10 @@ const SPEC: ListSpec = ListSpec {
         ("unit", ColumnDef::new("unit", ColumnKind::Text)),
         ("familyId", ColumnDef::new("family_id", ColumnKind::Uuid)),
         ("family", ColumnDef::new("family", ColumnKind::Text)),
+        (
+            "searchText",
+            ColumnDef::new("search_text", ColumnKind::Text),
+        ),
         (
             "normalPrice",
             ColumnDef::new("normal_price", ColumnKind::Number),
@@ -386,7 +395,7 @@ pub async fn effective_prices(
 /// lock the stock rows in opposite orders and deadlock; holding this lock
 /// first makes them queue instead. NO KEY UPDATE still lets invoices take
 /// foreign-key share locks on the material row. `None` means no such material.
-async fn lock_material(
+pub(crate) async fn lock_material(
     tx: &mut sqlx::PgTransaction<'_>,
     material_id: Uuid,
 ) -> Result<Option<Uuid>, sqlx::Error> {

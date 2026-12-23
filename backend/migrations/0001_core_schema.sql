@@ -16,15 +16,62 @@ CREATE TABLE branch (
 
 CREATE TABLE customers (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
-    -- Staff quote C-<number>; UUIDs remain relational keys. Imports may
-    -- override the identity with the customer's latest legacy Measurement No.
-    customer_number BIGINT GENERATED ALWAYS AS IDENTITY UNIQUE,
+    -- Staff quote C-<number>; UUIDs remain relational keys. Assigned by the
+    -- insert trigger below; imports may supply the customer's latest legacy
+    -- Measurement No instead.
+    customer_number BIGINT NOT NULL UNIQUE,
     name TEXT NOT NULL,
     mobile_no TEXT NOT NULL,
     address TEXT,
     whatsapp_notifications_enabled BOOLEAN NOT NULL DEFAULT TRUE,
     UNIQUE (name, mobile_no)
 );
+
+-- Customer numbers come from a counter row rather than a sequence, as invoice
+-- numbers do. A sequence never gives a value back, so every insert that rolled
+-- back (an invoice for a new customer refused later in its transaction, a
+-- duplicate name + phone) would skip a number; the counter is updated inside
+-- the inserting transaction, so a rollback returns it. Concurrent customer
+-- creations serialise on the row until they commit, so it is a lock: a
+-- transaction that may create a customer takes it before any other lock
+-- (`customers::repository::lock_customer_numbers`, and first in the importer).
+CREATE TABLE customer_number_counter (
+    -- One row; the constant key keeps a second from being added.
+    id BOOLEAN PRIMARY KEY DEFAULT TRUE CHECK (id),
+    last_number BIGINT NOT NULL DEFAULT 0 CHECK (last_number >= 0)
+);
+INSERT INTO customer_number_counter DEFAULT VALUES;
+
+-- An explicit number (imports) is kept, and the counter moves up to it so the
+-- app carries on from there.
+CREATE FUNCTION assign_customer_number() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.customer_number IS NULL THEN
+        UPDATE customer_number_counter SET last_number = last_number + 1
+        RETURNING last_number INTO NEW.customer_number;
+    ELSE
+        UPDATE customer_number_counter
+        SET last_number = GREATEST(last_number, NEW.customer_number);
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER customers_assign_number BEFORE INSERT ON customers
+    FOR EACH ROW EXECUTE FUNCTION assign_customer_number();
+
+-- The number is the customer's permanent identity: printed on measurement IDs
+-- (C-6216-001) and quoted by staff.
+CREATE FUNCTION preserve_customer_number() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.customer_number IS DISTINCT FROM OLD.customer_number THEN
+        RAISE EXCEPTION 'customer numbers cannot be changed'
+            USING ERRCODE = 'check_violation';
+    END IF;
+    RETURN NEW;
+END $$;
+
+CREATE TRIGGER customers_preserve_number BEFORE UPDATE OF customer_number ON customers
+    FOR EACH ROW EXECUTE FUNCTION preserve_customer_number();
 
 -- A fabric family ("Zabrjad") groups the colours of one fabric ("Zabrjad 1",
 -- "Zabrjad 2", ...) and owns the junior/normal/large price they share.
@@ -186,23 +233,24 @@ CREATE TABLE measurements (
     hip NUMERIC(7, 3),
     shoulder NUMERIC(7, 3),
     shoulder_down NUMERIC(7, 3),
-    sleeve_length NUMERIC(7, 3),
+    -- Free text: the sheet writes two sleeves ("26/26 ½") or notes.
+    sleeve_length TEXT,
     neck_size NUMERIC(7, 3),
     open_hand NUMERIC(7, 3),
     chest_up NUMERIC(7, 3),
     cuff_width NUMERIC(7, 3),
     cuff_size NUMERIC(7, 3),
     neck_width NUMERIC(7, 3),
-    armhole NUMERIC(7, 3),
-    -- Armhole is sometimes written as two numbers ("22-33"); this is the
-    -- optional second one.
-    armhole_second NUMERIC(7, 3),
+    -- Free text: armholes are sometimes written as two numbers ("22 - 33").
+    armhole TEXT,
     fo_width NUMERIC(7, 3),
     fo NUMERIC(7, 3),
-    bottom NUMERIC(7, 3),
+    -- Free text: bottom widths are often written as sums ("30 + 5 ½").
+    bottom TEXT,
     bottom_fold NUMERIC(7, 3),
     full_body NUMERIC(7, 3),
-    sleeve_half NUMERIC(7, 3),
+    -- Free text: written as a range ("7 - 17 ½").
+    sleeve_half TEXT,
     open_fold NUMERIC(7, 3),
     front_pocket_length NUMERIC(7, 3),
     front_pocket_length_by_width TEXT,
@@ -215,6 +263,9 @@ CREATE TABLE measurements (
     -- new write has to set them (see validate_measurement).
     type TEXT CHECK (type IN ('body', 'thobe', 'sample')),
     fit TEXT,
+    -- Free-form remarks. The legacy import keeps what a cell said before it
+    -- was reduced to a number here (e.g. a sleeve half written "7 - 17 ½").
+    notes TEXT,
     CONSTRAINT measurements_number_positive CHECK (measurement_number > 0),
     CONSTRAINT measurements_customer_number_key UNIQUE (customer_id, measurement_number)
 );
@@ -504,12 +555,32 @@ CREATE TABLE user_preferences (
 -- consumed by a tailoring order. A product carries a list price because it
 -- sells at one; an order's price is typed in per line instead. Deactivating a
 -- product retires it without disturbing the invoice lines that reference it.
+--
+-- Sizes and colours of one product ("Shemagh S", "Shemagh M", …) are separate
+-- products — each has its own SKU, stock, stock history and stocktake line —
+-- grouped by a `product_families` row, like material colours by
+-- `material_families`. The family owns the price; a variant's own
+-- `unit_price` is an optional override, so the price it sells at is
+-- COALESCE(variant, family). A package can offer "any variant of" a family.
+CREATE TABLE product_families (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    name TEXT NOT NULL CHECK (btrim(name) <> ''),
+    unit_price NUMERIC(10, 2) NOT NULL CHECK (unit_price >= 0)
+);
+
+-- One family per name, ignoring case, as for material families.
+CREATE UNIQUE INDEX product_families_name_key ON product_families (lower(name));
+
 CREATE TABLE products (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     name TEXT NOT NULL,
     sku TEXT UNIQUE,
-    unit_price NUMERIC(10, 2) NOT NULL DEFAULT 0,
-    is_active BOOLEAN NOT NULL DEFAULT TRUE
+    -- NULL for a family variant without its own price; an ungrouped product
+    -- always prices itself.
+    family_id UUID REFERENCES product_families(id),
+    unit_price NUMERIC(10, 2) CHECK (unit_price >= 0),
+    is_active BOOLEAN NOT NULL DEFAULT TRUE,
+    CHECK (unit_price IS NOT NULL OR family_id IS NOT NULL)
 );
 
 -- Mirrors material_stock: a product can sit at more than one location, with
@@ -523,12 +594,18 @@ CREATE TABLE product_stock (
     UNIQUE (product_id, branch_id)
 );
 
+-- One item of a package: either an exact product, or any variant of a
+-- product family, chosen when the package is sold (a quantity of 2 may be
+-- split across sizes).
 CREATE TABLE package_products (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
     package_id UUID NOT NULL REFERENCES packages(id),
-    product_id UUID NOT NULL REFERENCES products(id),
+    product_id UUID REFERENCES products(id),
+    family_id UUID REFERENCES product_families(id),
     quantity NUMERIC(10, 2) NOT NULL CHECK (quantity > 0),
-    UNIQUE (package_id, product_id)
+    CHECK ((product_id IS NULL) <> (family_id IS NULL)),
+    UNIQUE (package_id, product_id),
+    UNIQUE (package_id, family_id)
 );
 
 -- Stored value. `balance` is decremented as the card is spent across invoices,
@@ -595,6 +672,11 @@ CREATE TABLE invoice_items (
     -- Set on the product lines a package expanded into.
     invoice_package_id UUID REFERENCES invoice_packages(id)
         CHECK (invoice_package_id IS NULL OR kind = 'product'),
+    -- On a packaged line that filled an "any variant of" item: the family it
+    -- was chosen from, so an edit can swap it for another variant (a size
+    -- exchange) while keeping the package as sold.
+    package_family_id UUID REFERENCES product_families(id)
+        CHECK (package_family_id IS NULL OR invoice_package_id IS NOT NULL),
     CHECK (
         (kind = 'product' AND product_id IS NOT NULL AND gift_card_id IS NULL AND material_id IS NULL)
         OR (kind = 'gift_card' AND gift_card_id IS NOT NULL AND product_id IS NULL AND material_id IS NULL)
@@ -710,6 +792,82 @@ CREATE TABLE invoice_return_lines (
     UNIQUE (return_id, item_id)
 );
 
+-- A stocktake: one location's stock counted over as long as it takes, then
+-- applied in one go. Counts are saved as they are entered (stocktake_lines
+-- below), so a refresh or an expired login loses nothing and several people
+-- can count the same location. A location has at most one open stocktake at a
+-- time (the partial unique index below): two drafts would count the same items
+-- independently and whichever was confirmed second would silently overwrite
+-- the first; people splitting a location count into the same draft instead.
+--
+-- Confirmed and abandoned stocktakes are kept as the record of the count.
+-- `sheet_items`, `counted_lines` and `adjusted_lines` are filled at confirm,
+-- so a closed stocktake's progress no longer moves as the catalog changes.
+CREATE TABLE stocktakes (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    branch_id UUID NOT NULL REFERENCES branch(id),
+    status TEXT NOT NULL DEFAULT 'open'
+        CHECK (status IN ('open', 'confirmed', 'abandoned')),
+    note TEXT CHECK (length(note) <= 1000),
+    started_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    started_by_id TEXT,
+    started_by_name TEXT,
+    closed_at TIMESTAMPTZ,
+    closed_by_id TEXT,
+    closed_by_name TEXT,
+    sheet_items INTEGER,
+    counted_lines INTEGER,
+    adjusted_lines INTEGER,
+    CHECK ((status = 'open') = (closed_at IS NULL)),
+    CHECK ((status = 'confirmed') = (counted_lines IS NOT NULL))
+);
+
+-- One line per counted item: recounting replaces the line. `counted_at` is
+-- `clock_timestamp()`, the same clock as stock_movements.created_at, taken
+-- while the stock row is share-locked — so every movement of that item at
+-- that location is unambiguously before or after the count. Confirm sets the
+-- quantity to `counted_quantity` plus the movements after `counted_at`, which
+-- is what lets a count taken days earlier still be applied correctly.
+-- `system_quantity` is what the system held when the item was counted, for
+-- the variance staff see. `movements_after` and `adjustment` record what
+-- confirm did (NULL until then; `adjustment` 0 means the count matched).
+CREATE TABLE stocktake_lines (
+    id UUID PRIMARY KEY DEFAULT uuidv7(),
+    stocktake_id UUID NOT NULL REFERENCES stocktakes(id),
+    material_id UUID REFERENCES materials(id),
+    product_id UUID REFERENCES products(id),
+    counted_quantity NUMERIC(10, 2) NOT NULL CHECK (counted_quantity >= 0),
+    system_quantity NUMERIC(10, 2) NOT NULL,
+    counted_at TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp(),
+    counted_by_id TEXT,
+    counted_by_name TEXT,
+    movements_after NUMERIC(10, 2),
+    adjustment NUMERIC(10, 2),
+    CHECK ((material_id IS NULL) <> (product_id IS NULL)),
+    CHECK ((movements_after IS NULL) = (adjustment IS NULL)),
+    UNIQUE (stocktake_id, material_id),
+    UNIQUE (stocktake_id, product_id)
+);
+
+-- Every save or clear of an item's count on a stocktake takes the next
+-- value of one sequence, kept here per item (a clear deletes the line, so the
+-- version can't live on it). Saves and clears of one item are serialised
+-- (an advisory lock on the pair), so versions follow commit order: the sheet
+-- returns each item's version, and a client tells a stale read (older than
+-- its own latest save), its own save, and someone else's later save or clear
+-- apart by comparing versions — no clocks involved.
+CREATE SEQUENCE stocktake_item_version_seq;
+
+CREATE TABLE stocktake_item_versions (
+    stocktake_id UUID NOT NULL REFERENCES stocktakes(id),
+    material_id UUID REFERENCES materials(id),
+    product_id UUID REFERENCES products(id),
+    version BIGINT NOT NULL,
+    CHECK ((material_id IS NULL) <> (product_id IS NULL)),
+    UNIQUE (stocktake_id, material_id),
+    UNIQUE (stocktake_id, product_id)
+);
+
 -- The stock ledger: an append-only history of every change to
 -- material_stock/product_stock quantities. It is written by a trigger on the
 -- two stock tables (0003_readiness_and_revisions.sql) rather than by each code
@@ -735,7 +893,7 @@ CREATE TABLE stock_movements (
     balance NUMERIC(10, 2) NOT NULL,
     reason TEXT NOT NULL CHECK (reason IN (
         'opening', 'receipt', 'sale', 'sale_edit', 'return', 'cancellation',
-        'transfer_out', 'transfer_in', 'adjustment', 'other'
+        'transfer_out', 'transfer_in', 'adjustment', 'stocktake', 'other'
     )),
     invoice_id UUID REFERENCES invoices(id),
     invoice_item_id UUID,
@@ -743,6 +901,8 @@ CREATE TABLE stock_movements (
     return_line_id UUID REFERENCES invoice_return_lines(id),
     -- Both legs of a transfer share one id; there is no transfers table.
     transfer_id UUID,
+    -- Set on reason 'stocktake': the confirmed stocktake that wrote it.
+    stocktake_id UUID REFERENCES stocktakes(id),
     actor_id TEXT,
     actor_name TEXT,
     note TEXT,

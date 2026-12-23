@@ -14,7 +14,9 @@ export const packageFormSchema = z
     products: z.array(
       z.object({
         key: z.string(),
+        kind: z.enum(['product', 'family']),
         productId: z.string(),
+        familyId: z.string(),
         quantity: numberInputSchema,
       }),
     ),
@@ -54,17 +56,36 @@ export const packageFormSchema = z
 
     const seen = new Set<string>()
     value.products.forEach((line, index) => {
-      if (!line.productId) {
-        issue('Pick a product.', ['products', index, 'productId'])
-      } else if (seen.has(line.productId)) {
-        issue('Each product can only be added once.', [
+      const family = line.kind === 'family'
+      const field = family ? 'familyId' : 'productId'
+      const id = family ? line.familyId : line.productId
+      if (!id) {
+        issue(family ? 'Pick a product family.' : 'Pick a product.', [
           'products',
           index,
-          'productId',
+          field,
         ])
+      } else if (seen.has(id)) {
+        issue(
+          family
+            ? 'Each family can only be added once.'
+            : 'Each product can only be added once.',
+          ['products', index, field],
+        )
       }
-      seen.add(line.productId)
-      if (line.quantity === '' || line.quantity < 0.01) {
+      seen.add(id)
+      if (
+        family &&
+        line.quantity !== '' &&
+        (!Number.isInteger(line.quantity) || line.quantity < 1)
+      ) {
+        // A size is picked per piece at the sale.
+        issue('Enter a whole number of pieces.', [
+          'products',
+          index,
+          'quantity',
+        ])
+      } else if (line.quantity === '' || line.quantity < 0.01) {
         issue('Enter a quantity greater than 0.', [
           'products',
           index,

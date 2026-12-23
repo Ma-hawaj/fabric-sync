@@ -69,4 +69,22 @@ describe('packageFormSchema', () => {
     const [tiny] = issues({ ...valid(), products: [line(0.001)] })
     expect(tiny.message).toMatch(/greater than 0/i)
   })
+
+  it('takes an "any size" item by family, in whole pieces', () => {
+    const line = (quantity: number) => ({
+      ...createEmptyPackageProduct('family'),
+      familyId: 'shemagh',
+      quantity,
+    })
+    expect(issues({ ...valid(), products: [line(2)] })).toEqual([])
+    const [half] = issues({ ...valid(), products: [line(1.5)] })
+    expect(half.message).toMatch(/whole number/i)
+    expect(half.path).toEqual(['products', 0, 'quantity'])
+    const [missing] = issues({
+      ...valid(),
+      products: [{ ...line(1), familyId: '' }],
+    })
+    expect(missing.message).toMatch(/pick a product family/i)
+    expect(missing.path).toEqual(['products', 0, 'familyId'])
+  })
 })

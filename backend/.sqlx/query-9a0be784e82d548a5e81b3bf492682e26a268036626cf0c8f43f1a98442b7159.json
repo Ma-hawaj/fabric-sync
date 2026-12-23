@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT ms.id FROM material_stock ms\n        JOIN stocktake_lines l ON l.material_id = ms.material_id AND l.stocktake_id = $1\n        WHERE ms.branch_id = $2\n        ORDER BY ms.material_id\n        FOR UPDATE OF ms\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9a0be784e82d548a5e81b3bf492682e26a268036626cf0c8f43f1a98442b7159"
+}

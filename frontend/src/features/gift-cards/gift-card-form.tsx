@@ -21,7 +21,11 @@ import {
   customerOptionLabel,
 } from '@/features/customers/lib/customer-picker'
 
-/** Issue standalone credit without creating an invoice; the server records its issuer. */
+/**
+ * Issue a free (complimentary) gift card: standalone credit with no payment
+ * and no invoice; the server records its issuer. Paid gift cards are sold on
+ * the invoice form instead.
+ */
 export function GiftCardFormPage() {
   const navigate = useNavigate()
   const createGiftCard = useCreateGiftCard()
@@ -52,12 +56,12 @@ export function GiftCardFormPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-semibold leading-tight tracking-tight">
-          Issue Gift Card
+          Issue Free Gift Card
         </h1>
         <p className="text-muted-foreground">
-          Issue credit without creating an invoice. VAT applies to the goods or
-          services when this credit is used. To sell a paid gift card, use the
-          invoice form.
+          This is for free gift cards only: it issues complimentary credit with
+          no payment and no invoice. VAT applies to the goods or services when
+          this credit is used. To sell a paid gift card, use the invoice form.
         </p>
         <p className="mt-2 text-sm text-muted-foreground">
           To replace a lost card, choose Replace card from the existing card’s
@@ -133,8 +137,8 @@ export function GiftCardFormPage() {
             label="Expires On (optional)"
           />
           <p className="text-xs text-muted-foreground">
-            Leave blank for a card that never expires. A card is still
-            redeemable on its expiry date itself.
+            Defaults to three months from today. Clear it for a card that never
+            expires. A card is still redeemable on its expiry date itself.
           </p>
         </div>
 

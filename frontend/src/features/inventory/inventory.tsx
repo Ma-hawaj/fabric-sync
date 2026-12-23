@@ -2,6 +2,7 @@ import { PermissionGuard } from '@/components/permission-guard'
 import { useMemo, useState } from 'react'
 import { getExpandedRowModel } from '@tanstack/react-table'
 import { LayersIcon, PlusIcon } from 'lucide-react'
+import { ExportMenu } from '@/components/export-menu'
 import { useDataTable } from '@/hooks/use-data-table'
 import { Button } from '@/components/ui/button'
 import { DataTable } from '@/components/data-table/data-table'
@@ -20,6 +21,7 @@ import type { ReorderItem } from '@/features/stock/components/reorder-levels-dia
 import { useAllLocations } from '@/features/locations/hooks/use-locations'
 import { useListParams } from '@/hooks/use-list-params'
 import { useInventoryGroups } from './hooks/use-inventory'
+import { useExportInventory } from './hooks/use-export-inventory'
 import { groupAsFamily, toInventoryRows } from './lib/inventory-rows'
 import type { InventoryRow, Material } from './types/inventory'
 import type { MaterialFamily } from './types/material-family'
@@ -88,6 +90,7 @@ export function InventoryPage() {
     isFetching,
   } = useInventoryGroups(searchParams)
   const rows = useMemo(() => toInventoryRows(groups), [groups])
+  const exportInventory = useExportInventory()
 
   // Paged by family: a family row expands to its colours as sub-rows in the
   // same columns. The colours arrive with the page, so expanding is instant.
@@ -124,6 +127,15 @@ export function InventoryPage() {
           </p>
         </div>
         <div className="flex gap-2">
+          <ExportMenu
+            onExport={(format) =>
+              exportInventory.mutateAsync({ searchParams, format })
+            }
+            pending={exportInventory.isPending}
+            describe={(count) =>
+              `${count.toLocaleString()} ${count === 1 ? 'material' : 'materials'}`
+            }
+          />
           <PermissionGuard method="POST" path="/materials">
             <Button variant="outline" onClick={() => setNewMaterialOpen(true)}>
               <LayersIcon className="h-4 w-4" />

@@ -52,9 +52,12 @@ pub struct ReadyCardCustomer {
     pub measurement: Option<String>,
 }
 
+/// `ready_only` narrows the garments to the orders already marked ready, for a
+/// pickup notice sent while other orders on the invoice are still in production.
 pub async fn ready_card_customers(
     db: &PgPool,
     invoice_id: Uuid,
+    ready_only: bool,
 ) -> Result<Vec<ReadyCardCustomer>, AppError> {
     Ok(sqlx::query_as(
         r#"
@@ -66,6 +69,8 @@ pub async fn ready_card_customers(
                   JOIN measurements m ON m.id = o.measurement_id
                   JOIN customers c ON c.id = m.customer_id
                  WHERE o.invoice_id = $1
+                   AND (NOT $2 OR (o.status = 'ready'
+                        AND NOT EXISTS (SELECT 1 FROM invoice_return_lines l WHERE l.order_id = o.id)))
                 UNION
                 SELECT c.name, NULL::text
                   FROM invoices i
@@ -76,11 +81,20 @@ pub async fn ready_card_customers(
         "#,
     )
     .bind(invoice_id)
+    .bind(ready_only)
     .fetch_all(db)
     .await?)
 }
 
-pub async fn customers(db: &PgPool, invoice_id: Uuid) -> Result<Vec<Customer>, AppError> {
+/// The invoice's buyer and every customer measured for one of its orders.
+/// `ready_only` keeps only the customers of orders already marked ready (plus
+/// the buyer), so a partial pickup notice doesn't reach someone whose garment
+/// is still in production.
+pub async fn customers(
+    db: &PgPool,
+    invoice_id: Uuid,
+    ready_only: bool,
+) -> Result<Vec<Customer>, AppError> {
     Ok(sqlx::query_as(
         r#"
         SELECT DISTINCT c.id,
@@ -100,11 +114,14 @@ pub async fn customers(db: &PgPool, invoice_id: Uuid) -> Result<Vec<Customer>, A
                     ON m.id = o.measurement_id
                  WHERE o.invoice_id = $1
                    AND m.customer_id = c.id
+                   AND (NOT $2 OR (o.status = 'ready'
+                        AND NOT EXISTS (SELECT 1 FROM invoice_return_lines l WHERE l.order_id = o.id)))
                )
          ORDER BY c.id
         "#,
     )
     .bind(invoice_id)
+    .bind(ready_only)
     .fetch_all(db)
     .await?)
 }
@@ -723,6 +740,28 @@ pub async fn insert_recipient(
     .bind(id)
     .bind(&recipient.mobile)
     .bind(sqlx::types::Json(&recipient.customers))
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+/// Select a number staff typed in for this preview. One already listed keeps
+/// its customers and is only selected again.
+pub async fn add_recipient(
+    conn: &mut PgConnection,
+    id: Uuid,
+    mobile: &str,
+) -> Result<(), AppError> {
+    sqlx::query(
+        r#"
+        INSERT INTO notification_recipients(notification_id,normalized_mobile,customers)
+        VALUES($1,$2,'[]')
+            ON CONFLICT(notification_id,normalized_mobile) DO UPDATE
+           SET selected = TRUE
+        "#,
+    )
+    .bind(id)
+    .bind(mobile)
     .execute(conn)
     .await?;
     Ok(())

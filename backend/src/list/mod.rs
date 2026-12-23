@@ -24,10 +24,11 @@
 mod columns;
 mod page;
 mod params;
+mod search;
 mod sql;
 
-pub use columns::{ColumnDef, ColumnKind, ListSpec};
-pub use page::{fetch_by_id, fetch_page, Page};
+pub use columns::{ColumnDef, ColumnKind, ListSpec, SearchReference, SearchSpec};
+pub use page::{fetch_by_id, fetch_page, fetch_page_on, Page};
 pub use params::ListParams;
 // Feature tests build requests the way the HTTP extractor does.
 #[cfg(test)]

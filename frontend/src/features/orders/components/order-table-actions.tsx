@@ -4,6 +4,7 @@ import {
   EyeIcon,
   FileDownIcon,
   ListChecksIcon,
+  PackageCheckIcon,
   SkipForwardIcon,
   Undo2Icon,
 } from 'lucide-react'
@@ -18,10 +19,12 @@ export function OrderTableActions({
   order,
   onManage,
   onCollect,
+  onMarkReady,
 }: {
   order: Order
   onManage: (order: Order) => void
   onCollect: (order: Order) => void
+  onMarkReady?: (order: Order) => void
 }) {
   const { record } = useRecordStage()
   const next = nextStage(order)
@@ -72,6 +75,21 @@ export function OrderTableActions({
           disabled: !last,
           onClick: () => last && void record(order, last, 'pending'),
         },
+        ...(onMarkReady
+          ? [
+              {
+                permission: { method: 'POST', path: '/orders/:id/ready' },
+                label: order.status === 'ready' ? 'Ready' : 'Mark Ready',
+                icon: PackageCheckIcon,
+                // Only an order still in production can be marked ready; a
+                // ready one is reopened from Manage Order instead.
+                disabled:
+                  order.status !== 'pending' || order.outcome !== 'active',
+                onClick: () => onMarkReady(order),
+                separatorBefore: true,
+              },
+            ]
+          : []),
         {
           permission: { method: 'POST', path: '/orders/:id/collect' },
           label: order.status === 'collected' ? 'Collected' : 'Mark Collected',
@@ -81,7 +99,7 @@ export function OrderTableActions({
             order.outcome === 'cancelled' ||
             order.outcome === 'returned',
           onClick: () => onCollect(order),
-          separatorBefore: true,
+          separatorBefore: !onMarkReady,
         },
       ]}
     />

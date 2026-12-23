@@ -1,3 +1,5 @@
+import { defaultGiftCardExpiry } from '../lib/gift-card-expiry'
+
 // A blank string means "not entered yet" for a numeric field, distinct from 0.
 export type NumberInput = number | ''
 
@@ -6,7 +8,8 @@ export interface GiftCardFormValues {
   recipientPhone: string
   amount: NumberInput
   customerId: string
-  // ISO date, or blank for a card that never expires.
+  // ISO date (prefilled three months out), or blank for a card that never
+  // expires.
   expiresOn: string
 }
 
@@ -16,6 +19,6 @@ export function createEmptyGiftCardForm(): GiftCardFormValues {
     recipientPhone: '',
     amount: '',
     customerId: '',
-    expiresOn: '',
+    expiresOn: defaultGiftCardExpiry(),
   }
 }

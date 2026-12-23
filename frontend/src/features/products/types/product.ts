@@ -16,7 +16,13 @@ export interface Product {
   sku: string | null
   // Unlike a material, a product sells at a list price — the invoice form
   // prefills a line from it rather than making staff type one in.
+  // For a family variant, its own price if it has one, else the family's.
   unitPrice: number
+  // The family this product is a size or colour of, if any.
+  familyId: string | null
+  familyName: string | null
+  // False while a variant follows its family's price.
+  priceOverridden: boolean
   isActive: boolean
   // At or below its reorder level at any location.
   lowStock: boolean

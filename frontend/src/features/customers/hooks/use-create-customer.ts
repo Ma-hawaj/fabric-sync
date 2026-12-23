@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
+import { parseCustomerNumber } from '../lib/customer-schema'
 import type { CustomerFormValues } from '../types/customer-form'
 import type { Customer } from '../types/customers'
 import type { MeasurementDraft } from '../types/measurement-form'
@@ -12,10 +13,6 @@ function blankToNull<T>(value: T | ''): T | null {
 
 // Also used by the invoice form, which snapshots a measurement per customer.
 export function measurementPayload(measurement: MeasurementDraft) {
-  // A lone second armhole number is just the armhole: the pair only exists
-  // when the first one is filled.
-  const armhole = blankToNull(measurement.armhole)
-  const armholeSecond = blankToNull(measurement.armholeSecond)
   return {
     date: measurement.date,
     type: blankToNull(measurement.type),
@@ -34,8 +31,7 @@ export function measurementPayload(measurement: MeasurementDraft) {
     cuffWidth: blankToNull(measurement.cuffWidth),
     cuffSize: blankToNull(measurement.cuffSize),
     neckWidth: blankToNull(measurement.neckWidth),
-    armhole: armhole ?? armholeSecond,
-    armholeSecond: armhole === null ? null : armholeSecond,
+    armhole: blankToNull(measurement.armhole),
     foWidth: blankToNull(measurement.foWidth),
     fo: blankToNull(measurement.fo),
     sleeveHalf: blankToNull(measurement.sleeveHalf),
@@ -55,6 +51,7 @@ export function measurementPayload(measurement: MeasurementDraft) {
 
 async function createCustomer(values: CustomerFormValues): Promise<Customer> {
   const { data } = await apiClient.post<Customer>('/customers', {
+    customerNumber: parseCustomerNumber(values.customerNumber),
     name: values.name,
     mobileNo: values.mobileNo,
     whatsappNotificationsEnabled: values.whatsappNotificationsEnabled,

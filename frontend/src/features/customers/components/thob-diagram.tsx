@@ -1,5 +1,4 @@
 import { cn } from '@/lib/utils'
-import { withPairedValues } from '../data/measurement-fields'
 import type { MeasurementFieldName } from '../data/measurement-fields'
 import { formatMeasurement } from '../lib/format-measurement'
 
@@ -215,9 +214,6 @@ export const THOBE_FIELDS = THOBE_VALUE_SLOTS.filter(
 
 export const THOBE_VIEWBOX = '0 -32 800 667'
 
-/** Fill colour for the dimension arrowheads. */
-export const THOBE_ARROW_FILL = '#222'
-
 export interface GarmentPath {
   d: string
   grey?: boolean
@@ -387,11 +383,7 @@ export function ThobDiagram({
   stroke = 'currentColor',
   className,
 }: ThobDiagramProps) {
-  // A pair (armhole "22-33") prints both numbers in its one slot.
-  const m = withPairedValues(values) as Record<
-    string,
-    string | number | null | undefined
-  >
+  const m = values as Record<string, string | number | null | undefined>
   const isRecorded = (key: string) => {
     const v = m[key]
     return v !== undefined && v !== null && v !== ''

@@ -26,10 +26,12 @@ export function InvoiceOrderBreakdown({
   invoiceId,
   onManageOrder,
   onCollectOrder,
+  onMarkOrderReady,
 }: {
   invoiceId: string
   onManageOrder: (order: Order) => void
   onCollectOrder: (order: Order) => void
+  onMarkOrderReady?: (order: Order) => void
 }) {
   const params = new URLSearchParams({
     filters: JSON.stringify([
@@ -175,6 +177,7 @@ export function InvoiceOrderBreakdown({
                         order={order}
                         onManage={onManageOrder}
                         onCollect={onCollectOrder}
+                        onMarkReady={onMarkOrderReady}
                       />
                     </TableCell>
                   </TableRow>

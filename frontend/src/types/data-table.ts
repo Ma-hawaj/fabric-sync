@@ -19,6 +19,12 @@ declare module '@tanstack/react-table' {
     align?: 'start' | 'end'
     placeholder?: string
     variant?: FilterVariant
+    /**
+     * The operators this column may be filtered with, when not every one of
+     * its variant's is meaningful (the All fields search has no "is empty").
+     * Omitted means all of them.
+     */
+    operators?: FilterOperator[]
     options?: Option[]
     range?: [number, number]
     unit?: string

@@ -22,6 +22,9 @@ import { NotificationDialog } from '@/features/notifications/notification-dialog
 import { useAuth } from '@/lib/auth'
 import { canAccess } from '@/lib/permissions'
 import { AsyncCombobox } from '@/components/form/async-combobox'
+import { useApplicableDefaultLocation } from '@/features/locations/hooks/use-default-location'
+import { ORDER_RECEIVING_FILTERS } from '@/features/locations/lib/location-filters'
+import type { Location } from '@/features/locations/types/location'
 import { useCreateRepair } from '../hooks/use-create-repair'
 import {
   EMPTY_GARMENT,
@@ -79,6 +82,16 @@ export function LogRepairDialog({
   const [previewInvoiceId, setPreviewInvoiceId] = useState<string | null>(null)
   const [paid, setPaid] = useState('')
   const [paymentType, setPaymentType] = useState<PaymentType | ''>('')
+  // Where the repair is handled — the garment may come back to a different
+  // branch from the one that sold it. Starts at the staff member's own branch,
+  // else the branch the order was collected from.
+  const defaultBranch = useApplicableDefaultLocation('receiving')
+  const originalBranchId =
+    order?.collectionMethod === 'delivery'
+      ? null
+      : (order?.receivingLocationId ?? null)
+  const initialBranchId = defaultBranch?.id ?? originalBranchId
+  const [branchId, setBranchId] = useState<string | null>(initialBranchId)
   // The garment being logged first, then any others brought back with it. All
   // are edited through the same card.
   const [others, setOthers] = useState<Order[]>([])
@@ -95,6 +108,7 @@ export function LogRepairDialog({
   React.useEffect(() => {
     setPaid('')
     setPaymentType('')
+    setBranchId(initialBranchId)
     setOthers([])
     setDrafts({})
     setUpdateMeasurement(false)
@@ -102,7 +116,14 @@ export function LogRepairDialog({
     resetMeasurement({
       measurement: measurementFromSnapshot(order?.measurement ?? null),
     })
+    // Only a new order restarts the booking; a late-loading default branch
+    // must not overwrite a branch staff already picked.
   }, [order?.id, resetMeasurement])
+
+  // The staff default may arrive after the dialog opens.
+  React.useEffect(() => {
+    if (defaultBranch) setBranchId((current) => current ?? defaultBranch.id)
+  }, [defaultBranch])
 
   const draftOf = (id: string) => drafts[id] ?? EMPTY_GARMENT
   const patchDraft = (id: string, patch: Partial<GarmentDraft>) =>
@@ -128,7 +149,13 @@ export function LogRepairDialog({
     toCents(paidNow.parsed) <= toCents(chargeNow)
 
   const handleConfirm = async () => {
-    if (!order || !reasonsFilled || createRepair.isPending || !paymentValid)
+    if (
+      !order ||
+      !reasonsFilled ||
+      !branchId ||
+      createRepair.isPending ||
+      !paymentValid
+    )
       return
 
     // One measurement update covers the customer, whichever garments came in.
@@ -164,6 +191,7 @@ export function LogRepairDialog({
       paymentType: paidNow.needsMethod
         ? (paymentType as PaymentType)
         : undefined,
+      branchId,
     })
     toast.promise(pending, {
       loading: 'Logging repair...',
@@ -362,6 +390,40 @@ export function LogRepairDialog({
                     )}
                   </div>
 
+                  <div className="space-y-2">
+                    <Label htmlFor="repair-branch">Repair branch</Label>
+                    <AsyncCombobox<Location>
+                      id="repair-branch"
+                      endpoint="/locations"
+                      queryKey="repair-branch"
+                      searchField="name"
+                      filters={ORDER_RECEIVING_FILTERS}
+                      toOption={(location) => ({
+                        value: location.id,
+                        label: location.name,
+                      })}
+                      getValueLabel={(id) =>
+                        id === defaultBranch?.id
+                          ? defaultBranch.name
+                          : id === order.receivingLocationId
+                            ? order.receivingLocation
+                            : null
+                      }
+                      value={branchId}
+                      onValueChange={setBranchId}
+                      placeholder="Search branch..."
+                      emptyMessage="No active order-receiving branches found."
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      The repair invoice is issued here and the customer
+                      collects here
+                      {order.receivingLocation &&
+                      branchId !== order.receivingLocationId
+                        ? ` — the order was collected from ${order.receivingLocation}.`
+                        : '.'}
+                    </p>
+                  </div>
+
                   <RepairPaymentFields
                     idPrefix="repair-paid"
                     label="Paid Now"
@@ -392,6 +454,7 @@ export function LogRepairDialog({
               disabled={
                 !order ||
                 !reasonsFilled ||
+                !branchId ||
                 createRepair.isPending ||
                 !paymentValid
               }

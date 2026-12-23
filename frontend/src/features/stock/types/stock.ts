@@ -13,6 +13,7 @@ export type StockReason =
   | 'transfer_out'
   | 'transfer_in'
   | 'adjustment'
+  | 'stocktake'
   | 'other'
 
 /** One row of the append-only stock ledger. */
@@ -39,6 +40,8 @@ export interface StockMovement {
   orderId: string | null
   returnLineId: string | null
   transferId: string | null
+  /** The confirmed stocktake behind a `stocktake` movement. */
+  stocktakeId: string | null
   actorId: string | null
   actorName: string | null
   note: string | null

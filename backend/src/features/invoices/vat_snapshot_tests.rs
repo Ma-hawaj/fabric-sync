@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use sqlx::PgPool;
 use uuid::Uuid;
 
-async fn state(pool: &PgPool, rate: &str, urgency: &str) -> AppState {
+pub(super) async fn state(pool: &PgPool, rate: &str, urgency: &str) -> AppState {
     let mut config = Config::from_env();
     config.zitadel_project_id = Some("test-project".into());
     config.zitadel_organization_id = Some("test-org".into());
@@ -26,11 +26,11 @@ async fn state(pool: &PgPool, rate: &str, urgency: &str) -> AppState {
     AppState::new(config, pool.clone(), auth, users)
 }
 
-fn input(value: Value) -> CreateInvoiceInput {
+pub(super) fn input(value: Value) -> CreateInvoiceInput {
     serde_json::from_value(value).unwrap()
 }
 
-async fn fixture(pool: &PgPool) -> (Uuid, Value) {
+pub(super) async fn fixture(pool: &PgPool) -> (Uuid, Value) {
     let branch: Uuid = sqlx::query_scalar(
         "INSERT INTO branch(name,receives_orders,holds_stock,produces_orders) VALUES('Workshop',true,true,true) RETURNING id",
     )

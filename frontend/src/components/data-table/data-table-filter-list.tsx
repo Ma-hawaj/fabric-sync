@@ -53,7 +53,7 @@ import { dataTableConfig } from '@/config/data-table'
 import { useDebouncedInput } from '@/hooks/use-debounced-input'
 import {
   getDefaultFilterOperator,
-  getFilterOperators,
+  getColumnFilterOperators,
   getFilterValueForOperator,
 } from '@/lib/data-table'
 import { formatDate } from '@/lib/format'
@@ -371,9 +371,10 @@ function DataTableFilterItem<TData>({
   const inputId = `${filterItemId}-input`
 
   const columnMeta = column?.columnDef.meta
-  const filterOperators = getFilterOperators(filter.variant).filter(
-    (operator) => operator.value !== 'isRelativeToToday',
-  )
+  const filterOperators = getColumnFilterOperators(
+    filter.variant,
+    columnMeta?.operators,
+  ).filter((operator) => operator.value !== 'isRelativeToToday')
 
   const onItemKeyDown = React.useCallback(
     (event: React.KeyboardEvent<HTMLDivElement>) => {

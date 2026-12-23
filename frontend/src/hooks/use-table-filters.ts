@@ -46,15 +46,19 @@ export function useTableFilters<TData>(
         | ((
             previous: ExtendedColumnFilter<TData>[],
           ) => ExtendedColumnFilter<TData>[]),
+      // Typing replaces the history entry; a deliberate jump (a preset chip)
+      // can push one so Back returns to where it came from.
+      options?: { history?: 'push' | 'replace' },
     ) => {
       const next =
         typeof update === 'function' ? update(latest.current) : (update ?? [])
       latest.current = next
-      void setPage(1)
+      void setPage(1, options)
       void setLegacy(
         Object.fromEntries(Object.keys(parsers).map((key) => [key, null])),
+        options,
       )
-      return setRules(next)
+      return setRules(next, options)
     },
     [parsers, setLegacy, setPage, setRules],
   )

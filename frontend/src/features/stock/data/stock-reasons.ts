@@ -13,6 +13,7 @@ export const STOCK_REASON_LABELS: Record<StockReason, string> = {
   // Remove Stock and a storage-sheet import that corrects a quantity in
   // either direction.
   adjustment: 'Adjustment',
+  stocktake: 'Stocktake',
   other: 'Other',
 }
 

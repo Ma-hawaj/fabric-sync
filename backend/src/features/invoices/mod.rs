@@ -16,13 +16,19 @@ pub use routes::router;
 #[cfg(test)]
 mod attribution_tests;
 #[cfg(test)]
+mod customer_number_lock_tests;
+#[cfg(test)]
 mod history_tests;
 #[cfg(test)]
 mod location_tests;
 #[cfg(test)]
 mod material_sale_tests;
 #[cfg(test)]
+mod new_buyer_tests;
+#[cfg(test)]
 mod package_sale_tests;
+#[cfg(test)]
+mod package_variant_tests;
 #[cfg(test)]
 mod payment_correction_tests;
 #[cfg(test)]
@@ -30,6 +36,8 @@ mod payment_idempotency_tests;
 #[cfg(test)]
 mod payment_response_tests;
 
+#[cfg(test)]
+mod stock_lock_tests;
 #[cfg(test)]
 mod vat_snapshot_tests;
 #[cfg(test)]

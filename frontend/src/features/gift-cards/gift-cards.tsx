@@ -103,7 +103,7 @@ export function GiftCardsPage() {
         </div>
         <Button nativeButton={false} render={<Link to="/gift-cards/new" />}>
           <PlusIcon className="h-4 w-4" />
-          Issue Gift Card
+          Issue Free Gift Card
         </Button>
       </div>
 

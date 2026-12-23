@@ -54,20 +54,6 @@ pub(crate) fn format_measurement(value: f64) -> String {
     value.to_string()
 }
 
-/// Armhole as the sheet writes it: one number, or two joined by a dash when
-/// the second was recorded ("22-33"). `None` when neither was measured.
-pub(crate) fn format_armhole(first: Option<f64>, second: Option<f64>) -> Option<String> {
-    match (first, second) {
-        (Some(first), Some(second)) => Some(format!(
-            "{}-{}",
-            format_measurement(first),
-            format_measurement(second)
-        )),
-        (Some(value), None) | (None, Some(value)) => Some(format_measurement(value)),
-        (None, None) => None,
-    }
-}
-
 /// A timestamp as the printed documents write it: the calendar date in the
 /// shop's timezone plus the time of day, day-first, e.g. "30-07-2026 12:30".
 /// The zone itself is not printed — every document uses the one configured
@@ -102,10 +88,18 @@ pub(crate) fn template_environment(
     embedded: &'static str,
 ) -> Result<Environment<'static>, AppError> {
     let mut env = Environment::new();
-    // Also available to disk overrides that include the shared fitting helper.
+    // Also available to disk overrides that include the shared partials.
     env.add_template(
         "print-fit.html",
         include_str!("../templates/print-fit.html"),
+    )?;
+    env.add_template(
+        "thob-sheet.html",
+        include_str!("../templates/thob-sheet.html"),
+    )?;
+    env.add_template(
+        "thob-sheet.css",
+        include_str!("../templates/thob-sheet.css"),
     )?;
 
     match &branding.template_dir {
@@ -120,16 +114,6 @@ pub(crate) fn template_environment(
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn armhole_prints_one_or_two_numbers() {
-        assert_eq!(format_armhole(None, None), None);
-        assert_eq!(format_armhole(Some(22.0), None).as_deref(), Some("22"));
-        assert_eq!(
-            format_armhole(Some(22.0), Some(33.5)).as_deref(),
-            Some("22-33 ½")
-        );
-    }
-
     use super::*;
     use chrono::TimeZone;
 

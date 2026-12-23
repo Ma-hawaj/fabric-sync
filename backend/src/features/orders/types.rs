@@ -145,6 +145,9 @@ pub struct OrderRow {
     pub collected_at: Option<DateTime<Utc>>,
     pub ready_at: Option<DateTime<Utc>>,
     pub ready_by: Option<String>,
+    /// The invoice's promised date (`invoices.target_date`), when staff set
+    /// one. What the Overdue and Due-this-week quick filters compare against.
+    pub target_date: Option<NaiveDate>,
     /// The made-to-measure design choices, as stored on `orders` — the same
     /// columns the invoice document already renders per line. Exposed here so
     /// the order detail page and the printed order sheet can show them without
@@ -269,6 +272,9 @@ pub struct OrderListItem {
     pub collected_at: Option<DateTime<Utc>>,
     pub ready_at: Option<DateTime<Utc>>,
     pub ready_by: Option<String>,
+    /// The invoice's promised date (`invoices.target_date`), when staff set
+    /// one. What the Overdue and Due-this-week quick filters compare against.
+    pub target_date: Option<NaiveDate>,
     /// The made-to-measure design choices, as stored on `orders` — the same
     /// values the invoice document renders as chips per line. Carried on the
     /// list row (not just the detail) so the tracking sheet and the printed
@@ -359,6 +365,19 @@ pub struct SetStageInput {
     pub notes: Option<String>,
 }
 
+/// Body for `PUT /orders/:id/current-stage`: the stage the garment is at now.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveToStageInput {
+    /// `null` means every stage is finished.
+    pub stage_id: Option<Uuid>,
+    /// Moving back reopens recorded stages, losing their times and notes, so
+    /// the caller has to say it means to. Without it such a move is a 409,
+    /// which also catches a page showing out-of-date progress.
+    #[serde(default)]
+    pub reopen: bool,
+}
+
 /// Body for `PUT /orders/:id/stages/:stageId/assignee`. `None` (omitted or
 /// explicit `null` — the body has no other field, so the two are
 /// indistinguishable and mean the same thing here) clears the assignment.
@@ -407,6 +426,12 @@ pub struct CreateRepairsInput {
     pub amount_paid: f64,
     #[serde(default)]
     pub payment_type: Option<PaymentType>,
+    /// The branch handling the repair: the repair invoice is issued there and
+    /// the customer collects there. A garment can come back to a different
+    /// branch from the one that sold it. Omitted, the invoice copies the
+    /// first garment's original sale.
+    #[serde(default)]
+    pub branch_id: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Serialize)]

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO material_stock (material_id, branch_id, quantity)\n        SELECT l.material_id, $2, 0 FROM stocktake_lines l\n        WHERE l.stocktake_id = $1 AND l.material_id IS NOT NULL AND l.counted_quantity <> 0\n        ORDER BY l.material_id\n        ON CONFLICT (material_id, branch_id) DO NOTHING\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2651e9cd4ea86276609d2d945d44ecbccc1fbbb52b4f9b307044c89f16a2268e"
+}

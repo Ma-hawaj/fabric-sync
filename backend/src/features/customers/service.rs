@@ -34,6 +34,14 @@ pub async fn create_customer(
 ) -> Result<Customer, AppError> {
     let (name, mobile_no) = normalize_customer_identity(&input.name, &input.mobile_no)?;
 
+    if let Some(number) = input.customer_number {
+        if number < 1 {
+            return Err(AppError::BadRequest(
+                "customer number must be a whole number above zero".to_string(),
+            ));
+        }
+    }
+
     if let Some(measurement) = input.measurement.as_ref() {
         validate_measurement(measurement)?;
     }
@@ -44,9 +52,21 @@ pub async fn create_customer(
         &mobile_no,
         input.whatsapp_notifications_enabled,
         input.address.as_deref(),
+        input.customer_number,
         input.measurement.as_ref(),
     )
-    .await?;
+    .await
+    .map_err(|error| match &error {
+        sqlx::Error::Database(db_error)
+            if db_error.constraint() == Some("customers_customer_number_key") =>
+        {
+            AppError::Conflict(format!(
+                "customer number C-{} is already taken",
+                input.customer_number.unwrap_or_default()
+            ))
+        }
+        _ => error.into(),
+    })?;
 
     let customer = repository::get_customer(state, customer_id)
         .await?
@@ -270,9 +290,10 @@ mod tests {
 
         // Invoice creation uses this same transaction-scoped repository path.
         let mut tx = pool.begin().await.unwrap();
-        let next = repository::insert_customer(&mut tx, "Next customer", "33112233", true, None)
-            .await
-            .unwrap();
+        let next =
+            repository::insert_customer(&mut tx, "Next customer", "33112233", true, None, None)
+                .await
+                .unwrap();
         tx.commit().await.unwrap();
         assert_eq!(get_customer(&state, next).await.unwrap().customer_number, 2);
 
@@ -285,6 +306,82 @@ mod tests {
         .unwrap();
         assert_eq!(renamed.customer_number, customer.customer_number);
         assert_eq!(renamed.id, customer.id);
+    }
+
+    #[sqlx::test]
+    async fn failed_customer_inserts_do_not_skip_numbers(pool: sqlx::PgPool) {
+        let state = crate::test_support::state(pool.clone(), None, None).await;
+        let input = |name: &str| {
+            serde_json::from_value(serde_json::json!({"name": name, "mobileNo": "33112233"}))
+                .unwrap()
+        };
+        let first = create_customer(&state, input("First")).await.unwrap();
+
+        // An invoice for a new customer that is refused after the customer
+        // row was written rolls the whole transaction back.
+        let mut tx = pool.begin().await.unwrap();
+        repository::insert_customer(&mut tx, "Abandoned", "33112233", true, None, None)
+            .await
+            .unwrap();
+        tx.rollback().await.unwrap();
+
+        // A duplicate name + phone is refused.
+        let duplicate = create_customer(&state, input("First")).await.unwrap_err();
+        assert!(matches!(duplicate, AppError::Conflict(_)), "{duplicate:?}");
+
+        let next = create_customer(&state, input("Second")).await.unwrap();
+        assert_eq!(next.customer_number, first.customer_number + 1);
+
+        // The number is permanent.
+        let changed = sqlx::query("UPDATE customers SET customer_number = 99 WHERE id = $1")
+            .bind(first.id)
+            .execute(&pool)
+            .await;
+        assert!(changed.is_err());
+    }
+
+    #[sqlx::test]
+    async fn a_new_customer_can_be_given_a_specific_number(pool: sqlx::PgPool) {
+        let state = crate::test_support::state(pool, None, None).await;
+        let input = |name: &str, number: Option<i64>| {
+            serde_json::from_value(serde_json::json!({
+                "name": name, "mobileNo": "33112233", "customerNumber": number,
+            }))
+            .unwrap()
+        };
+
+        let chosen = create_customer(&state, input("Chosen", Some(500)))
+            .await
+            .unwrap();
+        assert_eq!(chosen.customer_number, 500);
+
+        // Automatic numbers carry on after the chosen one, so they can't
+        // later run into it.
+        let next = create_customer(&state, input("Next", None)).await.unwrap();
+        assert_eq!(next.customer_number, 501);
+
+        // A lower free number can still be chosen without moving the counter.
+        let lower = create_customer(&state, input("Lower", Some(7)))
+            .await
+            .unwrap();
+        assert_eq!(lower.customer_number, 7);
+        let after = create_customer(&state, input("After", None)).await.unwrap();
+        assert_eq!(after.customer_number, 502);
+
+        let taken = create_customer(&state, input("Taken", Some(500)))
+            .await
+            .unwrap_err();
+        assert!(
+            matches!(&taken, AppError::Conflict(message) if message.contains("C-500")),
+            "{taken:?}"
+        );
+
+        for invalid in [0, -3] {
+            let error = create_customer(&state, input("Invalid", Some(invalid)))
+                .await
+                .unwrap_err();
+            assert!(matches!(error, AppError::BadRequest(_)), "{error:?}");
+        }
     }
 
     #[sqlx::test]

@@ -12,6 +12,65 @@ pub enum ColumnKind {
     Uuid,
     /// A Postgres `text[]`, filtered with array overlap rather than equality.
     TextArray,
+    /// The toolbar's "search everything" box: one typed query matched against
+    /// several output columns at once, each by its own rule (see
+    /// [`super::search`]). It filters only, never sorts, and the column's own
+    /// `sql` is never read.
+    Search(&'static SearchSpec),
+}
+
+/// What a [`ColumnKind::Search`] column searches. Every name here is a fixed
+/// output column of the wrapped query, never anything a client sent.
+#[derive(Debug, PartialEq, Eq)]
+pub struct SearchSpec {
+    /// Numbered references (`INV-12`, `ORD-7`, `C-23`), matched exactly. A
+    /// bare number tries every one of them.
+    pub references: &'static [SearchReference],
+    /// Phone numbers: one number, or several joined with commas. Matched on
+    /// their digits alone.
+    pub phones: &'static str,
+    /// Names, matched as "contains" when the query isn't a number.
+    pub names: &'static str,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct SearchReference {
+    /// What staff type in front of the number, as the app prints it (`INV`).
+    pub prefix: &'static str,
+    /// The numeric output column — or array of numbers, when `many`.
+    pub column: &'static str,
+    pub many: bool,
+    /// An extra `column = value` the row must meet for the prefix to apply:
+    /// invoice numbers run one series per kind, so `REP-5` is the repair
+    /// invoice 5 and not the sale invoice 5.
+    pub only_when: Option<(&'static str, &'static str)>,
+}
+
+impl SearchReference {
+    pub const fn one(prefix: &'static str, column: &'static str) -> Self {
+        Self {
+            prefix,
+            column,
+            many: false,
+            only_when: None,
+        }
+    }
+
+    pub const fn many(prefix: &'static str, column: &'static str) -> Self {
+        Self {
+            prefix,
+            column,
+            many: true,
+            only_when: None,
+        }
+    }
+
+    pub const fn when(self, column: &'static str, value: &'static str) -> Self {
+        Self {
+            only_when: Some((column, value)),
+            ..self
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -33,6 +92,11 @@ impl ColumnDef {
             kind,
             filter_sql: None,
         }
+    }
+
+    /// A "search everything" column; see [`ColumnKind::Search`].
+    pub const fn search(spec: &'static SearchSpec) -> Self {
+        Self::new("", ColumnKind::Search(spec))
     }
 
     /// Filters on `filter_sql` (same kind) while still sorting on `sql`.

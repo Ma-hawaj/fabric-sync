@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n                INSERT INTO stocktake_lines (\n                    stocktake_id, product_id, counted_quantity, system_quantity,\n                    counted_by_id, counted_by_name\n                )\n                VALUES (\n                    $1, $2, $3::float8,\n                    COALESCE((SELECT quantity FROM product_stock WHERE product_id = $2 AND branch_id = $4), 0),\n                    $5, $6\n                )\n                ON CONFLICT (stocktake_id, product_id) DO UPDATE SET\n                    counted_quantity = EXCLUDED.counted_quantity,\n                    system_quantity = EXCLUDED.system_quantity,\n                    counted_at = clock_timestamp(),\n                    counted_by_id = EXCLUDED.counted_by_id,\n                    counted_by_name = EXCLUDED.counted_by_name\n                ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Float8",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "360934714e063e159067e068ee665c0fa273fcd0cec2c5ad0e4fdfcb2188b168"
+}

@@ -155,16 +155,16 @@ pub async fn insert_measurement(
             full_body, sleeve_half, open_fold, front_pocket_length,
             front_pocket_length_by_width,
             side_pocket, side_pocket_length_by_width,
-            mobile_pocket_length_by_width, armhole_second
+            mobile_pocket_length_by_width
         )
         VALUES (
             $1, $2, $3, $4,
             $5::float8, $6::float8, $7::float8, $8::float8, $9::float8, $10::float8, $11::float8,
-            $12::float8, $13::float8, $14::float8, $15::float8,
-            $16::float8, $17::float8, $18::float8, $19::float8, $20::float8, $21::float8,
-            $22::float8, $23::float8, $24::float8, $25::float8, $26::float8, $27::float8,
+            $12, $13::float8, $14::float8, $15::float8,
+            $16::float8, $17::float8, $18::float8, $19, $20::float8, $21::float8,
+            $22, $23::float8, $24::float8, $25, $26::float8, $27::float8,
             $28, $29::float8, $30,
-            $31, $32::float8
+            $31
         )
         RETURNING id
         "#,
@@ -199,7 +199,6 @@ pub async fn insert_measurement(
         measurement.side_pocket,
         measurement.side_pocket_length_by_width,
         measurement.mobile_pocket_length_by_width,
-        measurement.armhole_second,
     )
     .fetch_one(&mut **tx)
     .await
@@ -245,15 +244,15 @@ pub async fn measurement_candidates(
             id, measurement_date, type, fit,
             front_height::float8, back_height::float8, chest::float8, waist::float8,
             hip::float8, shoulder::float8, shoulder_down::float8,
-            sleeve_length::float8, neck_size::float8, open_hand::float8,
+            sleeve_length, neck_size::float8, open_hand::float8,
             chest_up::float8,
-            cuff_width::float8, cuff_size::float8, neck_width::float8, armhole::float8,
-            fo_width::float8, fo::float8, bottom::float8, bottom_fold::float8,
-            full_body::float8, sleeve_half::float8,
+            cuff_width::float8, cuff_size::float8, neck_width::float8, armhole,
+            fo_width::float8, fo::float8, bottom, bottom_fold::float8,
+            full_body::float8, sleeve_half,
             open_fold::float8, front_pocket_length::float8,
             front_pocket_length_by_width,
             side_pocket::float8, side_pocket_length_by_width,
-            mobile_pocket_length_by_width, armhole_second::float8
+            mobile_pocket_length_by_width
         FROM measurements
         WHERE customer_id = $1 AND (
             id = ANY($2) OR id = (
@@ -293,7 +292,6 @@ pub async fn measurement_candidates(
                     cuff_size: row.cuff_size,
                     neck_width: row.neck_width,
                     armhole: row.armhole,
-                    armhole_second: row.armhole_second,
                     fo_width: row.fo_width,
                     fo: row.fo,
                     bottom: row.bottom,
@@ -312,26 +310,45 @@ pub async fn measurement_candidates(
         .collect())
 }
 
+// The customer number counter (see 0001_core_schema.sql) is a single row every
+// new customer's insert trigger updates, so it is a lock. A transaction that
+// may create a customer takes it first, before any other lock: an invoice
+// takes the invoice number counter and measurement counters as it goes, and
+// waiting for this one while holding those could deadlock with another
+// transaction (or an import) that holds it and wants them.
+pub async fn lock_customer_numbers(tx: &mut sqlx::PgTransaction<'_>) -> Result<(), sqlx::Error> {
+    sqlx::query!("SELECT 1 AS locked FROM customer_number_counter FOR UPDATE")
+        .fetch_one(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 // Tx-scoped so the invoices feature can create new customers as part of an
-// invoice's transaction.
+// invoice's transaction. Call `lock_customer_numbers` at the start of that
+// transaction first. A `None` number is filled in by the insert trigger; an
+// explicit one is kept and moves the counter up to it.
 pub async fn insert_customer(
     tx: &mut sqlx::PgTransaction<'_>,
     name: &str,
     mobile_no: &str,
     whatsapp_notifications_enabled: bool,
     address: Option<&str>,
+    customer_number: Option<i64>,
 ) -> Result<Uuid, sqlx::Error> {
     let address = address.map(str::trim);
     sqlx::query_scalar!(
         r#"
-        INSERT INTO customers (name, mobile_no, whatsapp_notifications_enabled, address)
-        VALUES ($1, $2, $3, NULLIF(BTRIM($4), ''))
+        INSERT INTO customers (
+            name, mobile_no, whatsapp_notifications_enabled, address, customer_number
+        )
+        VALUES ($1, $2, $3, NULLIF(BTRIM($4), ''), $5)
         RETURNING id
         "#,
         name,
         mobile_no,
         whatsapp_notifications_enabled,
         address,
+        customer_number,
     )
     .fetch_one(&mut **tx)
     .await
@@ -343,6 +360,7 @@ pub async fn create_customer(
     mobile_no: &str,
     whatsapp_notifications_enabled: bool,
     address: Option<&str>,
+    customer_number: Option<i64>,
     measurement: Option<&CreateMeasurementInput>,
 ) -> Result<Uuid, sqlx::Error> {
     let mut tx = state.db().begin().await?;
@@ -353,6 +371,7 @@ pub async fn create_customer(
         mobile_no,
         whatsapp_notifications_enabled,
         address,
+        customer_number,
     )
     .await?;
 
