@@ -614,7 +614,35 @@ describe('Invoice workspace', () => {
     fireEvent.click(
       material.getByRole('button', { name: 'Use its own designs' }),
     )
-    expect(await screen.findByRole('region', { name: 'Order 2' })).toBeTruthy()
+    const own = within(await screen.findByRole('region', { name: 'Order 2' }))
+    // It keeps the designs it had, now as its own to change.
+    expect(
+      own.getByRole('button', { name: 'Choose Collar' }).textContent,
+    ).toContain('round')
+    expect(own.queryByText(/Same designs as order 1/)).toBeNull()
+  })
+
+  it('keeps an order’s card, and what was picked on it, when it joins another order’s design', async () => {
+    const values = validInvoice()
+    values.customers[0].orders.push({
+      ...values.customers[0].orders[0],
+      key: 'second',
+      customerMaterialDescription: 'Grey wool',
+    })
+    renderInvoice(values, clientWithCollars())
+    const card = screen.getByRole('region', { name: 'Order 2' })
+    const second = expandOrder(card)
+    fireEvent.click(second.getByRole('button', { name: 'Add a note' }))
+    const note = second.getByLabelText('More Details')
+    expect(document.activeElement).toBe(note)
+    fireEvent.click(second.getByRole('button', { name: 'Same design as…' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Order 1/ }))
+    // The same element, renamed: it moved rather than being rebuilt.
+    await waitFor(() =>
+      expect(card.getAttribute('aria-label')).toBe('Order 1, material 2'),
+    )
+    expect(card.isConnected).toBe(true)
+    expect(within(card).getByLabelText('More Details')).toBe(note)
   })
 
   it('keeps the other materials together when their order is removed', () => {

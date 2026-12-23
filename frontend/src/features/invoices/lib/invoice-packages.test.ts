@@ -76,6 +76,24 @@ describe('package thobes', () => {
     ).toEqual([['f', undefined]])
   })
 
+  it('keeps a blank order that package thobes follow for their designs', () => {
+    const lead = { ...createEmptyOrder(), key: 'lead' }
+    const thobe = {
+      ...createEmptyOrder(),
+      key: 't',
+      packageKey: 'a',
+      linkedToKey: 'lead',
+    }
+    const blank = { ...createEmptyOrder(), key: 'blank' }
+    const customer = { ...createEmptyCustomer(), orders: [lead, thobe, blank] }
+    const added = addPackageThobe([customer], 'b')
+    expect(added.customers[0].orders.map((order) => order.key)).toEqual([
+      'lead',
+      't',
+      added.orderKey,
+    ])
+  })
+
   it('puts a standalone order in place of a blank package thobe', () => {
     const customer = createEmptyCustomer()
     customer.orders[0].materialId = 'fabric'

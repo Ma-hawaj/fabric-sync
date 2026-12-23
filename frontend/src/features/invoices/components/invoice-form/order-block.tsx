@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useStore } from '@tanstack/react-form'
 import { useQuery } from '@tanstack/react-query'
 import { Switch } from '@base-ui/react/switch'
@@ -957,7 +958,12 @@ export function OrderBlock({
                 className="border-dashed"
                 aria-expanded={false}
                 aria-controls={`${base}.moreDetails`}
-                onClick={() => setShowNotes(true)}
+                onClick={() => {
+                  // The note box is already mounted, only hidden: show it,
+                  // then move the cursor into it.
+                  flushSync(() => setShowNotes(true))
+                  document.getElementById(`${base}.moreDetails`)?.focus()
+                }}
               >
                 <NotebookPenIcon className="size-3.5" />
                 Add a note
@@ -970,7 +976,6 @@ export function OrderBlock({
                     <Label htmlFor={field.name}>More Details</Label>
                     <Textarea
                       id={field.name}
-                      autoFocus={showNotes && !field.state.value}
                       placeholder="e.g. double stitching on hem, rush order for Eid..."
                       value={field.state.value}
                       onBlur={field.handleBlur}

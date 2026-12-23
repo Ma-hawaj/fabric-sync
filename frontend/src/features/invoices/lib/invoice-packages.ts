@@ -180,10 +180,15 @@ function withOrder(
   order: InvoiceOrderDraft,
   defaults: DesignDefaults,
 ): InvoiceCustomerDraft {
+  // A blank order other orders follow for their designs leads a design
+  // group, so it stays even though nobody has filled it in.
+  const leads = new Set(customer.orders.map((o) => o.linkedToKey))
   return {
     ...customer,
     orders: [
-      ...customer.orders.filter((o) => !isUntouched(o, defaults)),
+      ...customer.orders.filter(
+        (o) => leads.has(o.key) || !isUntouched(o, defaults),
+      ),
       order,
     ],
   }
