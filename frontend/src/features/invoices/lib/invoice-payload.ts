@@ -1,3 +1,4 @@
+import { ordersForSaving } from './order-materials'
 import { measurementPayload } from '@/features/customers/hooks/use-create-customer'
 import { packageChoices } from './invoice-packages'
 import type {
@@ -27,7 +28,7 @@ function blankToNull(value: string): string | null {
   return value === '' ? null : value
 }
 
-function orderPayload(order: InvoiceOrderDraft) {
+function orderPayload(order: InvoiceOrderDraft, designGroup: string | null) {
   return {
     originalOrderId: order.originalOrderId ?? null,
     packageKey: order.packageKey ?? null,
@@ -55,6 +56,7 @@ function orderPayload(order: InvoiceOrderDraft) {
     patti: blankToNull(order.patti),
     emd: blankToNull(order.emd),
     moreDetails: blankToNull(order.moreDetails),
+    designGroup,
   }
 }
 
@@ -71,7 +73,9 @@ function customerPayload(customer: InvoiceCustomerDraft) {
           }
         : null,
     measurement: measurementPayload(customer.measurement),
-    orders: customer.orders.map(orderPayload),
+    orders: ordersForSaving(customer.orders).map(({ order, designGroup }) =>
+      orderPayload(order, designGroup),
+    ),
   }
 }
 

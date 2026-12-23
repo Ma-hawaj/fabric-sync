@@ -47,6 +47,17 @@ import {
   useInvoiceWorkspace,
 } from './invoice-workspace'
 import { orderDraftSchema } from '../../lib/invoice-schema'
+import {
+  DESIGN_SLOTS,
+  DESIGN_SLOT_LABELS,
+  describeDesigns,
+  designValuesFrom,
+  hasAnyDesign,
+} from '../../lib/design-slots'
+import type { DesignValues } from '../../lib/design-slots'
+import { designsToFollow } from '../../lib/order-materials'
+import { useRecentOrderDesigns } from '../../hooks/use-recent-order-designs'
+import { RecentDesigns } from './recent-designs'
 import { cn } from '@/lib/utils'
 import {
   materialTotalStock,
@@ -85,6 +96,11 @@ interface OrderBlockProps {
   locationLabelForId?: (id: string) => string | null
   onRemove: () => void
   removable: boolean
+  /**
+   * Set on another material of order `orderNumber` (2 for its second): the
+   * card takes that order's designs rather than offering its own.
+   */
+  materialNumber?: number
   onDuplicate?: () => void
 }
 
@@ -98,6 +114,7 @@ export function OrderBlock({
   locationLabelForId,
   onRemove,
   removable,
+  materialNumber = 0,
   onDuplicate,
 }: OrderBlockProps) {
   const base = `customers[${customerIndex}].orders[${orderIndex}]`
@@ -300,6 +317,35 @@ export function OrderBlock({
     else setLocalExpanded(next)
   }
   const validation = orderDraftSchema.safeParse(draft)
+  const name = materialNumber
+    ? `Order ${orderNumber}, material ${materialNumber}`
+    : `Order ${orderNumber}`
+  // Another material of an order follows that order's designs: whatever the
+  // lead's pickers (or "Same as last time") set, this order takes too.
+  const lead = useStore(form.store, (state) =>
+    draft?.linkedToKey
+      ? state.values.customers
+          .at(customerIndex)
+          ?.orders.find((order) => order.key === draft.linkedToKey)
+      : undefined,
+  )
+  React.useEffect(() => {
+    if (!draft || !lead) return
+    for (const [field, value] of Object.entries(designsToFollow(draft, lead)))
+      form.setFieldValue(`${base}.${field}` as never, value as never)
+  }, [form, base, draft, lead])
+  // A returning customer's recent designs, any of which this order can reuse.
+  const customerId = useStore(form.store, (state) => {
+    const customer = state.values.customers.at(customerIndex)
+    return customer?.mode === 'existing' ? customer.existingCustomerId : ''
+  })
+  const { data: recentDesigns = [] } = useRecentOrderDesigns(customerId)
+  const applyDesigns = (designs: Partial<DesignValues>) => {
+    for (const [field, value] of Object.entries(designs)) {
+      form.setFieldValue(`${base}.${field}` as never, value as never)
+    }
+    if (form.state.submissionAttempts > 0) void form.validate('submit')
+  }
   const thobe = designOptions.find(
     (option) =>
       option.category === 'thob_type' && option.slug === draft?.thobeType,
@@ -329,7 +375,7 @@ export function OrderBlock({
         'overflow-hidden rounded-xl border bg-card transition-colors',
         expanded ? 'border-primary/50' : 'border-border/60',
       )}
-      aria-label={`Order ${orderNumber}`}
+      aria-label={name}
     >
       <div className="flex flex-wrap items-center gap-2 p-4">
         <button
@@ -340,11 +386,15 @@ export function OrderBlock({
           aria-controls={`${base}.editor`}
         >
           <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted font-mono text-xs text-muted-foreground">
-            {String(orderNumber).padStart(2, '0')}
+            {materialNumber
+              ? `M${materialNumber}`
+              : String(orderNumber).padStart(2, '0')}
           </span>
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-semibold">
-              {thobe?.label ?? `Order ${orderNumber}`}
+              {materialNumber
+                ? `Material ${materialNumber}`
+                : (thobe?.label ?? name)}
             </span>
             <span className="block truncate text-xs text-muted-foreground">
               {fabric || 'Choose fabric and production location'}
@@ -402,7 +452,7 @@ export function OrderBlock({
                   <Switch.Thumb className="ms-0.5 block size-4 rounded-full bg-background shadow-sm transition-transform data-checked:translate-x-4 rtl:data-checked:-translate-x-4" />
                 </Switch.Root>
                 <FieldLabel htmlFor={field.name}>
-                  Urgent <span className="sr-only">order {orderNumber}</span>
+                  Urgent <span className="sr-only">{name.toLowerCase()}</span>
                 </FieldLabel>
               </Field>
             )}
@@ -425,7 +475,7 @@ export function OrderBlock({
             size="icon"
             onClick={onRemove}
             type="button"
-            aria-label={`Remove order ${orderNumber}`}
+            aria-label={`Remove ${name.toLowerCase()}`}
           >
             <XIcon className="size-4" />
           </Button>
@@ -797,34 +847,51 @@ export function OrderBlock({
               </p>
             )}
           </div>
-          <div className="space-y-3">
-            <h4 className="text-sm font-semibold">Design details</h4>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-              {[
-                ['thobeType', 'thob_type', 'Thob Type'],
-                ['collar', 'neck', 'Collar'],
-                ['sleeve', 'sleeve', 'Sleeve'],
-                ['fPocket', 'front_pocket', 'Front Pocket'],
-                ['sPocket', 'side_pocket', 'Side Pocket'],
-                ['patti', 'patti', 'Patti (Front Strip)'],
-                ['emd', 'emd', 'EMD'],
-              ].map(([field, category, label]) => (
-                <DesignPicker
-                  key={field}
-                  form={form}
-                  name={`${base}.${field}`}
-                  category={category}
-                  label={label}
-                  options={designOptions}
-                />
-              ))}
-            </div>
-            {designLoading && (
+          {materialNumber > 0 && draft ? (
+            <div className="space-y-1">
+              <h4 className="text-sm font-semibold">Design details</h4>
               <p className="text-xs text-muted-foreground">
-                Loading design options...
+                Same designs as order {orderNumber}
+                {hasAnyDesign(designValuesFrom(draft))
+                  ? `: ${describeDesigns(designValuesFrom(draft), designOptions)}.`
+                  : '.'}{' '}
+                Change them on order {orderNumber}.
               </p>
-            )}
-          </div>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-sm font-semibold">Design details</h4>
+                {draft && (
+                  <RecentDesigns
+                    designs={recentDesigns}
+                    options={designOptions}
+                    // Only a catalog that loaded can say what is still offered.
+                    catalogReady={!designLoading && !designError}
+                    current={draft}
+                    onUse={applyDesigns}
+                  />
+                )}
+              </div>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {DESIGN_SLOT_LABELS.map(([field, label]) => (
+                  <DesignPicker
+                    key={field}
+                    form={form}
+                    name={`${base}.${field}`}
+                    category={DESIGN_SLOTS[field]}
+                    label={label}
+                    options={designOptions}
+                  />
+                ))}
+              </div>
+              {designLoading && (
+                <p className="text-xs text-muted-foreground">
+                  Loading design options...
+                </p>
+              )}
+            </div>
+          )}
           <div className="space-y-2">
             <Button
               type="button"

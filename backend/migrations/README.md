@@ -83,6 +83,12 @@ SQLx applies the files in version order:
    per-invoice and per-stocktake lookups, and the partial unique index that
    allows one open stocktake per location.
 
+Later changes are ordinary migrations on top of the baseline:
+
+5. `0005_order_design_groups.sql` adds `orders.design_group`, which ties the
+   orders of one garment design cut from several materials (an opaque UUID
+   label with no table; NULL for an order on its own).
+
 The core schema also holds the stock ledger: `stock_movements` (one
 append-only table for materials and products: signed change, resulting balance,
 reason, source references, actor and note) and a per-location `reorder_level`

@@ -1,3 +1,4 @@
+import { orderLabels } from '../../lib/order-materials'
 import { useEffect, useState } from 'react'
 import type { MutableRefObject, ReactNode } from 'react'
 import { useStore } from '@tanstack/react-form'
@@ -147,8 +148,9 @@ export function InvoiceSummary({
               </span>
             </div>
           ))}
-          {values.customers.flatMap((customer) =>
-            customer.orders.map((order, index) => (
+          {values.customers.flatMap((customer) => {
+            const labels = orderLabels(customer.orders)
+            return customer.orders.map((order) => (
               <div
                 key={order.key}
                 className="flex justify-between gap-3 text-muted-foreground"
@@ -158,7 +160,7 @@ export function InvoiceSummary({
                     ? customer.name || 'New Customer'
                     : (customerNames.current.get(customer.existingCustomerId)
                         ?.name ?? 'Select a customer')}{' '}
-                  — Order {index + 1}
+                  — {labels.get(order.key)}
                 </span>
                 <span className="shrink-0 tabular-nums">
                   {order.packageKey
@@ -174,8 +176,8 @@ export function InvoiceSummary({
                   )}
                 </span>
               </div>
-            )),
-          )}
+            ))
+          })}
           {values.products.map((line, index) => (
             <div
               key={line.key}

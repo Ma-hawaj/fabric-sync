@@ -83,6 +83,7 @@ const SPEC: ListSpec = ListSpec {
             o.patti,
             o.emd,
             o.more_details,
+            o.design_group,
             o.production_branch_id AS production_location_id,
             prod.name AS production_location,
             CASE WHEN o.material_source = 'shop' THEN o.material_stock_branch_id END AS material_location_id,
@@ -209,6 +210,12 @@ const SPEC: ListSpec = ListSpec {
         (
             "customerName",
             ColumnDef::new("customer_name", ColumnKind::Text),
+        ),
+        // The order form's "Same as last time" looks up a customer's most
+        // recent order by id; names and numbers aren't unique enough for that.
+        (
+            "customerId",
+            ColumnDef::new("customer_id", ColumnKind::Uuid),
         ),
         (
             "customerNumber",

@@ -1339,6 +1339,7 @@ mod tests {
             patti: None,
             emd: None,
             more_details: None,
+            design_group: None,
             package_key: None,
         }
     }

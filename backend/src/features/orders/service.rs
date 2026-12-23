@@ -542,6 +542,7 @@ fn assemble_order(
         patti: row.patti,
         emd: row.emd,
         more_details: row.more_details,
+        design_group: row.design_group,
         production_location_id,
         production_location,
         production_location_inferred,

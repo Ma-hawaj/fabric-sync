@@ -989,6 +989,49 @@ fn normalize_fulfilment(input: &mut CreateInvoiceInput) {
 
 /// Reject inconsistent invoice lines, urgency, repeated cards, and excess tender.
 /// This checks structure and totals; persisted card provenance is resolved when writing.
+/// An order cut from several materials is saved as one order per material,
+/// tied by `design_group`: they are one garment design, so every order of a
+/// group belongs to the same customer block and has the same design slots.
+fn validate_design_groups(input: &CreateInvoiceInput) -> Result<(), AppError> {
+    let mut groups: HashMap<Uuid, (usize, &CreateOrderInput)> = HashMap::new();
+    for (block, customer) in input.customers.iter().enumerate() {
+        for order in &customer.orders {
+            let Some(group) = order.design_group else {
+                continue;
+            };
+            let Some(&(first_block, first)) = groups.get(&group) else {
+                groups.insert(group, (block, order));
+                continue;
+            };
+            if first_block != block {
+                return Err(AppError::BadRequest(
+                    "the materials of one order must belong to the same customer".to_string(),
+                ));
+            }
+            // An absent slot and an empty one both mean "no option", as
+            // pricing reads them (same_order_pricing, price_order).
+            let designs = |order: &CreateOrderInput| {
+                [
+                    &order.thobe_type,
+                    &order.f_pocket,
+                    &order.s_pocket,
+                    &order.collar,
+                    &order.sleeve,
+                    &order.patti,
+                    &order.emd,
+                ]
+                .map(|slot| slot.as_deref().unwrap_or("").to_string())
+            };
+            if designs(first) != designs(order) {
+                return Err(AppError::BadRequest(
+                    "the materials of one order must share its designs".to_string(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn validate(input: &CreateInvoiceInput) -> Result<(), AppError> {
     let has_urgent_orders = input
         .customers
@@ -1014,6 +1057,8 @@ fn validate(input: &CreateInvoiceInput) -> Result<(), AppError> {
             "an invoice needs at least one order, material, product, or gift card".to_string(),
         ));
     }
+
+    validate_design_groups(input)?;
 
     for payment in &input.payments {
         if round2(payment.amount) <= 0.0 {
@@ -1265,6 +1310,44 @@ mod tests {
         assert_eq!(fifteen.taxable, 139.13);
         assert_eq!(fifteen.vat, 20.87);
         assert_eq!(fifteen.total, zero.total);
+    }
+
+    #[test]
+    fn a_design_group_treats_an_absent_slot_and_an_empty_one_alike() {
+        let group = "018f0000-0000-7000-8000-000000000001";
+        let order = |collar: serde_json::Value, sleeve: serde_json::Value| {
+            serde_json::json!({
+                "materialSource": "customer", "materialId": null,
+                "customerMaterialDescription": "Linen", "materialAmount": 3.5,
+                "productionLocationId": "018f0000-0000-7000-8000-000000000002",
+                "thobeType": "saudi", "fPocket": null, "sPocket": null,
+                "collar": collar, "sleeve": sleeve, "patti": null, "emd": null,
+                "moreDetails": null, "designGroup": group,
+            })
+        };
+        let input = |second: serde_json::Value| -> CreateInvoiceInput {
+            serde_json::from_value(serde_json::json!({
+                "expectedVatRate": 0.1, "discountUnit": "amount",
+                "customers": [{
+                    "newCustomer": { "name": "A", "mobileNo": "33112233", "address": "" },
+                    "measurement": { "date": "2026-10-23", "type": "body", "fit": "medium" },
+                    "orders": [order(serde_json::json!("round"), serde_json::Value::Null), second],
+                }],
+            }))
+            .unwrap()
+        };
+        assert!(validate_design_groups(&input(order(
+            serde_json::json!("round"),
+            serde_json::json!("")
+        )))
+        .is_ok());
+        assert!(matches!(
+            validate_design_groups(&input(order(
+                serde_json::json!("square"),
+                serde_json::Value::Null
+            ))),
+            Err(AppError::BadRequest(message)) if message.contains("share its designs")
+        ));
     }
 
     use super::*;

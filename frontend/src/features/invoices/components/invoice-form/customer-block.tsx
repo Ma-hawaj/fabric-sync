@@ -17,11 +17,19 @@ import {
   customerOptionLabel,
 } from '@/features/customers/lib/customer-picker'
 import type { Material } from '../../types/materials'
+import {
+  duplicateOrder,
+  groupOrders,
+  materialOrder,
+  relinksOnRemove,
+} from '../../lib/order-materials'
+import type { IndexedOrder } from '../../lib/order-materials'
 import { createEmptyOrder } from '../../types/invoice-form'
 import type {
   CustomerMode,
   InvoiceCustomerDraft,
   InvoiceFormApi,
+  InvoiceOrderDraft,
 } from '../../types/invoice-form'
 import type { DesignDefaults } from '../../lib/design-slots'
 import type { MeasurementDraft } from '@/features/customers/types/measurement-form'
@@ -357,35 +365,80 @@ export function CustomerBlock({
       <form.Field name={`${base}.orders` as never} mode="array">
         {(ordersField: any) => (
           <div className="space-y-4">
-            {ordersField.state.value.map((order: any, orderIndex: number) => (
-              <OrderBlock
-                key={order.key}
-                form={form}
-                customerIndex={customerIndex}
-                orderIndex={orderIndex}
-                orderNumber={orderIndex + 1}
-                initialMaterialForId={initialMaterialForId}
-                materialLabelForId={materialLabelForId}
-                locationLabelForId={locationLabelForId}
-                // A package's thobes leave with the package.
-                removable={
-                  !order.packageKey && ordersField.state.value.length > 1
+            {groupOrders(ordersField.state.value as InvoiceOrderDraft[]).map(
+              ({ lead, materials }, groupIndex) => {
+                const orders = ordersField.state.value as InvoiceOrderDraft[]
+                const remove = (index: number) => {
+                  // Removing an order keeps its other materials together,
+                  // led by the next one.
+                  for (const [at, linkedToKey] of relinksOnRemove(
+                    orders,
+                    index,
+                  ))
+                    form.setFieldValue(
+                      `${base}.orders[${at}].linkedToKey` as never,
+                      linkedToKey as never,
+                    )
+                  ordersField.removeValue(index)
                 }
-                onRemove={() => ordersField.removeValue(orderIndex)}
-                onDuplicate={() => {
-                  const duplicate = {
-                    ...order,
-                    key: crypto.randomUUID(),
-                    originalOrderId: undefined,
-                    originalPricing: undefined,
-                    // The copy is an ordinary order: the package is full.
-                    packageKey: undefined,
-                  }
-                  ordersField.pushValue(duplicate)
-                  workspace?.setActiveOrderKey(duplicate.key)
-                }}
-              />
-            ))}
+                const block = (
+                  { order, index }: IndexedOrder,
+                  material = 0,
+                ) => (
+                  <OrderBlock
+                    key={order.key}
+                    form={form}
+                    customerIndex={customerIndex}
+                    orderIndex={index}
+                    orderNumber={groupIndex + 1}
+                    materialNumber={material}
+                    initialMaterialForId={initialMaterialForId}
+                    materialLabelForId={materialLabelForId}
+                    locationLabelForId={locationLabelForId}
+                    // A package's thobes leave with the package.
+                    removable={!order.packageKey && orders.length > 1}
+                    onRemove={() => remove(index)}
+                    onDuplicate={
+                      material
+                        ? undefined
+                        : () => {
+                            const copy = duplicateOrder(order)
+                            ordersField.pushValue(copy)
+                            workspace?.setActiveOrderKey(copy.key)
+                          }
+                    }
+                  />
+                )
+                return (
+                  <div key={lead.order.key} className="space-y-2">
+                    {block(lead)}
+                    {materials.length > 0 && (
+                      <div className="space-y-2 border-s-2 border-primary/30 ps-3 sm:ms-4">
+                        {materials.map((material, at) =>
+                          block(material, at + 2),
+                        )}
+                      </div>
+                    )}
+                    {!lead.order.packageKey && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        type="button"
+                        className="sm:ms-4"
+                        onClick={() => {
+                          const order = materialOrder(lead.order)
+                          ordersField.pushValue(order)
+                          workspace?.setActiveOrderKey(order.key)
+                        }}
+                      >
+                        <PlusIcon className="h-3.5 w-3.5" />
+                        Add another material to order {groupIndex + 1}
+                      </Button>
+                    )}
+                  </div>
+                )
+              },
+            )}
             <Button
               variant="outline"
               size="sm"

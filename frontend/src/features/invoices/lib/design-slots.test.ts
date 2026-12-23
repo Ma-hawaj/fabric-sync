@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { designDefaultsFromOptions } from './design-slots'
+import {
+  describeDesigns,
+  designDefaultsFromOptions,
+  designValuesFrom,
+  hasAnyDesign,
+  sameDesigns,
+  usableDesigns,
+} from './design-slots'
 import {
   createEmptyCustomer,
   createEmptyInvoiceForm,
@@ -57,5 +64,64 @@ describe('invoice form defaults', () => {
       createEmptyInvoiceForm(defaults).customers[0].orders[0],
     ).toMatchObject(defaults)
     expect(createEmptyOrder().thobeType).toBe('')
+  })
+})
+
+describe('last order designs', () => {
+  const stored = {
+    thobeType: 'saudi',
+    collar: 'round',
+    sleeve: null,
+    fPocket: null,
+    sPocket: null,
+    patti: null,
+    emd: 'Legacy text',
+  }
+
+  it('reads blank slots as not specified', () => {
+    const values = designValuesFrom(stored)
+    expect(values.sleeve).toBe('')
+    expect(hasAnyDesign(values)).toBe(true)
+    expect(hasAnyDesign(designValuesFrom({}))).toBe(false)
+  })
+
+  it('compares against a draft slot by slot', () => {
+    const values = designValuesFrom(stored)
+    expect(sameDesigns({ ...createEmptyOrder(), ...values }, values)).toBe(true)
+    expect(
+      sameDesigns({ ...createEmptyOrder(), ...values, sleeve: 'cuff' }, values),
+    ).toBe(false)
+  })
+
+  it('describes the chosen options by label, keeping unknown values', () => {
+    expect(
+      describeDesigns(designValuesFrom(stored), [
+        option('thob_type', 'saudi', { label: 'Saudi' }),
+        option('neck', 'round', { label: 'Round collar' }),
+      ]),
+    ).toBe('Thob Type Saudi · Collar Round collar · EMD Legacy text')
+  })
+  it('copies only slots a new order can still take', () => {
+    const { designs, unavailable } = usableDesigns(designValuesFrom(stored), [
+      option('thob_type', 'saudi', { label: 'Saudi' }),
+      option('neck', 'round', { label: 'Round collar', isActive: false }),
+    ])
+    expect(designs).toEqual({
+      thobeType: 'saudi',
+      fPocket: '',
+      sPocket: '',
+      sleeve: '',
+      patti: '',
+    })
+    expect(unavailable).toEqual(['Collar Round collar', 'EMD Legacy text'])
+  })
+  it('has nothing to copy when no stored option is in the catalog', () => {
+    // An imported order, written before the catalog, keeps free text.
+    expect(usableDesigns(designValuesFrom(stored), []).copyable).toBe(false)
+    expect(
+      usableDesigns(designValuesFrom(stored), [
+        option('thob_type', 'saudi', { label: 'Saudi' }),
+      ]).copyable,
+    ).toBe(true)
   })
 })
