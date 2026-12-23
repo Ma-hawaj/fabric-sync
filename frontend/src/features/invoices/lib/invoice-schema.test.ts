@@ -34,7 +34,11 @@ function validMeasurement() {
 }
 
 function validProductLine() {
-  return { ...createEmptyProductLine(), productId: 'prod-1', unitPrice: 40 }
+  return {
+    ...createEmptyProductLine('loc-1'),
+    productId: 'prod-1',
+    unitPrice: 40,
+  }
 }
 
 function values(overrides: Partial<InvoiceFormValues> = {}): InvoiceFormValues {
@@ -69,7 +73,6 @@ describe('invoiceCreateFormSchema payments', () => {
   function invoice(overrides: Partial<InvoiceFormValues> = {}) {
     return values({
       products: [validProductLine()],
-      productBranch: 'loc-1',
       ...overrides,
     })
   }
@@ -150,6 +153,36 @@ describe('invoiceCreateFormSchema payments', () => {
     },
   )
 
+  it.each([
+    { discount: 100, discountUnit: 'percent' as const },
+    { discount: 40, discountUnit: 'amount' as const },
+  ])('needs no payment when $discount $discountUnit covers it', (discount) => {
+    for (const payments of [[], [createEmptyPayment()]]) {
+      expect(
+        invoiceCreateFormSchema.safeParse(invoice({ ...discount, payments }))
+          .success,
+      ).toBe(true)
+    }
+  })
+
+  it('still needs a payment for delivery on a fully discounted sale', () => {
+    const result = invoiceCreateFormSchema.safeParse(
+      invoice({
+        discount: 100,
+        discountUnit: 'percent',
+        collectionMethod: 'delivery',
+        deliveryCharge: 3,
+        payments: [],
+      }),
+    )
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ['payments'],
+        message: expect.stringMatching(/at least one payment/i),
+      }),
+    ])
+  })
+
   it('keeps existing unpaid invoices valid for editing', () => {
     expect(invoiceFormSchema.safeParse(invoice({ payments: [] })).success).toBe(
       true,
@@ -163,7 +196,6 @@ describe('invoiceFormSchema', () => {
       collectionMethod: 'delivery',
       deliveryCharge: 3,
       products: [validProductLine()],
-      productBranch: 'stock',
     })
     expect(firstErrorFor(input)).toBeNull()
     input.collectionMethod = 'pickup'
@@ -174,7 +206,6 @@ describe('invoiceFormSchema', () => {
       values({
         issuingBranch: '',
         products: [validProductLine()],
-        productBranch: 'stock',
       }),
     )
     expect(issue?.path).toEqual(['issuingBranch'])
@@ -183,7 +214,6 @@ describe('invoiceFormSchema', () => {
   it('requires a collection branch for pickup only', () => {
     const line = {
       products: [validProductLine()],
-      productBranch: 'stock',
     }
     const issue = firstErrorFor(values({ ...line, receivingBranch: '' }))
     expect(issue?.path).toEqual(['receivingBranch'])
@@ -203,7 +233,6 @@ describe('invoiceFormSchema', () => {
     const input = values({
       collectionMethod: 'delivery',
       products: [validProductLine()],
-      productBranch: 'stock',
     })
     expect(firstErrorFor(input)?.path).toEqual(['deliveryCharge'])
     input.deliveryCharge = 3
@@ -547,7 +576,6 @@ describe('invoiceFormSchema', () => {
   it('accepts an invoice of only products, with no customer at all', () => {
     const input = values({
       products: [validProductLine()],
-      productBranch: 'loc-1',
     })
     expect(firstErrorFor(input)).toBeNull()
   })
@@ -565,11 +593,13 @@ describe('invoiceFormSchema', () => {
     expect(firstErrorFor(input)).toBeNull()
   })
 
-  it('requires a sold-from location once there are product lines', () => {
-    const input = values({ products: [validProductLine()], productBranch: '' })
+  it('requires a sold-from location on each product line', () => {
+    const input = values({
+      products: [validProductLine(), { ...validProductLine(), branchId: '' }],
+    })
     const error = firstErrorFor(input)
-    expect(error?.message).toMatch(/location these products are sold from/i)
-    expect(error?.path).toEqual(['productBranch'])
+    expect(error?.message).toMatch(/where this product is sold from/i)
+    expect(error?.path).toEqual(['products', 1, 'branchId'])
   })
 
   it('requires a made-at location for each order', () => {
@@ -610,7 +640,6 @@ describe('invoiceFormSchema', () => {
   it('rejects a product line with no product picked', () => {
     const input = values({
       products: [{ ...validProductLine(), productId: '' }],
-      productBranch: 'loc-1',
     })
     const error = firstErrorFor(input)
     expect(error?.message).toMatch(/pick a product/i)
@@ -620,7 +649,6 @@ describe('invoiceFormSchema', () => {
   it('rejects a product line with no unit price', () => {
     const input = values({
       products: [{ ...validProductLine(), unitPrice: '' }],
-      productBranch: 'loc-1',
     })
     const error = firstErrorFor(input)
     expect(error?.message).toMatch(/enter a unit price/i)
@@ -645,7 +673,6 @@ describe('invoiceFormSchema', () => {
   it('rejects the same gift card applied twice, ignoring case and spacing', () => {
     const input = values({
       products: [validProductLine()],
-      productBranch: 'loc-1',
       redemptions: [
         { ...createEmptyRedemption(), code: 'GC-1', amount: 20 },
         { ...createEmptyRedemption(), code: ' gc-1 ', amount: 10 },
@@ -881,7 +908,6 @@ describe('direct material sales', () => {
     const input = values({
       materials: [material],
       products: [validProductLine()],
-      productBranch: 'loc-1',
       payments: [{ key: 'p', amount: 67.5, paymentType: 'cash' }],
     })
     expect(invoiceFormSchema.safeParse(input).success).toBe(true)
@@ -967,8 +993,9 @@ describe('packages', () => {
     name: 'Eid',
     price: 30,
     thobeCount: 1,
-    branchId: 'store',
-    products: [{ productId: 'prod-1', name: 'Ghutra', quantity: 1 }],
+    products: [
+      { productId: 'prod-1', name: 'Ghutra', quantity: 1, branchId: 'store' },
+    ],
     families: [],
     minFabricPrice: null,
     maxFabricPrice: null,
@@ -1007,20 +1034,29 @@ describe('packages', () => {
     expect(issue?.path).toEqual(['packages', 0, 'thobeCount'])
   })
 
-  it('needs a stock location for its products', () => {
+  it('needs a stock location for each product', () => {
     const issue = firstErrorFor(
-      withThobe({ packages: [{ ...item, branchId: '' }], payments: [] }),
+      withThobe({
+        packages: [
+          { ...item, products: [{ ...item.products[0], branchId: '' }] },
+        ],
+        payments: [],
+      }),
     )
-    expect(issue?.path).toEqual(['packages', 0, 'branchId'])
+    expect(issue?.message).toMatch(/where ghutra is sold from/i)
+    expect(issue?.path).toEqual(['packages', 0, 'products', 0, 'branchId'])
   })
 
-  it('needs a size picked for every piece of an "any size" item', () => {
+  it('needs a size and location for every piece of an "any size" item', () => {
     const family = {
       familyId: 'shemagh',
       name: 'Shemagh',
       quantity: 2,
       variants: [{ productId: 'shemagh-m', name: 'Shemagh M', unitPrice: 10 }],
-      picks: ['shemagh-m', ''],
+      picks: [
+        { productId: 'shemagh-m', branchId: 'store' },
+        { productId: '', branchId: '' },
+      ],
     }
     const issue = firstErrorFor(
       withThobe({
@@ -1029,7 +1065,23 @@ describe('packages', () => {
       }),
     )
     expect(issue?.message).toMatch(/pick a size of shemagh/i)
-    expect(issue?.path).toEqual(['packages', 0, 'families', 0, 'picks', 1])
+    const picks = ['packages', 0, 'families', 0, 'picks']
+    expect(issue?.path).toEqual([...picks, 1, 'productId'])
+    const unplaced = { productId: 'shemagh-m', branchId: '' }
+    expect(
+      firstErrorFor(
+        withThobe({
+          packages: [
+            {
+              ...item,
+              products: [],
+              families: [{ ...family, picks: [family.picks[0], unplaced] }],
+            },
+          ],
+          payments: [],
+        }),
+      )?.path,
+    ).toEqual([...picks, 1, 'branchId'])
     expect(
       invoiceFormSchema.safeParse(
         withThobe({
@@ -1037,7 +1089,9 @@ describe('packages', () => {
             {
               ...item,
               products: [],
-              families: [{ ...family, picks: ['shemagh-m', 'shemagh-m'] }],
+              families: [
+                { ...family, picks: [family.picks[0], family.picks[0]] },
+              ],
             },
           ],
           payments: [],
@@ -1053,5 +1107,47 @@ describe('packages', () => {
     expect(
       result.error?.issues.some((issue) => /shop fabric/i.test(issue.message)),
     ).toBe(true)
+  })
+})
+
+describe('invoiceFormSchema new buyer', () => {
+  function retail(overrides: Partial<InvoiceFormValues> = {}) {
+    return values({
+      products: [validProductLine()],
+      buyerMode: 'new',
+      ...overrides,
+    })
+  }
+
+  it('asks for the new buyer’s name and phone', () => {
+    const issue = firstErrorFor(retail())
+    expect(issue?.message).toMatch(/full name/i)
+    expect(issue?.path).toEqual(['newBuyer', 'name'])
+
+    const noPhone = firstErrorFor(
+      retail({ newBuyer: { name: 'Ali', mobileNo: ' ', address: '' } }),
+    )
+    expect(noPhone?.message).toMatch(/phone number/i)
+    expect(noPhone?.path).toEqual(['newBuyer', 'mobileNo'])
+  })
+
+  it('accepts a complete new buyer', () => {
+    expect(
+      firstErrorFor(
+        retail({
+          newBuyer: { name: 'Ali', mobileNo: '33221100', address: '' },
+        }),
+      ),
+    ).toBeNull()
+  })
+
+  it('ignores the hidden buyer fields once there is a customer block', () => {
+    const block = {
+      ...createEmptyCustomer(),
+      existingCustomerId: 'cust-1',
+      measurement: validMeasurement(),
+      orders: [validOrder()],
+    }
+    expect(firstErrorFor(retail({ customers: [block] }))).toBeNull()
   })
 })

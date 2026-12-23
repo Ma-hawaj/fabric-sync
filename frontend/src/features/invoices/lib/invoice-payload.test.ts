@@ -204,3 +204,35 @@ it('sends direct material sales without customer or order payloads', () => {
     },
   ])
 })
+
+describe('invoice buyer payload', () => {
+  it('sends a new buyer to be created with the invoice', () => {
+    const values = createEmptyInvoiceForm()
+    values.customers = []
+    values.customerId = 'stale'
+    values.buyerMode = 'new'
+    values.newBuyer = { name: ' Ali ', mobileNo: ' 33221100 ', address: '' }
+    expect(invoicePayload(values)).toMatchObject({
+      customerId: null,
+      newCustomer: { name: 'Ali', mobileNo: '33221100', address: null },
+    })
+  })
+
+  it('never creates a hidden buyer behind a customer block', () => {
+    const values = createEmptyInvoiceForm()
+    values.buyerMode = 'new'
+    values.newBuyer = { name: 'Ali', mobileNo: '33221100', address: '' }
+    const payload = invoicePayload(values)
+    expect(payload).not.toHaveProperty('newCustomer')
+    expect(payload.customerId).toBeNull()
+  })
+
+  it('sends a picked buyer by id', () => {
+    const values = createEmptyInvoiceForm()
+    values.customers = []
+    values.customerId = 'cust-1'
+    const payload = invoicePayload(values)
+    expect(payload.customerId).toBe('cust-1')
+    expect(payload).not.toHaveProperty('newCustomer')
+  })
+})

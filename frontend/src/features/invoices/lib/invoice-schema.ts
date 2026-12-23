@@ -7,16 +7,7 @@ import type { InvoiceOrderDraft } from '../types/invoice-form'
 import { preservesOriginalOrderPricing } from './garment-pricing'
 import type { MeasurementDraft } from '@/features/customers/types/measurement-form'
 import { MEASUREMENT_TYPES } from '@/features/customers/types/measurement-form'
-import {
-  computeGiftCardLineTotal,
-  computeInvoiceTotals,
-  computeOrderLineTotal,
-  computePackageTotal,
-  computeUrgentCharges,
-  computeProductLineTotal,
-  computeRedemptionTotal,
-  computePrepaidTotal,
-} from './invoice-pricing'
+import { computeDraftTotals } from './invoice-pricing'
 
 // A blank string means "not entered yet" — mirrors NumberInput in
 // types/invoice-form.ts.
@@ -208,6 +199,7 @@ const productLineDraftSchema = z
   .object({
     key: z.string(),
     productId: z.string(),
+    branchId: z.string(),
     quantity: numberInputSchema,
     unitPrice: numberInputSchema,
   })
@@ -217,6 +209,14 @@ const productLineDraftSchema = z
         code: 'custom',
         message: 'Pick a product.',
         path: ['productId'],
+      })
+    }
+    // Product stock is held per location, so each line has to name one.
+    if (!line.branchId) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Pick where this product is sold from.',
+        path: ['branchId'],
       })
     }
     if (line.quantity === '' || line.quantity <= 0) {
@@ -341,7 +341,12 @@ export const invoiceFormSchema = z
     deliveryCharge: numberInputSchema,
     collectionMethod: z.enum(['delivery', 'pickup']),
     customerId: z.string(),
-    productBranch: z.string(),
+    buyerMode: z.enum(['existing', 'new']),
+    newBuyer: z.object({
+      name: z.string(),
+      mobileNo: z.string(),
+      address: z.string(),
+    }),
     discount: numberInputSchema,
     discountUnit: z.enum(['amount', 'percent']),
     payments: z.array(paymentDraftSchema),
@@ -354,12 +359,12 @@ export const invoiceFormSchema = z
         name: z.string(),
         price: z.number(),
         thobeCount: z.number(),
-        branchId: z.string(),
         products: z.array(
           z.object({
             productId: z.string(),
             name: z.string(),
             quantity: z.number(),
+            branchId: z.string(),
           }),
         ),
         families: z.array(
@@ -374,7 +379,9 @@ export const invoiceFormSchema = z
                 unitPrice: z.number(),
               }),
             ),
-            picks: z.array(z.string()),
+            picks: z.array(
+              z.object({ productId: z.string(), branchId: z.string() }),
+            ),
           }),
         ),
         minFabricPrice: z.number().nullable(),
@@ -410,6 +417,22 @@ export const invoiceFormSchema = z
     redemptions: z.array(redemptionDraftSchema),
   })
   .superRefine((value, ctx) => {
+    // A buyer created with the invoice needs the same identity a customer
+    // block does. Only checked while its fields are shown — with no
+    // customer blocks — since the payload drops it otherwise.
+    if (value.customers.length === 0 && value.buyerMode === 'new') {
+      const identity = customerIdentitySchema.safeParse(value.newBuyer)
+      if (!identity.success) {
+        identity.error.issues.forEach((issue) =>
+          ctx.addIssue({
+            code: 'custom',
+            path: ['newBuyer', ...issue.path],
+            message: issue.message,
+          }),
+        )
+      }
+    }
+
     // A pickup invoice has to say where the customer collects the order;
     // delivery uses the customer's address and leaves this branch blank.
     if (value.collectionMethod === 'pickup' && !value.receivingBranch.trim()) {
@@ -455,28 +478,38 @@ export const invoiceFormSchema = z
       (customer) => customer.orders.length > 0,
     )
     value.packages.forEach((item, index) => {
-      if ((item.products.length || item.families.length) && !item.branchId) {
+      item.products.forEach((product, productIndex) => {
+        if (product.branchId) return
         ctx.addIssue({
           code: 'custom',
-          message: 'Pick where this package’s products come from.',
-          path: ['packages', index, 'branchId'],
+          message: `Pick where ${product.name} is sold from.`,
+          path: ['packages', index, 'products', productIndex, 'branchId'],
         })
-      }
+      })
       item.families.forEach((family, familyIndex) => {
         family.picks.forEach((pick, pickIndex) => {
-          if (pick) return
-          ctx.addIssue({
-            code: 'custom',
-            message: `Pick a size of ${family.name}.`,
-            path: [
-              'packages',
-              index,
-              'families',
-              familyIndex,
-              'picks',
-              pickIndex,
-            ],
-          })
+          const path = [
+            'packages',
+            index,
+            'families',
+            familyIndex,
+            'picks',
+            pickIndex,
+          ]
+          if (!pick.productId) {
+            ctx.addIssue({
+              code: 'custom',
+              message: `Pick a size of ${family.name}.`,
+              path: [...path, 'productId'],
+            })
+          }
+          if (!pick.branchId) {
+            ctx.addIssue({
+              code: 'custom',
+              message: `Pick where ${family.name} is sold from.`,
+              path: [...path, 'branchId'],
+            })
+          }
         })
       })
       let thobes = 0
@@ -556,15 +589,6 @@ export const invoiceFormSchema = z
       }
     })
 
-    // Product stock is held per location, so a sale has to name one.
-    if (value.products.length && !value.productBranch) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'Pick the location these products are sold from.',
-        path: ['productBranch'],
-      })
-    }
-
     const seenCodes = new Set<string>()
     value.redemptions.forEach((redemption, index) => {
       const code = redemption.code.trim().toUpperCase()
@@ -583,15 +607,6 @@ export const invoiceFormSchema = z
     // Up-front payments are capped at what the invoice charges — the same
     // rule the backend enforces. Recomputed here from the drafts with the
     // shared pricing math so the form and the server can't disagree.
-    const orderTotal = value.customers.reduce(
-      (sum, customer) =>
-        sum +
-        customer.orders.reduce(
-          (s, order) => s + computeOrderLineTotal(order),
-          0,
-        ),
-      computePackageTotal(value.packages),
-    )
     if (
       value.collectionMethod === 'delivery' &&
       (typeof value.deliveryCharge !== 'number' ||
@@ -604,36 +619,7 @@ export const invoiceFormSchema = z
         message: 'Delivery pricing is unavailable. Reload to try again.',
       })
     }
-    const totals = computeInvoiceTotals({
-      vatRate: value.expectedVatRate,
-      orderTotal,
-      productTotal: [...value.products, ...value.materials].reduce(
-        (sum, line) => sum + computeProductLineTotal(line),
-        0,
-      ),
-      giftCardSales: value.giftCards.reduce(
-        (sum, line) => sum + computeGiftCardLineTotal(line),
-        0,
-      ),
-      discount: value.discount === '' ? 0 : value.discount,
-      discountUnit: value.discountUnit,
-      urgentCharge: computeUrgentCharges(value.customers),
-      deliveryCharge:
-        value.collectionMethod === 'delivery' &&
-        typeof value.deliveryCharge === 'number'
-          ? value.deliveryCharge
-          : 0,
-      redeemed: value.redemptions.reduce(
-        (sum, redemption) => sum + computeRedemptionTotal(redemption),
-        0,
-      ),
-      prepaidAmount: computePrepaidTotal(value.redemptions),
-      paid: value.payments.reduce(
-        (sum, payment) =>
-          sum + (payment.amount === '' ? 0 : Math.max(payment.amount, 0)),
-        0,
-      ),
-    })
+    const totals = computeDraftTotals(value, value.expectedVatRate)
     if (totals.paid - (totals.total - totals.redeemed) > 1e-9) {
       ctx.addIssue({
         code: 'custom',
@@ -643,7 +629,10 @@ export const invoiceFormSchema = z
     }
   })
 
-/** Creation requires opening tender; edits validate the existing ledger. */
+/**
+ * Creation requires opening tender unless the invoice charges nothing (a full
+ * discount); edits validate the existing ledger.
+ */
 export const invoiceCreateFormSchema = invoiceFormSchema.superRefine(
   (value, ctx) => {
     const hasPayment = value.payments.some(
@@ -659,6 +648,9 @@ export const invoiceCreateFormSchema = invoiceFormSchema.superRefine(
         redemption.code.trim() !== '',
     )
     if (hasPayment || hasGiftCardPayment) return
+    // Urgent charges, delivery and gift card sales are never discounted, so a
+    // 100% discount can still leave something to pay.
+    if (computeDraftTotals(value, value.expectedVatRate).total === 0) return
 
     if (!value.payments.length) {
       ctx.addIssue({

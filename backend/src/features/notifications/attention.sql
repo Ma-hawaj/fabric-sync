@@ -26,8 +26,12 @@ WITH current_requests AS NOT MATERIALIZED (
            NULL::uuid AS repair_id, NULL::uuid AS order_id, NULL::text AS repair_reason,
            NULL::uuid AS gift_card_id, NULL::text AS gift_card_code,
            coalesce(c.customers, '[]'::jsonb) AS customers, c.customer_name, c.customer_mobile,
+           -- A pickup notice staff chose to send early (origin 'manual') stays
+           -- actionable while only some orders are ready; the automatic one
+           -- waits for all of them.
            coalesce(c.enabled, false) AND (request.kind = 'invoice' OR
-               (i.collection_method = 'pickup' AND readiness.readiness_status = 'ready')) AS eligible
+               (i.collection_method = 'pickup' AND (readiness.readiness_status = 'ready'
+                   OR (request.origin = 'manual' AND readiness.readiness_status = 'partially_ready')))) AS eligible
     FROM current_requests request
     JOIN invoices i ON i.id = request.invoice_id
     JOIN invoice_readiness readiness ON readiness.invoice_id = i.id

@@ -23,6 +23,11 @@
     company  — COMPANY_* env vars (see config.rs InvoiceBranding)
     measurement_changes — before→after diff for the fix: field, label,
                before, after (only changed fields; empty when no fix)
+    thob_values — the measurements to sew to: the fix, or the original
+               snapshot when there is no fix
+    thob_changes — measurement_changes keyed by field, for the diagram
+    off_sheet_changes — the changes the drawing has no slot for
+    thob_*   — the drawing's geometry, used by thob-sheet.html
     has_fix  — true once a measurement fix has been recorded
 #}
 <!doctype html>
@@ -164,37 +169,47 @@
         overflow-wrap: anywhere;
       }
 
-      .measurement-tables {
-        display: grid;
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-        gap: 10px;
-        align-items: start;
-      }
-
-      table {
-        width: 100%;
-        border-collapse: collapse;
-      }
-
-      th,
-      td {
-        padding: 3px 6px;
-        border: 1px solid var(--rule);
-        text-align: start;
-      }
-
-      th {
-        background: var(--tint);
-        font-size: 10px;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-      }
-
       .num {
-        text-align: end;
         font-variant-numeric: tabular-nums;
         direction: ltr;
       }
+
+      .fix-note {
+        margin: 0 0 4px;
+        color: var(--muted);
+      }
+
+      .fix-key {
+        padding: 0 4px;
+        background: #ffd98a;
+        color: var(--ink);
+        font-weight: 700;
+      }
+
+      .thob-svg {
+        display: block;
+        width: 100%;
+        /* The old values under the lowest slots reach just past the viewBox. */
+        margin-bottom: 14px;
+        overflow: visible;
+        break-inside: avoid;
+      }
+
+      .off-sheet {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px 20px;
+        margin: 4px 0 0;
+        padding: 0;
+        list-style: none;
+        font-size: 13px;
+      }
+
+      .off-sheet s {
+        color: var(--muted);
+      }
+
+      {% include "thob-sheet.css" %}
 
       .notes {
         padding: 8px;
@@ -275,41 +290,22 @@
 
     <section>
       <h2>Measurement fixes · تعديلات القياس</h2>
-      {% if measurement_changes | length == 0 %}
-        <p style="color: var(--muted); margin: 0;">
-          {% if has_fix %}
-            The recorded fix matches the original snapshot — no values changed.
-          {% else %}
-            No measurement changes recorded for this repair.
-          {% endif %}
-        </p>
-      {% else %}
-        {# Balanced columns retain every changed field in reading order. #}
-        {% set split = (measurement_changes | length + 1) // 2 %}
-        <div class="measurement-tables">
-        {% for changes in [measurement_changes[:split], measurement_changes[split:]] %}
-        {% if changes %}
-        <table>
-          <thead>
-            <tr>
-              <th>Measurement</th>
-              <th class="num">Before</th>
-              <th class="num">After</th>
-            </tr>
-          </thead>
-          <tbody>
-            {% for change in changes %}
-              <tr>
-                <td>{{ change.label }}</td>
-                <td class="num">{{ change.before }}</td>
-                <td class="num">{{ change.after }}</td>
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
+      <p class="fix-note">
+        {% if measurement_changes %}
+          <span class="fix-key">New</span> changed measurement, with the old value <s>struck through</s>.
+        {% elif has_fix %}
+          The recorded fix matches the original snapshot — no values changed.
+        {% else %}
+          No measurement changes recorded for this repair. Showing the original measurements.
         {% endif %}
-        {% endfor %}
-        </div>
+      </p>
+      {% include "thob-sheet.html" %}
+      {% if off_sheet_changes %}
+        <ul class="off-sheet">
+          {% for change in off_sheet_changes %}
+            <li>{{ change.label }}: <bdi class="fix-key">{{ change.after }}</bdi> <s><bdi>{{ change.before }}</bdi></s></li>
+          {% endfor %}
+        </ul>
       {% endif %}
     </section>
 

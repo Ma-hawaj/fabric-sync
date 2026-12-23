@@ -8,12 +8,15 @@ import {
   isRepairFinished,
   isStageLocked,
   lastRecordedStage,
+  moveTargets,
   nextStage,
   openRepairCount,
+  planStageMove,
   quickDoneBlockedReason,
   repairStatusLabel,
   stageFilterOptions,
   stageLockedReason,
+  stageMoveSummary,
   stageStatusLabel,
   stageTimingLabel,
 } from './order-tracking'
@@ -267,6 +270,69 @@ describe('isRepairFinished', () => {
     expect(isRepairFinished('received')).toBe(true)
     expect(isRepairFinished('open')).toBe(false)
     expect(isRepairFinished('in_progress')).toBe(false)
+  })
+})
+
+describe('planStageMove', () => {
+  const garment = order({
+    stages: [
+      stage('Cutting', 1, 'done'),
+      stage('Sewing', 2, 'skipped'),
+      stage('Finishing', 3, 'pending'),
+      stage('Location delivery', 4, 'pending', { requiresDelivery: true }),
+      stage('Checking', 5, 'pending'),
+    ],
+  })
+  const names = (stageId: string | null) => {
+    const plan = planStageMove(garment, stageId)
+    return [plan.complete, plan.reopen].map((list) =>
+      list.map((entry) => entry.name),
+    )
+  }
+
+  it('completes only the pending stages before the target', () => {
+    expect(names('stage-5')).toEqual([['Finishing', 'Location delivery'], []])
+    expect(names(null)).toEqual([
+      ['Finishing', 'Location delivery', 'Checking'],
+      [],
+    ])
+  })
+
+  it('reopens the target and everything recorded after it', () => {
+    expect(names('stage-1')).toEqual([[], ['Cutting', 'Sewing']])
+  })
+
+  it('leaves stages that do not apply alone', () => {
+    const plan = planStageMove(
+      order({
+        stages: [
+          stage('Location delivery', 1, 'pending', { applicable: false }),
+          stage('Checking', 2, 'pending'),
+        ],
+      }),
+      null,
+    )
+    expect(plan.complete.map((entry) => entry.name)).toEqual(['Checking'])
+  })
+
+  it('says what will happen, including where a delivery goes', () => {
+    expect(stageMoveSummary(planStageMove(garment, 'stage-5'), garment)).toBe(
+      'Marks Finishing and Location delivery done. Delivered to Riyadh Main Branch.',
+    )
+    expect(stageMoveSummary(planStageMove(garment, 'stage-2'), garment)).toBe(
+      'Reopens Sewing.',
+    )
+  })
+
+  it('does not offer retired stages or closed orders', () => {
+    const catalog = [{ id: 'stage-2', isActive: false }]
+    expect(moveTargets(garment, catalog).map((s) => s.name)).toEqual([
+      'Cutting',
+      'Finishing',
+      'Location delivery',
+      'Checking',
+    ])
+    expect(moveTargets({ ...garment, outcome: 'cancelled' }, [])).toEqual([])
   })
 })
 

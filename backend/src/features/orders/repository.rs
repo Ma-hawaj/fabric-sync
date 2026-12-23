@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
-    list::{self, ColumnDef, ColumnKind, ListParams, ListSpec},
+    list::{self, ColumnDef, ColumnKind, ListParams, ListSpec, SearchReference, SearchSpec},
     state::AppState,
 };
 
@@ -29,6 +29,20 @@ use super::types::{AssignmentRow, OrderRow, ProgressRow, RepairRow, StageRow};
 // two must not be conflated. `effective_production_location` is the same
 // fallback as a displayable column, so the Production filter matches what the
 // table shows rather than only explicitly assigned rows.
+// The toolbar's search box. An order sits on one sale invoice (`INV-`) and
+// may have come back on repair invoices (`REP-`); a bare number tries every
+// reference, and from four digits up the customer's mobile too.
+const SEARCH: SearchSpec = SearchSpec {
+    references: &[
+        SearchReference::one("ORD", "order_number"),
+        SearchReference::one("INV", "invoice_number"),
+        SearchReference::many("REP", "repair_invoice_numbers"),
+        SearchReference::one("C", "customer_number"),
+    ],
+    phones: "customer_mobile",
+    names: "customer_name",
+};
+
 const SPEC: ListSpec = ListSpec {
     base_sql: r#"
         SELECT
@@ -93,6 +107,14 @@ const SPEC: ListSpec = ListSpec {
             method.payment_type AS invoice_payment_method,
             balance.balance_due::float8 AS balance_due,
             method.payment_type AS payment_method,
+            -- A garment back for rework (booked in and not yet handed back
+            -- or cancelled) is the repairs workflow's, timed from its own
+            -- booking date, so production views filter it out on this.
+            EXISTS (
+                SELECT 1 FROM order_repairs r
+                WHERE r.order_id = o.id
+                  AND r.status IN ('open', 'in_progress', 'completed')
+            ) AS has_active_repair,
             CASE
                 WHEN oc.outcome = 'cancelled' THEN 'Cancelled'
                 WHEN oc.outcome = 'returned' THEN 'Returned'
@@ -101,7 +123,15 @@ const SPEC: ListSpec = ListSpec {
                     SELECT 1 FROM order_stage_progress p WHERE p.order_id = o.id
                 ) THEN 'Not started'
                 ELSE next_stage.name
-            END AS current_stage
+            END AS current_stage,
+            -- For the search box only: the repair invoices this garment came
+            -- back on, so `REP-5` finds the order it repaired.
+            ARRAY(
+                SELECT ri.invoice_number
+                FROM order_repairs r
+                JOIN invoices ri ON ri.id = r.invoice_id
+                WHERE r.order_id = o.id
+            ) AS repair_invoice_numbers
         FROM orders o
         JOIN order_outcomes oc ON oc.order_id = o.id
         JOIN invoices i ON i.id = o.invoice_id
@@ -163,6 +193,7 @@ const SPEC: ListSpec = ListSpec {
     "#,
     columns: &[
         ("id", ColumnDef::new("id", ColumnKind::Uuid)),
+        ("search", ColumnDef::search(&SEARCH)),
         (
             "orderNumber",
             ColumnDef::new("order_number", ColumnKind::Number),
@@ -212,6 +243,10 @@ const SPEC: ListSpec = ListSpec {
             ColumnDef::new("target_date", ColumnKind::Date),
         ),
         ("isUrgent", ColumnDef::new("is_urgent", ColumnKind::Bool)),
+        (
+            "hasActiveRepair",
+            ColumnDef::new("has_active_repair", ColumnKind::Bool),
+        ),
         ("readyAt", ColumnDef::new("ready_at", ColumnKind::Date)),
         ("outcome", ColumnDef::new("outcome", ColumnKind::Text)),
         (
@@ -1078,5 +1113,34 @@ mod quick_filter_tests {
         )
         .await;
         assert!(overdue.is_empty());
+    }
+
+    #[sqlx::test]
+    async fn has_active_repair_is_true_until_the_repair_is_handed_back(db: PgPool) {
+        let (_, orders, _, _) = crate::test_support::invoice(&db, 3, false).await;
+        let state = crate::test_support::state(db.clone(), None, None).await;
+        for order in &orders {
+            crate::test_support::collect(&db, *order).await;
+        }
+        crate::test_support::repair(&db, orders[0], "Hem", 5.0, "open").await;
+        crate::test_support::repair(&db, orders[1], "Collar", 5.0, "received").await;
+        crate::test_support::repair(&db, orders[2], "Sleeve", 5.0, "completed").await;
+
+        let mut active = ids(
+            &state,
+            params(json!([rule("hasActiveRepair", "eq", json!("true"))]), None),
+        )
+        .await;
+        active.sort();
+        let mut expected = vec![orders[0], orders[2]];
+        expected.sort();
+        assert_eq!(active, expected);
+
+        let idle = ids(
+            &state,
+            params(json!([rule("hasActiveRepair", "eq", json!("false"))]), None),
+        )
+        .await;
+        assert_eq!(idle, vec![orders[1]]);
     }
 }

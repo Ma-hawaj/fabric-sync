@@ -31,12 +31,23 @@ pub struct Snapshot {
     /// `repair` for a repair invoice, which is numbered in its own series.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub invoice_kind: Option<String>,
+    /// Set on a pickup notice sent before every order was ready: it covers
+    /// only the ready orders.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub partial_readiness: Option<PartialReadiness>,
     pub source_hash: String,
     pub revision: i64,
     pub body: String,
     pub template_name: String,
     pub language: String,
     pub exclusions: Vec<Destination>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PartialReadiness {
+    pub ready_order_count: i64,
+    pub pending_order_count: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -57,6 +68,13 @@ pub struct SendInput {
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct AddRecipientInput {
+    pub preview_version: Uuid,
+    pub mobile: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ResendInput {
     pub request_id: Uuid,
 }
@@ -66,6 +84,7 @@ pub struct ResendInput {
 pub struct Recipient {
     pub id: Uuid,
     pub normalized_mobile: String,
+    /// Empty for a number staff typed in for this send.
     #[sqlx(json)]
     pub customers: Value,
     pub selected: bool,

@@ -274,7 +274,9 @@ describe('mapInvoiceEditToForm', () => {
       'order-1',
     )
     expect(values.receivingBranch).toBe('0197fdd2-6a67-7000-8000-000000000005')
-    expect(values.productBranch).toBe('0197fdd2-6a67-7000-8000-000000000005')
+    expect(values.products[0].branchId).toBe(
+      '0197fdd2-6a67-7000-8000-000000000005',
+    )
     // Zeros read as blank, the way a fresh form does — the payload maps
     // blanks back to zero on save.
     expect(values.discount).toBe('')
@@ -362,7 +364,6 @@ describe('mapInvoiceEditToForm', () => {
         quantity: 10,
       },
     ])
-    expect(seeds.soldFromBranchName).toBe('Main Branch')
   })
 
   it('restores saved customer-material prices and urgency without submitting editable prices', () => {
@@ -403,13 +404,25 @@ describe('mapInvoiceEditToForm', () => {
     expect(payload).not.toHaveProperty('urgentCharge')
   })
 
-  it('leaves the product branch blank when there are no product lines', () => {
+  it('keeps each product line at its own location', () => {
     const fixture = editFixture()
-    fixture.products = []
+    const [line] = fixture.products
+    fixture.products.push({
+      ...line,
+      originalItemId: 'item-product-2',
+      branchId: 'store-2',
+      branchName: 'Second Store',
+      stockQuantity: 4,
+    })
     const { values, seeds } = mapInvoiceEditToForm(fixture)
 
-    expect(values.productBranch).toBe('')
-    expect(seeds.soldFromBranchName).toBe('')
+    expect(
+      invoicePayload(values).products.map((product) => product.branchId),
+    ).toEqual([line.branchId, 'store-2'])
+    expect(seeds.locationLabels.get('store-2')).toBe('Second Store')
+    expect(
+      seeds.products.get(line.productId!)?.locations.map((l) => l.locationId),
+    ).toEqual([line.branchId, 'store-2'])
   })
 })
 

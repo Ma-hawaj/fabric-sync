@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
-    features::{packages::types::FabricPriceRange, products},
+    features::{materials, packages::types::FabricPriceRange, products},
 };
 
 use super::{
@@ -48,8 +48,10 @@ enum TermItem {
     Product {
         product_id: Uuid,
         quantity: f64,
-        /// The share it was sold at, for a package kept from the invoice.
+        /// The share it was sold at and where it came off, for a package kept
+        /// from the invoice.
         kept_share: Option<f64>,
+        kept_branch: Option<Uuid>,
     },
     Family {
         family_id: Uuid,
@@ -66,12 +68,14 @@ struct KeptVariant {
     product_id: Uuid,
     quantity: f64,
     share: f64,
+    branch_id: Option<Uuid>,
 }
 
 /// A product line a package expands into, before it is priced.
 struct Expanded {
     product_id: Uuid,
     quantity: f64,
+    branch_id: Uuid,
     family_id: Option<Uuid>,
     kept_share: Option<f64>,
 }
@@ -197,6 +201,7 @@ async fn catalog_terms(
                 product_id,
                 quantity: item.quantity,
                 kept_share: None,
+                kept_branch: None,
             },
             (None, Some(family_id)) => TermItem::Family {
                 family_id,
@@ -238,6 +243,7 @@ fn kept_terms(old: &InvoiceEditPackage) -> Terms {
                 product_id: line.product_id,
                 quantity: line.quantity,
                 kept_share: Some(line.share_total),
+                kept_branch: line.branch_id,
             });
             continue;
         };
@@ -245,6 +251,7 @@ fn kept_terms(old: &InvoiceEditPackage) -> Terms {
             product_id: line.product_id,
             quantity: line.quantity,
             share: line.share_total,
+            branch_id: line.branch_id,
         };
         let existing = items.iter_mut().find_map(|item| match item {
             TermItem::Family {
@@ -293,9 +300,52 @@ struct ChoiceProduct {
     is_active: bool,
 }
 
+/// The share each chosen line keeps from the lines the item was sold as. A
+/// variant kept at the same quantity keeps its share wherever it now comes
+/// from. One whose pieces were only regrouped between locations splits the
+/// money it already held, so moving stock never moves money between products.
+fn kept_shares(chosen: &[(Uuid, Uuid, f64)], kept: &[KeptVariant]) -> Vec<Option<f64>> {
+    let mut shares = vec![None; chosen.len()];
+    let mut left: Vec<&KeptVariant> = kept.iter().collect();
+    // Lines that didn't move claim their share before those that did.
+    for same_place in [true, false] {
+        for (share, (product_id, branch_id, quantity)) in shares.iter_mut().zip(chosen) {
+            if share.is_some() {
+                continue;
+            }
+            let found = left.iter().position(|old| {
+                old.product_id == *product_id
+                    && same_quantity(old.quantity, *quantity)
+                    && (!same_place || old.branch_id == Some(*branch_id))
+            });
+            if let Some(found) = found {
+                *share = Some(left.remove(found).share);
+            }
+        }
+    }
+    let products: HashSet<Uuid> = left.iter().map(|old| old.product_id).collect();
+    for product in products {
+        let old = left.iter().filter(|old| old.product_id == product);
+        let (held, money) = old.fold((0.0, 0.0), |(held, money), old| {
+            (held + old.quantity, money + old.share)
+        });
+        let moved: Vec<usize> = (0..chosen.len())
+            .filter(|&i| shares[i].is_none() && chosen[i].0 == product)
+            .collect();
+        let quantities: Vec<f64> = moved.iter().map(|&i| chosen[i].2).collect();
+        if same_quantity(quantities.iter().sum(), held) {
+            for (i, share) in moved.into_iter().zip(allocate_package(money, &quantities)) {
+                shares[i] = Some(share);
+            }
+        }
+    }
+    shares
+}
+
 /// Turns a package's items into product lines, taking each "any variant of"
 /// item from the sale's choices. A kept package with no choice for an item
-/// keeps the variants it was sold as.
+/// keeps the variants it was sold as. Every line comes off the location named
+/// for it, else the package's, else the one it was sold from.
 fn expand(
     terms: &Terms,
     line: &CreatePackageLineInput,
@@ -318,6 +368,24 @@ fn expand(
         }
     }
 
+    for source in &line.products {
+        let known = terms.items.iter().any(
+            |item| matches!(item, TermItem::Product { product_id, .. } if *product_id == source.product_id),
+        );
+        if !known {
+            return Err(bad_request(format!(
+                "{} does not include one of the products sent for it",
+                terms.name
+            )));
+        }
+    }
+    let located = |named: Option<Uuid>, kept: Option<Uuid>| {
+        named
+            .or(line.branch_id)
+            .or(kept)
+            .ok_or_else(|| bad_request(format!("pick where {}'s products come from", terms.name)))
+    };
+
     let mut lines = Vec::new();
     for item in &terms.items {
         match item {
@@ -325,9 +393,17 @@ fn expand(
                 product_id,
                 quantity,
                 kept_share,
+                kept_branch,
             } => lines.push(Expanded {
                 product_id: *product_id,
                 quantity: *quantity,
+                branch_id: located(
+                    line.products
+                        .iter()
+                        .find(|source| source.product_id == *product_id)
+                        .map(|source| source.branch_id),
+                    *kept_branch,
+                )?,
                 family_id: None,
                 kept_share: *kept_share,
             }),
@@ -349,12 +425,15 @@ fn expand(
                             terms.name
                         )));
                     }
-                    lines.extend(kept.iter().map(|old| Expanded {
-                        product_id: old.product_id,
-                        quantity: old.quantity,
-                        family_id: Some(*family_id),
-                        kept_share: Some(old.share),
-                    }));
+                    for old in kept {
+                        lines.push(Expanded {
+                            product_id: old.product_id,
+                            quantity: old.quantity,
+                            branch_id: located(None, old.branch_id)?,
+                            family_id: Some(*family_id),
+                            kept_share: Some(old.share),
+                        });
+                    }
                     continue;
                 }
                 let total: f64 = chosen.iter().map(|choice| choice.quantity).sum();
@@ -364,20 +443,28 @@ fn expand(
                         terms.name
                     )));
                 }
-                // The same variant chosen twice is one line.
-                let mut merged: Vec<(Uuid, f64)> = Vec::new();
+                // The same variant chosen twice from one location is one line.
+                let mut merged: Vec<(Uuid, Uuid, f64)> = Vec::new();
                 for choice in chosen {
-                    match merged.iter_mut().find(|(id, _)| *id == choice.product_id) {
-                        Some((_, quantity)) => *quantity += choice.quantity,
-                        None => merged.push((choice.product_id, choice.quantity)),
+                    let branch_id = located(choice.branch_id, None)?;
+                    match merged
+                        .iter_mut()
+                        .find(|(id, from, _)| *id == choice.product_id && *from == branch_id)
+                    {
+                        Some((_, _, quantity)) => *quantity += choice.quantity,
+                        None => merged.push((choice.product_id, branch_id, choice.quantity)),
                     }
                 }
-                for (product_id, chosen_quantity) in merged {
-                    let old = kept.iter().find(|old| old.product_id == product_id);
+                // Kept shares mean swapping one size leaves the others' money
+                // where it was.
+                let shares = kept_shares(&merged, kept);
+                for ((product_id, branch_id, chosen_quantity), kept_share) in
+                    merged.into_iter().zip(shares)
+                {
                     // A variant this sale already holds stays choosable even
                     // if it has since been retired or moved to another family;
                     // a replacement must be a current, active variant.
-                    let allowed = old.is_some()
+                    let allowed = kept.iter().any(|old| old.product_id == product_id)
                         || catalog.get(&product_id).is_some_and(|product| {
                             product.family_id == Some(*family_id) && product.is_active
                         });
@@ -387,15 +474,12 @@ fn expand(
                             terms.name
                         )));
                     }
-                    // A variant kept at the same quantity keeps its share, so
-                    // swapping one size leaves the others' money where it was.
                     lines.push(Expanded {
                         product_id,
                         quantity: chosen_quantity,
+                        branch_id,
                         family_id: Some(*family_id),
-                        kept_share: old
-                            .filter(|old| same_quantity(old.quantity, chosen_quantity))
-                            .map(|old| old.share),
+                        kept_share,
                     });
                 }
             }
@@ -520,19 +604,8 @@ pub async fn resolve_packages(
         .filter(|order| order.package_index.is_some())
         .filter_map(|order| order.material_id)
         .collect();
-    let fabric_prices: HashMap<Uuid, Option<f64>> = if material_ids.is_empty() {
-        HashMap::new()
-    } else {
-        sqlx::query!(
-            r#"SELECT id, normal_price::float8 AS normal_price FROM materials WHERE id = ANY($1)"#,
-            &material_ids,
-        )
-        .fetch_all(&mut **tx)
-        .await?
-        .into_iter()
-        .map(|row| (row.id, row.normal_price))
-        .collect()
-    };
+    // The price a fabric sells at: a colour without its own follows its family.
+    let fabric_prices = materials::repository::effective_prices(tx, &material_ids).await?;
 
     let mut sold = Vec::with_capacity(terms.len());
     for (index, ((line, terms), lines)) in
@@ -546,9 +619,13 @@ pub async fn resolve_packages(
             let allowed = order.material_source == MaterialSource::Shop
                 && order.material_id.is_some_and(|id| {
                     terms.kept_material_ids.contains(&id)
-                        || terms
-                            .fabric_price
-                            .allows(fabric_prices.get(&id).copied().flatten())
+                        || terms.fabric_price.allows(
+                            fabric_prices
+                                .get(&id)
+                                .copied()
+                                .flatten()
+                                .map(|(_, normal, _)| normal),
+                        )
                 });
             if !allowed {
                 return Err(bad_request(format!(
@@ -588,15 +665,12 @@ pub async fn resolve_packages(
         }
         for product in lines {
             let share = shares.next().expect("one share per line");
-            let branch_id = line.branch_id.ok_or_else(|| {
-                bad_request(format!("pick where {}'s products come from", terms.name))
-            })?;
             input.products.push(CreateProductLineInput {
                 original_item_id: None,
                 product_id: product.product_id,
                 quantity: product.quantity,
                 unit_price: (share / product.quantity * 100.0).round() / 100.0,
-                branch_id,
+                branch_id: product.branch_id,
                 package_index: Some(index),
                 share_total: Some(share),
                 package_family_id: product.family_id,
@@ -677,6 +751,50 @@ mod tests {
         assert_eq!(allocate_keeping(35.0, &lines), vec![28.0, 7.0]);
         let lines = [(40.0, Some(20.0)), (10.0, Some(5.0))];
         assert_eq!(allocate_keeping(35.0, &lines), vec![28.0, 7.0]);
+    }
+
+    #[test]
+    fn moving_pieces_between_locations_keeps_each_products_money() {
+        use super::{kept_shares, KeptVariant};
+        use uuid::Uuid;
+        let (s, l, here, there) = (
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+            Uuid::new_v4(),
+        );
+        let sold = |product_id, branch_id, quantity, share| KeptVariant {
+            product_id,
+            quantity,
+            share,
+            branch_id: Some(branch_id),
+        };
+        // The same size held twice: each line keeps its own share, even
+        // listed the other way round, and a swap of locations keeps both.
+        let kept = [sold(s, here, 1.0, 10.01), sold(s, there, 1.0, 10.0)];
+        assert_eq!(
+            kept_shares(&[(s, there, 1.0), (s, here, 1.0)], &kept),
+            vec![Some(10.0), Some(10.01)]
+        );
+        // Gathered into one line, it holds both shares.
+        assert_eq!(kept_shares(&[(s, here, 2.0)], &kept), vec![Some(20.01)]);
+        // Split apart, each size divides only its own money.
+        let kept = [sold(s, here, 2.0, 25.01), sold(l, here, 2.0, 30.0)];
+        let split = [
+            (s, here, 1.0),
+            (s, there, 1.0),
+            (l, here, 1.0),
+            (l, there, 1.0),
+        ];
+        assert_eq!(
+            kept_shares(&split, &kept),
+            vec![Some(12.51), Some(12.5), Some(15.0), Some(15.0)]
+        );
+        // A changed count is priced afresh.
+        assert_eq!(
+            kept_shares(&[(s, here, 1.0), (l, here, 3.0)], &kept),
+            vec![None, None]
+        );
     }
 
     #[test]

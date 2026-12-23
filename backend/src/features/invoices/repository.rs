@@ -3,7 +3,7 @@ use uuid::Uuid;
 
 use crate::{
     error::AppError,
-    list::{self, ColumnDef, ColumnKind, ListParams, ListSpec},
+    list::{self, ColumnDef, ColumnKind, ListParams, ListSpec, SearchReference, SearchSpec},
     state::AppState,
 };
 
@@ -173,6 +173,7 @@ pub async fn fetch_invoice_detail(
             -- LEFT JOIN may not match.
             CASE WHEN i.collection_method = 'pickup' THEN b.name END AS "branch_name?",
             c.id AS "buyer_id?",
+            c.customer_number AS "buyer_number?",
             c.name AS "buyer_name?",
             c.mobile_no AS "buyer_mobile_no?",
             c.address AS "buyer_address?"
@@ -210,6 +211,7 @@ pub async fn fetch_invoice_detail(
         SELECT
             o.id AS order_id,
             c.id AS customer_id,
+            c.customer_number,
             o.invoice_package_id,
             c.name AS customer_name,
             c.mobile_no AS customer_mobile_no,
@@ -309,6 +311,7 @@ pub async fn fetch_invoice_detail(
                 ),
                 customer: Some(InvoiceParty {
                     customer_id: Some(row.customer_id),
+                    customer_number: Some(row.customer_number),
                     name: row.customer_name,
                     mobile_no: row.customer_mobile_no,
                     address: row.customer_address,
@@ -380,6 +383,7 @@ pub async fn fetch_invoice_detail(
                 .zip(invoice.buyer_mobile_no)
                 .map(|(name, mobile_no)| InvoiceParty {
                     customer_id: invoice.buyer_id,
+                    customer_number: invoice.buyer_number,
                     name,
                     mobile_no,
                     address: invoice.buyer_address,
@@ -430,6 +434,19 @@ pub async fn fetch_invoice_detail(
 // production locations are the distinct `orders.production_branch_id` names
 // across its tailoring lines, aggregated the same way materials are (JSON for
 // display, `text[]` for the filter).
+// The toolbar's search box: `INV-`/`REP-` pick a series (one numbering per
+// kind), `ORD-` the garments, `C-` the customers; a bare number tries them all.
+const SEARCH: SearchSpec = SearchSpec {
+    references: &[
+        SearchReference::one("INV", "invoice_number").when("kind", "sale"),
+        SearchReference::one("REP", "invoice_number").when("kind", "repair"),
+        SearchReference::many("ORD", "order_numbers"),
+        SearchReference::many("C", "customer_numbers"),
+    ],
+    phones: "customer_mobiles",
+    names: "customer_names",
+};
+
 const SPEC: ListSpec = ListSpec {
     base_sql: r#"
         SELECT
@@ -500,7 +517,16 @@ const SPEC: ListSpec = ListSpec {
                 CASE WHEN ic.id IS NOT NULL THEN ARRAY[ic.customer_number::text] END,
                 ARRAY[]::text[]
             ) AS customer_numbers,
-            ARRAY(SELECT DISTINCT unnest(COALESCE(agg.material_names, ARRAY[]::text[]) || COALESCE(items.material_names, ARRAY[]::text[]))) AS material_names
+            ARRAY(SELECT DISTINCT unnest(COALESCE(agg.material_names, ARRAY[]::text[]) || COALESCE(items.material_names, ARRAY[]::text[]))) AS material_names,
+            -- For the search box only: the invoice's own garments, and on a
+            -- repair invoice the garments brought back on it, so `ORD-7`
+            -- finds both the sale and every repair of that garment.
+            COALESCE(agg.order_numbers, ARRAY[]::bigint[]) || ARRAY(
+                SELECT ro.order_number
+                FROM order_repairs r
+                JOIN orders ro ON ro.id = r.order_id
+                WHERE r.invoice_id = i.id
+            ) AS order_numbers
         FROM invoices i
         LEFT JOIN branch recv ON recv.id = i.branch_id
         JOIN invoice_readiness ready ON ready.invoice_id = i.id
@@ -519,6 +545,7 @@ const SPEC: ListSpec = ListSpec {
                 string_agg(DISTINCT c.name, ', ') AS customer_names,
                 string_agg(DISTINCT c.mobile_no, ', ') AS customer_mobiles,
                 array_agg(DISTINCT c.customer_number::text) AS customer_numbers,
+                array_agg(o.order_number) AS order_numbers,
                 array_agg(DISTINCT CASE WHEN o.material_source = 'customer' THEN 'Customer material' ELSE COALESCE(mat.name, 'Unknown material') END) AS material_names,
                 json_agg(DISTINCT prod.name) FILTER (WHERE prod.name IS NOT NULL) AS production_locations,
                 array_agg(DISTINCT prod.name) FILTER (WHERE prod.name IS NOT NULL) AS production_location_names,
@@ -555,6 +582,7 @@ const SPEC: ListSpec = ListSpec {
     columns: &[
         ("id", ColumnDef::new("id", ColumnKind::Uuid)),
         ("kind", ColumnDef::new("kind", ColumnKind::Text)),
+        ("search", ColumnDef::search(&SEARCH)),
         (
             "invoiceNumber",
             ColumnDef::new("invoice_number", ColumnKind::Number),
@@ -2253,17 +2281,19 @@ pub async fn edit_packages<'e>(
             k.name,
             k.price::float8 AS "price!",
             (SELECT count(*) FROM orders o WHERE o.invoice_package_id = k.id) AS "thobe_count!",
-            stock.branch_id AS "branch_id?",
-            stock.branch_name AS "branch_name?",
             COALESCE((
                 SELECT json_agg(json_build_object(
                     'productId', ii.product_id,
                     'name', ii.description,
                     'quantity', ii.quantity,
                     'shareTotal', ii.line_total,
-                    'familyId', ii.package_family_id
+                    'familyId', ii.package_family_id,
+                    'branchId', ii.branch_id,
+                    'branchName', b.name
                 ) ORDER BY ii.id)
-                FROM invoice_items ii WHERE ii.invoice_package_id = k.id
+                FROM invoice_items ii
+                LEFT JOIN branch b ON b.id = ii.branch_id
+                WHERE ii.invoice_package_id = k.id
             ), '[]') AS "products!: sqlx::types::Json<Vec<InvoiceEditPackageProduct>>",
             COALESCE((
                 SELECT json_agg(json_build_object(
@@ -2300,12 +2330,6 @@ pub async fn edit_packages<'e>(
                 WHERE invoice_package_id = k.id AND material_id IS NOT NULL
             ) AS "kept_material_ids!: Vec<Uuid>"
         FROM invoice_packages k
-        LEFT JOIN LATERAL (
-            SELECT ii.branch_id, b.name AS branch_name
-            FROM invoice_items ii JOIN branch b ON b.id = ii.branch_id
-            WHERE ii.invoice_package_id = k.id
-            LIMIT 1
-        ) stock ON true
         WHERE k.invoice_id = $1
         ORDER BY k.id
         "#,
@@ -2323,8 +2347,6 @@ pub async fn edit_packages<'e>(
             name: row.name,
             price: row.price,
             thobe_count: row.thobe_count,
-            branch_id: row.branch_id,
-            branch_name: row.branch_name,
             products: row.products.0,
             families: row.families.0,
             min_fabric_price: row.min_fabric_price,

@@ -16,9 +16,9 @@ use crate::features::invoices::service::RepairLineInput;
 use super::{
     repository,
     types::{
-        AssignStageInput, AssignmentRow, CreateRepairsInput, CreatedRepairs, OrderDetail,
-        OrderListItem, OrderRepair, OrderRow, OrderStageEntry, PaymentType, ProgressRow,
-        RepairListItem, RepairRow, RepairStatus, SetStageInput, StageRow, StageStatus,
+        AssignStageInput, AssignmentRow, CreateRepairsInput, CreatedRepairs, MoveToStageInput,
+        OrderDetail, OrderListItem, OrderRepair, OrderRow, OrderStageEntry, PaymentType,
+        ProgressRow, RepairListItem, RepairRow, RepairStatus, SetStageInput, StageRow, StageStatus,
         UpdateOrderInput, UpdateRepairInput,
     },
 };
@@ -362,6 +362,79 @@ fn validate_stage_sequence(
     }
 
     Ok(())
+}
+
+/// The stages one move records or reopens, in checklist order.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct StageMove {
+    complete: Vec<Uuid>,
+    reopen: Vec<Uuid>,
+}
+
+// Makes `target` the current stage: every earlier applicable stage still
+// pending is completed, and `target` and everything recorded after it is
+// reopened. No target means the whole checklist is finished. A stage already
+// done or skipped keeps its record, and stages that don't apply are left
+// alone, so the result always satisfies `validate_stage_sequence`.
+//
+// Mirrored by `planStageMove` in the frontend's `order-tracking.ts`, which
+// previews the move. `catalog` is expected in checklist order.
+fn plan_stage_move(
+    catalog: &[StageRow],
+    progress: &[ProgressRow],
+    production_location_id: Option<Uuid>,
+    receiving_location_id: Option<Uuid>,
+    target: Option<Uuid>,
+) -> Result<StageMove, AppError> {
+    let is_recorded = |id: Uuid| progress.iter().any(|row| row.stage_id == id);
+    let applies = |stage: &StageRow| {
+        stage_applies(
+            stage.requires_delivery,
+            production_location_id,
+            receiving_location_id,
+        )
+    };
+
+    let target_position = match target {
+        None => catalog.len(),
+        Some(id) => {
+            let position = catalog
+                .iter()
+                .position(|stage| stage.id == id)
+                .ok_or_else(|| AppError::NotFound(format!("order stage {id} not found")))?;
+            let stage = &catalog[position];
+            // Reopening a retired stage would drop it from the checklist, so
+            // it can never be where an order currently is.
+            if !stage.is_active {
+                return Err(AppError::BadRequest(format!(
+                    "'{}' is no longer in use, so an order can't be moved to it",
+                    stage.name
+                )));
+            }
+            if !applies(stage) {
+                return Err(AppError::BadRequest(format!(
+                    "'{}' isn't needed for this order",
+                    stage.name
+                )));
+            }
+            position
+        }
+    };
+
+    let mut plan = StageMove::default();
+    for (position, stage) in catalog.iter().enumerate() {
+        if !applies(stage) {
+            continue;
+        }
+        if position < target_position {
+            if stage.is_active && !is_recorded(stage.id) {
+                plan.complete.push(stage.id);
+            }
+        } else if is_recorded(stage.id) {
+            plan.reopen.push(stage.id);
+        }
+    }
+    Ok(plan)
 }
 
 fn assemble_order(
@@ -856,6 +929,74 @@ pub async fn set_stage(
         stage = %stage.name,
         status = input.status.as_str(),
         "order stage updated"
+    );
+
+    load_order(state, order_id).await
+}
+
+/// Moves an order to a stage in one transaction, however many steps away it
+/// is: either the whole move is saved or none of it. A delivery passed on the
+/// way is recorded as delivered to the invoice's receiving branch, the same
+/// destination the one-step buttons send.
+pub async fn move_to_stage(
+    state: &AppState,
+    order_id: Uuid,
+    input: MoveToStageInput,
+) -> Result<OrderListItem, AppError> {
+    let order = repository::get_order(state, order_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("order {order_id} not found")))?;
+    let catalog = repository::list_stage_catalog(state).await?;
+    let single_location_materials =
+        single_location_map(state, &order.material_id.into_iter().collect::<Vec<_>>()).await?;
+    let (effective_production_id, _, _) = effective_production(
+        order.production_location_id,
+        order.production_location.as_deref(),
+        order.material_id,
+        &single_location_materials,
+    );
+
+    let mut tx = active_order_transaction(state, order_id).await?;
+    let (current_production, current_receiving) =
+        super::readiness_repository::locations(&mut tx, order_id).await?;
+    let progress = super::readiness_repository::progress(&mut tx, order_id).await?;
+    let plan = plan_stage_move(
+        &catalog,
+        &progress,
+        current_production.or(effective_production_id),
+        current_receiving,
+        input.stage_id,
+    )?;
+    if !plan.reopen.is_empty() && !input.reopen {
+        return Err(AppError::Conflict(
+            "this order is already past that stage; refresh and try again".to_string(),
+        ));
+    }
+
+    for stage_id in plan.reopen.iter().rev() {
+        repository::clear_stage(&mut tx, order_id, *stage_id).await?;
+    }
+    for stage in catalog.iter().filter(|s| plan.complete.contains(&s.id)) {
+        let location_id = current_receiving.filter(|_| stage.requires_delivery);
+        repository::set_stage(
+            &mut tx,
+            order_id,
+            stage.id,
+            StageStatus::Done.as_str(),
+            location_id,
+            None,
+        )
+        .await?;
+    }
+
+    tx.commit().await?;
+
+    tracing::info!(
+        order_id = %order_id,
+        stage_id = ?input.stage_id,
+        completed = plan.complete.len(),
+        reopened = plan.reopen.len(),
+        "order moved to stage"
     );
 
     load_order(state, order_id).await
@@ -2076,6 +2217,162 @@ mod tests {
         .unwrap_err();
 
         assert!(matches!(error, AppError::NotFound(_)));
+    }
+}
+
+#[cfg(test)]
+mod stage_move_tests {
+    use super::*;
+    use crate::test_support;
+    use sqlx::PgPool;
+
+    fn id(n: u128) -> Uuid {
+        Uuid::from_u128(n)
+    }
+
+    fn stage(n: u128, requires_delivery: bool, is_active: bool) -> StageRow {
+        StageRow {
+            id: id(n),
+            name: format!("Stage {n}"),
+            sort_order: n as i32,
+            requires_delivery,
+            is_active,
+        }
+    }
+
+    fn recorded(n: u128, status: &str) -> ProgressRow {
+        ProgressRow {
+            order_id: id(99),
+            stage_id: id(n),
+            status: status.into(),
+            completed_at: Utc::now(),
+            location_id: None,
+            location: None,
+            notes: None,
+        }
+    }
+
+    /// 1, 2, 3 (retired), 4 (delivery), 5.
+    fn plan(
+        progress: &[ProgressRow],
+        delivers: bool,
+        target: Option<u128>,
+    ) -> Result<StageMove, AppError> {
+        let catalog = [
+            stage(1, false, true),
+            stage(2, false, true),
+            stage(3, false, false),
+            stage(4, true, true),
+            stage(5, false, true),
+        ];
+        let receiving = if delivers { id(51) } else { id(50) };
+        plan_stage_move(
+            &catalog,
+            progress,
+            Some(id(50)),
+            Some(receiving),
+            target.map(id),
+        )
+    }
+
+    fn moved(complete: &[u128], reopen: &[u128]) -> StageMove {
+        StageMove {
+            complete: complete.iter().copied().map(id).collect(),
+            reopen: reopen.iter().copied().map(id).collect(),
+        }
+    }
+
+    #[test]
+    fn moving_ahead_completes_only_what_is_still_pending() {
+        assert_eq!(
+            plan(&[recorded(1, "skipped")], true, Some(5)).unwrap(),
+            moved(&[2, 4], &[])
+        );
+        assert_eq!(plan(&[], false, None).unwrap(), moved(&[1, 2, 5], &[]));
+    }
+
+    #[test]
+    fn moving_back_reopens_the_target_and_everything_after_it() {
+        let progress = [
+            recorded(1, "done"),
+            recorded(2, "skipped"),
+            recorded(3, "done"),
+            recorded(4, "done"),
+        ];
+        assert_eq!(
+            plan(&progress, true, Some(2)).unwrap(),
+            moved(&[], &[2, 3, 4])
+        );
+    }
+
+    #[test]
+    fn staying_put_changes_nothing() {
+        assert_eq!(
+            plan(&[recorded(1, "done")], true, Some(2)).unwrap(),
+            StageMove::default()
+        );
+    }
+
+    #[test]
+    fn a_retired_unneeded_or_unknown_stage_is_refused() {
+        assert!(matches!(
+            plan(&[recorded(3, "done")], true, Some(3)),
+            Err(AppError::BadRequest(_))
+        ));
+        assert!(matches!(
+            plan(&[], false, Some(4)),
+            Err(AppError::BadRequest(_))
+        ));
+        assert!(matches!(
+            plan(&[], true, Some(77)),
+            Err(AppError::NotFound(_))
+        ));
+    }
+
+    #[sqlx::test]
+    async fn an_order_moves_several_stages_and_back_in_one_request(db: PgPool) {
+        let (_, orders, _, pickup) = test_support::invoice(&db, 1, true).await;
+        let state = test_support::state(db.clone(), None, None).await;
+        // The fixture adds this stage when pickup is somewhere else.
+        let delivery: Uuid =
+            sqlx::query_scalar("SELECT id FROM order_stages WHERE name='Test delivery'")
+                .fetch_one(&db)
+                .await
+                .unwrap();
+        let last: Uuid = sqlx::query_scalar(
+            "INSERT INTO order_stages(name,sort_order) VALUES('Test last',901) RETURNING id",
+        )
+        .fetch_one(&db)
+        .await
+        .unwrap();
+        let first = repository::list_stage_catalog(&state).await.unwrap()[0].id;
+        let go = |stage_id, reopen| {
+            move_to_stage(&state, orders[0], MoveToStageInput { stage_id, reopen })
+        };
+
+        let ahead = go(Some(last), false).await.unwrap();
+        assert_eq!(ahead.current_stage.as_deref(), Some("Test last"));
+        let delivered = ahead
+            .stages
+            .iter()
+            .find(|entry| entry.stage_id == delivery)
+            .unwrap();
+        assert_eq!(delivered.status, "done");
+        assert_eq!(delivered.location_id, Some(pickup));
+
+        assert!(go(None, false).await.unwrap().current_stage.is_none());
+
+        // Going back is refused, and changes nothing, unless it's asked for.
+        let refused = go(Some(first), false).await.unwrap_err();
+        assert!(matches!(refused, AppError::Conflict(_)), "{refused:?}");
+        let recorded: i64 = sqlx::query_scalar("SELECT count(*) FROM order_stage_progress")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        assert_eq!(recorded as usize, ahead.stages.len());
+
+        let back = go(Some(first), true).await.unwrap();
+        assert!(back.stages.iter().all(|entry| entry.status == "pending"));
     }
 }
 

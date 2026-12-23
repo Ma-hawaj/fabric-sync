@@ -16,7 +16,10 @@ use crate::{
     config::InvoiceBranding,
     document::{format_amount, format_date, format_datetime, format_measurement, CURRENCY},
     error::AppError,
-    features::design_options::{service as design_catalog, types::DesignAsset as CatalogAsset},
+    features::{
+        customers::types::Measurement,
+        design_options::{service as design_catalog, types::DesignAsset as CatalogAsset},
+    },
     state::AppState,
 };
 
@@ -258,7 +261,7 @@ fn production_sheets<'a>(
                 order: detail,
                 invoice_date_time: format_datetime(&detail.order.invoice_date, timezone),
                 balance_due: format_amount(detail.order.invoice_balance_due),
-                thob_values: formatted_measurement(detail),
+                thob_values: formatted_measurement(&detail.measurement),
                 rows: vec![row],
             });
         }
@@ -342,6 +345,13 @@ fn render_document(
         company => minijinja::Value::from_serialize(branding),
         currency => CURRENCY,
         target_date => target_date.as_ref().map(format_date),
+        ..thobe_drawing()
+    })?)
+}
+
+/// The thobe drawing's fixed geometry, as `thob-sheet.html` reads it.
+pub(super) fn thobe_drawing() -> minijinja::Value {
+    context! {
         thob_viewbox => THOB_VIEWBOX,
         thob_slots => minijinja::Value::from_serialize(thobe_slots()),
         thob_front_paths => minijinja::Value::from_serialize(thobe_front_paths()),
@@ -350,7 +360,12 @@ fn render_document(
         thob_back_ellipses => minijinja::Value::from_serialize(thobe_back_ellipses()),
         thob_dims => minijinja::Value::from_serialize(thobe_dims()),
         thob_arrows => minijinja::Value::from_serialize(thobe_arrows()),
-    })?)
+    }
+}
+
+/// Whether the drawing has a slot for this measurement field.
+pub(super) fn has_thobe_slot(field: &str) -> bool {
+    thobe_slots().iter().any(|slot| slot.key == field)
 }
 
 fn push_number(values: &mut BTreeMap<String, String>, key: &str, value: Option<f64>) {
@@ -371,8 +386,7 @@ fn push_text(values: &mut BTreeMap<String, String>, key: &str, value: &Option<St
 /// Every recorded measurement as a display string, keyed by its camelCase
 /// field name (the same keys the sheet slots use in the template). Only fields
 /// the snapshot actually captured appear.
-fn formatted_measurement(detail: &OrderDetail) -> BTreeMap<String, String> {
-    let m = &detail.measurement;
+pub(super) fn formatted_measurement(m: &Measurement) -> BTreeMap<String, String> {
     let mut values = BTreeMap::new();
 
     push_number(&mut values, "frontHeight", m.front_height);
@@ -911,7 +925,7 @@ mod tests {
             measurement,
         };
 
-        let values = formatted_measurement(&detail);
+        let values = formatted_measurement(&detail.measurement);
         assert_eq!(values["frontHeight"], "120");
         assert_eq!(values["chest"], "50");
         assert_eq!(values["sleeveLength"], "60");
@@ -941,6 +955,21 @@ mod tests {
         assert!(html.contains("Urgent"));
     }
 
+    /// A diagram value as the template prints it: fraction glyphs are
+    /// wrapped so they can be drawn larger than the digits.
+    fn printed(value: &str) -> String {
+        value
+            .chars()
+            .map(|ch| {
+                if "½¼¾⅛⅜⅝⅞⅓⅔".contains(ch) {
+                    format!(r#"<tspan class="thob-frac">{ch}</tspan>"#)
+                } else {
+                    ch.to_string()
+                }
+            })
+            .collect()
+    }
+
     fn test_render(detail: &OrderDetail, branding: &InvoiceBranding) -> String {
         render_document(
             std::slice::from_ref(detail),
@@ -950,6 +979,26 @@ mod tests {
             Some(chrono::NaiveDate::from_ymd_opt(2026, 8, 6).unwrap()),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn the_sheet_names_the_collection_branch_or_delivery() {
+        let mut order = services_order();
+        order.receiving_location = Some("Riffa <Main>".into());
+        let mut detail = OrderDetail {
+            order,
+            invoice_number: 7,
+            measurement: tests_support::measurement(),
+        };
+        let html = test_render(&detail, &branding());
+        assert!(html
+            .contains(r#"<span>Collect at</span><strong dir="auto">Riffa &lt;Main&gt;</strong>"#));
+
+        detail.order.collection_method = "delivery".into();
+        detail.order.receiving_location = None;
+        let html = test_render(&detail, &branding());
+        assert!(html.contains(r#"<span class="collection"><span>Delivery</span></span>"#));
+        assert!(!html.contains("Collect at"));
     }
 
     #[test]
@@ -971,7 +1020,7 @@ mod tests {
 
         for value in ["38 ½", "6 ⅛", "3 ¾", "7.13", "0", "No &lt;16x14&gt;"] {
             assert!(
-                diagram.contains(&format!(">{value}</text>")),
+                diagram.contains(&format!(">{}</text>", printed(value))),
                 "diagram: {value}"
             );
         }
@@ -1018,7 +1067,7 @@ mod tests {
         assert!(html.contains(">120</text>"));
         assert!(html.contains(">124</text>"));
         assert!(html.contains(">60</text>"));
-        assert!(html.contains(">38 ½</text>"));
+        assert!(html.contains(&format!(">{}</text>", printed("38 ½"))));
         assert!(html.contains("No 16x14"));
         // No units ride the slots.
         assert!(!html.contains("inch"));
@@ -1471,7 +1520,7 @@ mod tests {
 }
 
 #[cfg(test)]
-fn services_order() -> crate::features::orders::types::OrderListItem {
+pub(super) fn services_order() -> crate::features::orders::types::OrderListItem {
     use crate::features::orders::types::OrderListItem;
     OrderListItem {
         outcome: "active".into(),

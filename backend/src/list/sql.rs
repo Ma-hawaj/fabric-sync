@@ -4,7 +4,7 @@ use uuid::Uuid;
 use crate::error::AppError;
 
 use super::{
-    columns::{ColumnDef, ColumnKind, ListSpec},
+    columns::{ColumnDef, ColumnKind, ListSpec, SearchSpec},
     params::{FilterItem, FilterOperator, FilterValue, ListParams},
 };
 
@@ -44,6 +44,12 @@ pub fn build(spec: &ListSpec, params: &ListParams) -> Result<BuiltQuery, AppErro
     sql.push_str("\nORDER BY ");
     for item in &params.sort {
         let column = spec.column(&item.id)?;
+        if matches!(column.kind, ColumnKind::Search(_)) {
+            return Err(AppError::BadRequest(format!(
+                "`{}` cannot be sorted on",
+                item.id
+            )));
+        }
         sql.push_str(&format!(
             "{} {}, ",
             quote(column.sql),
@@ -125,7 +131,7 @@ pub fn build_by_id(spec: &ListSpec, id: Uuid) -> Result<BuiltQuery, AppError> {
 
 /// Identifiers come from the registry, never from a request, but they are still
 /// quoted so a column named after a keyword can't change the parse.
-fn quote(identifier: &str) -> String {
+pub(super) fn quote(identifier: &str) -> String {
     format!("base.\"{identifier}\"")
 }
 
@@ -135,6 +141,9 @@ fn predicate(
     binds: &mut Vec<BindValue>,
 ) -> Result<String, AppError> {
     let column = spec.column(&filter.id)?;
+    if let ColumnKind::Search(search) = column.kind {
+        return search_predicate(search, filter, binds);
+    }
     // A column's `filter_sql` widens what a "contains" search can hit (the
     // inventory's name also searches its colours' SKUs). Every other
     // comparison — exact, emptiness, and "does not contain", which would
@@ -172,7 +181,30 @@ fn predicate(
             text_predicate(&name, column, filter, binds)
         }
         ColumnKind::Number | ColumnKind::Date => scalar_predicate(&name, column, filter, binds),
+        ColumnKind::Search(_) => unreachable!("handled above"),
     }
+}
+
+/// "Contains" (and "is") runs the search; "does not contain" (and "is not")
+/// keeps only the rows it would not find. Emptiness means nothing for a
+/// search, so it is refused like any other unsupported operator.
+fn search_predicate(
+    search: &'static SearchSpec,
+    filter: &FilterItem,
+    binds: &mut Vec<BindValue>,
+) -> Result<String, AppError> {
+    let negate = match filter.operator {
+        FilterOperator::ILike | FilterOperator::Eq => false,
+        FilterOperator::NotILike | FilterOperator::Ne => true,
+        other => return Err(unsupported(other, ColumnKind::Search(search))),
+    };
+    Ok(
+        match super::search::predicate(search, filter.value.as_one()?, binds) {
+            None => "TRUE".to_string(),
+            Some(found) if negate => format!("NOT {found}"),
+            Some(found) => found,
+        },
+    )
 }
 
 fn empty_predicate(name: &str, kind: ColumnKind, empty: bool) -> String {
@@ -401,8 +433,12 @@ fn parse_date(raw: &str) -> Result<NaiveDate, AppError> {
 }
 
 fn unsupported(operator: FilterOperator, kind: ColumnKind) -> AppError {
+    let kind = match kind {
+        ColumnKind::Search(_) => "search".to_string(),
+        other => format!("{other:?}"),
+    };
     AppError::BadRequest(format!(
-        "operator {operator:?} cannot be used on a {kind:?} column"
+        "operator {operator:?} cannot be used on a {kind} column"
     ))
 }
 
@@ -1023,5 +1059,83 @@ mod tests {
             built.sql
         );
         assert_eq!(built.binds, vec![BindValue::Uuid(id)]);
+    }
+
+    const SEARCHED: SearchSpec = SearchSpec {
+        references: &[crate::list::SearchReference::one("ORD", "order_number")],
+        phones: "mobile",
+        names: "name",
+    };
+    const WITH_SEARCH: ListSpec = ListSpec {
+        base_sql: "SELECT id, name, mobile, order_number FROM widgets",
+        columns: &[
+            ("name", ColumnDef::new("name", ColumnKind::Text)),
+            ("search", ColumnDef::search(&SEARCHED)),
+        ],
+        default_order: "id DESC",
+    };
+
+    fn searched(filters: serde_json::Value) -> Result<BuiltQuery, AppError> {
+        build(
+            &WITH_SEARCH,
+            &params(json!({ "filters": filters.to_string() })),
+        )
+    }
+
+    #[test]
+    fn a_search_column_joins_the_other_filters() {
+        let built = searched(json!([
+            { "id": "name", "value": "zab", "variant": "text", "operator": "iLike" },
+            { "id": "search", "value": "ORD-7", "variant": "text", "operator": "iLike" },
+        ]))
+        .unwrap();
+        assert!(
+            built.sql.contains(
+                "WHERE base.\"name\" ILIKE '%' || $1 || '%' \
+                 AND COALESCE(base.\"order_number\"::text = $2, FALSE)"
+            ),
+            "{}",
+            built.sql
+        );
+        assert_eq!(built.binds[1], BindValue::Text("7".to_string()));
+    }
+
+    #[test]
+    fn a_negated_search_keeps_what_it_would_not_find() {
+        let built = searched(json!([
+            { "id": "search", "value": "ali", "variant": "text", "operator": "notILike" },
+        ]))
+        .unwrap();
+        assert!(
+            built.sql.contains(
+                "WHERE NOT COALESCE(base.\"name\" ILIKE '%' || $1 || '%' ESCAPE '\\', FALSE)"
+            ),
+            "{}",
+            built.sql
+        );
+    }
+
+    #[test]
+    fn a_blank_search_removes_nothing() {
+        let built = searched(json!([
+            { "id": "search", "value": " ", "variant": "text", "operator": "iLike" },
+        ]))
+        .unwrap();
+        assert!(built.sql.contains("WHERE TRUE"), "{}", built.sql);
+        assert!(built.binds.is_empty());
+    }
+
+    #[test]
+    fn a_search_column_cannot_be_sorted_or_tested_for_emptiness() {
+        let sorted = build(
+            &WITH_SEARCH,
+            &params(json!({ "sort": json!([{ "id": "search", "desc": false }]).to_string() })),
+        );
+        assert!(matches!(sorted, Err(AppError::BadRequest(_))));
+
+        let empty = searched(json!([
+            { "id": "search", "value": "", "variant": "text", "operator": "isEmpty" },
+        ]));
+        assert!(matches!(empty, Err(AppError::BadRequest(_))));
     }
 }

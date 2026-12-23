@@ -214,9 +214,6 @@ export const THOBE_FIELDS = THOBE_VALUE_SLOTS.filter(
 
 export const THOBE_VIEWBOX = '0 -32 800 667'
 
-/** Fill colour for the dimension arrowheads. */
-export const THOBE_ARROW_FILL = '#222'
-
 export interface GarmentPath {
   d: string
   grey?: boolean

@@ -5,6 +5,7 @@ import {
   canMarkInvoiceReady,
 } from '@/features/notifications/readiness-controls'
 import { defineColumns } from '@/lib/define-columns'
+import { searchColumn } from '@/lib/search-column'
 import { Link } from '@tanstack/react-router'
 import { StaffName } from '@/features/users/components/staff-name'
 import {
@@ -62,6 +63,7 @@ export const getInvoiceColumns = (
   onMarkReady?: (invoice: Invoice) => void,
 ) =>
   defineColumns<Invoice>()([
+    searchColumn<Invoice>('Invoice, order, customer ID, mobile or name…'),
     {
       id: 'expand',
       minSize: 48,

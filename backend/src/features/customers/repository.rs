@@ -325,25 +325,30 @@ pub async fn lock_customer_numbers(tx: &mut sqlx::PgTransaction<'_>) -> Result<(
 
 // Tx-scoped so the invoices feature can create new customers as part of an
 // invoice's transaction. Call `lock_customer_numbers` at the start of that
-// transaction first.
+// transaction first. A `None` number is filled in by the insert trigger; an
+// explicit one is kept and moves the counter up to it.
 pub async fn insert_customer(
     tx: &mut sqlx::PgTransaction<'_>,
     name: &str,
     mobile_no: &str,
     whatsapp_notifications_enabled: bool,
     address: Option<&str>,
+    customer_number: Option<i64>,
 ) -> Result<Uuid, sqlx::Error> {
     let address = address.map(str::trim);
     sqlx::query_scalar!(
         r#"
-        INSERT INTO customers (name, mobile_no, whatsapp_notifications_enabled, address)
-        VALUES ($1, $2, $3, NULLIF(BTRIM($4), ''))
+        INSERT INTO customers (
+            name, mobile_no, whatsapp_notifications_enabled, address, customer_number
+        )
+        VALUES ($1, $2, $3, NULLIF(BTRIM($4), ''), $5)
         RETURNING id
         "#,
         name,
         mobile_no,
         whatsapp_notifications_enabled,
         address,
+        customer_number,
     )
     .fetch_one(&mut **tx)
     .await
@@ -355,6 +360,7 @@ pub async fn create_customer(
     mobile_no: &str,
     whatsapp_notifications_enabled: bool,
     address: Option<&str>,
+    customer_number: Option<i64>,
     measurement: Option<&CreateMeasurementInput>,
 ) -> Result<Uuid, sqlx::Error> {
     let mut tx = state.db().begin().await?;
@@ -365,6 +371,7 @@ pub async fn create_customer(
         mobile_no,
         whatsapp_notifications_enabled,
         address,
+        customer_number,
     )
     .await?;
 

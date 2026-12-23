@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
@@ -204,16 +204,28 @@ fn buyer_label(edit: &InvoiceEdit) -> Option<String> {
     )
 }
 
+/// A package's products with their total quantities and names, by product: how
+/// many lines hold them, or where those come off, is not a change of contents.
+fn package_products(package: &InvoiceEditPackage) -> BTreeMap<Uuid, (f64, &str)> {
+    let mut products = BTreeMap::new();
+    for line in &package.products {
+        products
+            .entry(line.product_id)
+            .or_insert((0.0, line.name.as_str()))
+            .0 += line.quantity;
+    }
+    products
+}
+
 /// "1 × Cap, 2 × Shemagh M" — sorted, so only a real swap reads as a change.
 /// `with_ids` adds each product's id, for a swap between two products that
 /// share a name.
 fn package_contents(package: &InvoiceEditPackage, with_ids: bool) -> String {
-    let mut lines: Vec<String> = package
-        .products
-        .iter()
-        .map(|line| match with_ids {
-            true => format!("{} × {} ({})", line.quantity, line.name, line.product_id),
-            false => format!("{} × {}", line.quantity, line.name),
+    let mut lines: Vec<String> = package_products(package)
+        .into_iter()
+        .map(|(id, (quantity, name))| match with_ids {
+            true => format!("{quantity} × {name} ({id})"),
+            false => format!("{quantity} × {name}"),
         })
         .collect();
     lines.sort();
@@ -223,13 +235,32 @@ fn package_contents(package: &InvoiceEditPackage, with_ids: bool) -> String {
 /// What a package holds, by product id and quantity: what decides whether
 /// its contents changed, whatever the products are called.
 fn package_identity(package: &InvoiceEditPackage) -> Vec<(Uuid, i64)> {
-    let mut lines: Vec<(Uuid, i64)> = package
-        .products
-        .iter()
-        .map(|line| (line.product_id, (line.quantity * 100.0).round() as i64))
-        .collect();
-    lines.sort();
-    lines
+    package_products(package)
+        .into_iter()
+        .map(|(id, (quantity, _))| (id, (quantity * 100.0).round() as i64))
+        .collect()
+}
+
+/// Where one product of a package comes off: "Riffa", or "1 × Manama, 1 ×
+/// Riffa" when its pieces come from several locations.
+fn package_product_location(package: &InvoiceEditPackage, product_id: Uuid) -> Option<String> {
+    let mut places: BTreeMap<&str, f64> = BTreeMap::new();
+    for line in &package.products {
+        if let (true, Some(name)) = (line.product_id == product_id, &line.branch_name) {
+            *places.entry(name).or_default() += line.quantity;
+        }
+    }
+    match places.len() {
+        0 => None,
+        1 => places.keys().next().map(|name| (*name).to_owned()),
+        _ => Some(
+            places
+                .iter()
+                .map(|(name, quantity)| format!("{quantity} × {name}"))
+                .collect::<Vec<_>>()
+                .join(", "),
+        ),
+    }
 }
 
 /// A kept package keeps its price, so only where its products come off and
@@ -271,13 +302,24 @@ fn diff_packages(
             });
             continue;
         };
-        change(
-            changes,
-            format!("{path}.location"),
-            "Package stock location",
-            opt_str(&package.branch_name).as_deref(),
-            opt_str(&updated.branch_name).as_deref(),
-        );
+        let held = package_products(package);
+        for (product_id, (_, name)) in package_products(updated) {
+            let was = package_product_location(package, product_id);
+            let now = package_product_location(updated, product_id);
+            // A product swapped in is reported with the contents; its location
+            // is news only if the package took nothing from there before.
+            let from_known_place = package.products.iter().any(|line| line.branch_name == now);
+            if !held.contains_key(&product_id) && from_known_place {
+                continue;
+            }
+            change(
+                changes,
+                format!("{path}.products[{product_id}].location"),
+                &format!("{name} location"),
+                was.as_deref(),
+                now.as_deref(),
+            );
+        }
         if package_identity(package) != package_identity(updated) {
             let mut before = package_contents(package, false);
             let mut after = package_contents(updated, false);
@@ -1500,9 +1542,15 @@ mod tests {
             name: "Eid set".into(),
             price: 30.0,
             thobe_count: 1,
-            branch_id: Some(Uuid::new_v4()),
-            branch_name: Some(branch.into()),
-            products: vec![],
+            products: vec![InvoiceEditPackageProduct {
+                product_id: Uuid::nil(),
+                name: "Cap".into(),
+                quantity: 1.0,
+                share_total: 30.0,
+                family_id: None,
+                branch_id: Some(Uuid::new_v4()),
+                branch_name: Some(branch.into()),
+            }],
             families: vec![],
             min_fabric_price: None,
             max_fabric_price: None,
@@ -1521,9 +1569,27 @@ mod tests {
         identity.packages.insert(new_id, old_id);
         let changes = diff_invoice_edits(&before, &after, &identity);
         assert_eq!(changes.len(), 1);
-        assert_eq!(changes[0].label, "Package stock location");
+        assert_eq!(changes[0].label, "Cap location");
         assert_eq!(changes[0].before.as_deref(), Some("Manama"));
         assert_eq!(changes[0].after.as_deref(), Some("Riffa"));
+    }
+
+    #[test]
+    fn pieces_split_between_locations_are_a_location_change_only() {
+        let id = Uuid::new_v4();
+        let mut together = package(id, "Manama");
+        together.products[0].quantity = 2.0;
+        let mut split = package(id, "Manama");
+        split.products.extend(package(id, "Riffa").products);
+        let mut before = edit(vec![]);
+        before.packages.push(together);
+        let mut after = edit(vec![]);
+        after.packages.push(split);
+        let changes = diff_invoice_edits(&before, &after, &EditIdentity::default());
+        assert_eq!(changes.len(), 1, "{changes:?}");
+        assert_eq!(changes[0].label, "Cap location");
+        assert_eq!(changes[0].before.as_deref(), Some("Manama"));
+        assert_eq!(changes[0].after.as_deref(), Some("1 × Manama, 1 × Riffa"));
     }
 
     #[test]
@@ -1538,6 +1604,8 @@ mod tests {
                 quantity: 1.0,
                 share_total: 30.0,
                 family_id: None,
+                branch_id: None,
+                branch_name: Some("Manama".into()),
             }];
             package
         };

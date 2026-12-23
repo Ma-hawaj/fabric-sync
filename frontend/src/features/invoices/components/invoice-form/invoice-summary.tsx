@@ -3,7 +3,13 @@ import { useEffect, useState } from 'react'
 import type { MutableRefObject, ReactNode } from 'react'
 import { useStore } from '@tanstack/react-form'
 import { PlusIcon, XIcon } from 'lucide-react'
-import { DateField, NumberField } from '@/components/form/fields'
+import {
+  DateField,
+  NumberField,
+  PhoneField,
+  TextField,
+  TextareaField,
+} from '@/components/form/fields'
 import { SegmentedOptions } from '@/components/form/segmented-options'
 import { AsyncCombobox } from '@/components/form/async-combobox'
 import { Button } from '@/components/ui/button'
@@ -32,15 +38,12 @@ import type { Product } from '@/features/products/types/product'
 import { CURRENCY } from '@/lib/currency'
 import { InvoicePriceSummary } from '../invoice-price-summary'
 import {
+  computeDraftTotals,
   computeGiftCardLineTotal,
-  computeInvoiceTotals,
   computeOrderLineTotal,
   computeOrderUrgentCharge,
-  computePackageTotal,
-  computeUrgentCharges,
   computeProductLineTotal,
-  computeRedemptionTotal,
-  computePrepaidTotal,
+  computeUrgentCharges,
 } from '../../lib/invoice-pricing'
 import type {
   InvoiceFormApi,
@@ -65,44 +68,7 @@ const PAYMENT_TYPE_OPTIONS: { value: PaymentType; label: string }[] = [
 /** Preview gross totals and tender, excluding only verified prepaid value from new VAT. */
 function invoiceTotals(values: InvoiceFormValues) {
   if (typeof values.expectedVatRate !== 'number') return null
-  return computeInvoiceTotals({
-    vatRate: values.expectedVatRate,
-    orderTotal: values.customers.reduce(
-      (sum, customer) =>
-        sum +
-        customer.orders.reduce(
-          (total, order) => total + computeOrderLineTotal(order),
-          0,
-        ),
-      computePackageTotal(values.packages),
-    ),
-    productTotal: [...values.products, ...values.materials].reduce(
-      (sum, line) => sum + computeProductLineTotal(line),
-      0,
-    ),
-    giftCardSales: values.giftCards.reduce(
-      (sum, line) => sum + computeGiftCardLineTotal(line),
-      0,
-    ),
-    discount: values.discount === '' ? 0 : values.discount,
-    discountUnit: values.discountUnit,
-    urgentCharge: computeUrgentCharges(values.customers),
-    deliveryCharge:
-      values.collectionMethod === 'delivery' &&
-      typeof values.deliveryCharge === 'number'
-        ? values.deliveryCharge
-        : 0,
-    redeemed: values.redemptions.reduce(
-      (sum, line) => sum + computeRedemptionTotal(line),
-      0,
-    ),
-    prepaidAmount: computePrepaidTotal(values.redemptions),
-    paid: values.payments.reduce(
-      (sum, payment) =>
-        sum + (payment.amount === '' ? 0 : Math.max(payment.amount, 0)),
-      0,
-    ),
-  })
+  return computeDraftTotals(values, values.expectedVatRate)
 }
 
 interface InvoiceSummaryProps {
@@ -132,6 +98,15 @@ export function InvoiceSummary({
   const values = useStore(form.store, (state) => state.values)
   const totals = invoiceTotals(values)
   const subtotal = totals?.grossSubtotal
+  // Anything already typed stays on screen so it can be cleared; an empty
+  // draft also totals zero but isn't free.
+  const noPaymentNeeded =
+    totals !== null &&
+    totals.total === 0 &&
+    totals.grossSubtotal > 0 &&
+    values.payments.every(
+      (payment) => payment.amount === '' && payment.paymentType === '',
+    )
   const receivingDefault = useInvoiceLocationDefault('receiving')
   const issuingDefault = useInvoiceLocationDefault('issuing')
   const workspace = useInvoiceWorkspace()
@@ -458,29 +433,86 @@ export function InvoiceSummary({
       }
 
       {values.customers.length === 0 && (
-        <section className="space-y-3 rounded-xl border border-border bg-card p-4">
-          <form.Field name={'customerId' as never}>
-            {(field: any) => (
-              <Field>
-                <FieldLabel htmlFor={field.name}>
-                  Customer (optional)
-                </FieldLabel>
-                <AsyncCombobox<Customer>
-                  id={field.name}
-                  endpoint="/customers"
-                  queryKey="invoice-summary-customer"
-                  searchField={CUSTOMER_SEARCH_FIELDS}
-                  toOption={(customer) => ({
-                    value: customer.id,
-                    label: customerOptionLabel(customer),
-                  })}
-                  getValueLabel={customerLabelForId}
-                  value={field.state.value || null}
-                  onValueChange={(id) => field.handleChange(id ?? '')}
-                  placeholder={CUSTOMER_SEARCH_PLACEHOLDER}
-                  emptyMessage="No customers found."
+        <section
+          className="space-y-3 rounded-xl border border-border bg-card p-4"
+          aria-label="Customer"
+        >
+          <h3 className="text-sm font-semibold">Customer</h3>
+          <form.Field name={'buyerMode' as never}>
+            {(modeField: any) => (
+              <>
+                <SegmentedOptions
+                  options={['Existing Customer', '+ New Customer']}
+                  value={
+                    modeField.state.value === 'new'
+                      ? '+ New Customer'
+                      : 'Existing Customer'
+                  }
+                  onChange={(label) => {
+                    const mode = label === '+ New Customer' ? 'new' : 'existing'
+                    if (mode === modeField.state.value) return
+                    modeField.handleChange(mode)
+                    if (mode === 'new') {
+                      form.setFieldValue('customerId' as never, '' as never)
+                    }
+                  }}
+                  columns={2}
                 />
-              </Field>
+                {modeField.state.value === 'new' ? (
+                  <div className="space-y-4">
+                    <TextField
+                      form={form}
+                      name="newBuyer.name"
+                      label="Full Name"
+                    />
+                    <PhoneField
+                      form={form}
+                      name="newBuyer.mobileNo"
+                      label="Phone"
+                      defaultCountry="BH"
+                    />
+                    <TextareaField
+                      form={form}
+                      name="newBuyer.address"
+                      label="Address (optional)"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      This customer will be created when the invoice is saved.
+                    </p>
+                  </div>
+                ) : (
+                  <form.Field name={'customerId' as never}>
+                    {(field: any) => (
+                      <Field>
+                        <FieldLabel htmlFor={field.name} className="sr-only">
+                          Existing customer
+                        </FieldLabel>
+                        <AsyncCombobox<Customer>
+                          id={field.name}
+                          endpoint="/customers"
+                          queryKey="invoice-summary-customer"
+                          searchField={CUSTOMER_SEARCH_FIELDS}
+                          toOption={(customer) => ({
+                            value: customer.id,
+                            label: customerOptionLabel(customer),
+                          })}
+                          getValueLabel={customerLabelForId}
+                          value={field.state.value || null}
+                          onValueChange={(id) => field.handleChange(id ?? '')}
+                          placeholder={CUSTOMER_SEARCH_PLACEHOLDER}
+                          emptyMessage="No customers found."
+                        />
+                        {!field.state.value && (
+                          <p className="text-xs text-muted-foreground">
+                            Optional — without a customer the invoice can’t be
+                            sent to anyone.
+                          </p>
+                        )}
+                      </Field>
+                    )}
+                  </form.Field>
+                )}
+              </>
             )}
           </form.Field>
         </section>
@@ -527,6 +559,10 @@ export function InvoiceSummary({
                     </div>
                   ))}
                 </>
+              ) : noPaymentNeeded ? (
+                <p className="text-sm text-muted-foreground">
+                  No payment needed. The discount covers the full amount.
+                </p>
               ) : (
                 <>
                   <div className="space-y-3">
