@@ -249,85 +249,89 @@ export function PackageBlock({
         </div>
       ))}
 
-      {(customers.length > 1 || replacements.length > 0) &&
-        thobes.map(({ order, customerIndex }, index) => (
-          <div
-            key={order.key}
-            className="flex flex-wrap items-center gap-3 text-sm"
+      {thobes.map(({ order, customerIndex }, index) => (
+        <div
+          key={order.key}
+          className="flex flex-wrap items-center gap-3 text-sm"
+        >
+          <span className="shrink-0 text-muted-foreground">
+            Thobe {index + 1} (order{' '}
+            {customers[customerIndex].orders.indexOf(order) + 1})
+            {customers.length > 1 && ' for'}
+          </span>
+          {customers.length > 1 && (
+            <Select
+              items={customerOptions}
+              value={String(customerIndex)}
+              onValueChange={(value) => {
+                form.setFieldValue(
+                  'customers',
+                  movePackageThobe(
+                    form.state.values.customers,
+                    order.key,
+                    Number(value),
+                    designDefaults,
+                  ),
+                )
+                workspace?.setActiveOrderKey(order.key)
+              }}
+            >
+              <SelectTrigger aria-label={`Thobe ${index + 1} customer`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {customerOptions.map((option) => (
+                  <SelectItem key={option.value} value={option.value}>
+                    {option.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          <Select
+            disabled={replacements.length === 0}
+            items={replacements}
+            value={null}
+            onValueChange={(value: string | null) => {
+              if (!value) return
+              form.setFieldValue(
+                'customers',
+                replacePackageThobe(
+                  form.state.values.customers,
+                  order.key,
+                  value,
+                  designDefaults,
+                ),
+              )
+              workspace?.setActiveOrderKey(value)
+            }}
           >
-            <span className="shrink-0 text-muted-foreground">
-              Thobe {index + 1} (order{' '}
-              {customers[customerIndex].orders.indexOf(order) + 1})
-              {customers.length > 1 && ' for'}
-            </span>
-            {customers.length > 1 && (
-              <Select
-                items={customerOptions}
-                value={String(customerIndex)}
-                onValueChange={(value) => {
-                  form.setFieldValue(
-                    'customers',
-                    movePackageThobe(
-                      form.state.values.customers,
-                      order.key,
-                      Number(value),
-                      designDefaults,
-                    ),
-                  )
-                  workspace?.setActiveOrderKey(order.key)
-                }}
-              >
-                <SelectTrigger aria-label={`Thobe ${index + 1} customer`}>
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {customerOptions.map((option) => (
-                    <SelectItem key={option.value} value={option.value}>
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            {replacements.length > 0 && (
-              <Select
-                items={replacements}
-                value={null}
-                onValueChange={(value: string | null) => {
-                  if (!value) return
-                  form.setFieldValue(
-                    'customers',
-                    replacePackageThobe(
-                      form.state.values.customers,
-                      order.key,
-                      value,
-                      designDefaults,
-                    ),
-                  )
-                  workspace?.setActiveOrderKey(value)
-                }}
-              >
-                <SelectTrigger
-                  aria-label={`Replace thobe ${index + 1} with an order`}
+            <SelectTrigger
+              aria-label={`Replace thobe ${index + 1} with an order`}
+            >
+              <SelectValue placeholder="Replace with order..." />
+            </SelectTrigger>
+            {/* Wider than its trigger, so the reasons aren't cut off. */}
+            <SelectContent className="w-auto max-w-(--available-width)">
+              {replacements.map((option) => (
+                <SelectItem
+                  key={option.value}
+                  value={option.value}
+                  disabled={option.disabled}
                 >
-                  <SelectValue placeholder="Replace with order..." />
-                </SelectTrigger>
-                {/* Wider than its trigger, so the reasons aren't cut off. */}
-                <SelectContent className="w-auto max-w-(--available-width)">
-                  {replacements.map((option) => (
-                    <SelectItem
-                      key={option.value}
-                      value={option.value}
-                      disabled={option.disabled}
-                    >
-                      {option.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </div>
-        ))}
+                  {option.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      ))}
+      {thobes.length > 0 && replacements.length === 0 && (
+        <p className="text-xs text-muted-foreground">
+          To put another order in this package, add it to the invoice and fill
+          it in first.
+        </p>
+      )}
 
       {thobes.length < item.thobeCount && (
         <Button

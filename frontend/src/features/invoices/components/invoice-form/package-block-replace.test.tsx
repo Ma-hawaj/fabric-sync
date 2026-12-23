@@ -4,10 +4,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useForm } from '@tanstack/react-form'
 import { allRowsKey, listResponse } from '@/lib/list-fixtures'
 import { createEmptyCustomer, createEmptyOrder } from '../../types/invoice-form'
-import type { InvoiceCustomerDraft } from '../../types/invoice-form'
+import type {
+  InvoiceCustomerDraft,
+  InvoiceOrderDraft,
+} from '../../types/invoice-form'
 import { PackageBlock } from './package-block'
 
-it('replaces a package thobe with an eligible standalone order', async () => {
+function renderPackage(orders: InvoiceOrderDraft[]) {
   const client = new QueryClient()
   client.setQueryData(
     allRowsKey('materials'),
@@ -16,17 +19,6 @@ it('replaces a package thobe with an eligible standalone order', async () => {
       { id: 'silk', name: 'Silk', normalPrice: 90 },
     ]),
   )
-  const orders = [
-    { ...createEmptyOrder(), key: 'cotton', materialId: 'cotton' },
-    { ...createEmptyOrder(), key: 'silk', materialId: 'silk' },
-    {
-      ...createEmptyOrder(),
-      key: 'own',
-      materialSource: 'customer' as const,
-      customerMaterialDescription: 'Linen',
-    },
-    { ...createEmptyOrder(), key: 'thobe', packageKey: 'pack' },
-  ]
   let read = (): InvoiceCustomerDraft[] => []
   function Harness() {
     const form = useForm({
@@ -65,6 +57,22 @@ it('replaces a package thobe with an eligible standalone order', async () => {
       <Harness />
     </QueryClientProvider>,
   )
+  return () => read()
+}
+
+it('replaces a package thobe with an eligible standalone order', async () => {
+  const orders = [
+    { ...createEmptyOrder(), key: 'cotton', materialId: 'cotton' },
+    { ...createEmptyOrder(), key: 'silk', materialId: 'silk' },
+    {
+      ...createEmptyOrder(),
+      key: 'own',
+      materialSource: 'customer' as const,
+      customerMaterialDescription: 'Linen',
+    },
+    { ...createEmptyOrder(), key: 'thobe', packageKey: 'pack' },
+  ]
+  const read = renderPackage(orders)
 
   fireEvent.click(
     screen.getByRole('combobox', { name: 'Replace thobe 1 with an order' }),
@@ -84,4 +92,16 @@ it('replaces a package thobe with an eligible standalone order', async () => {
     ['silk', undefined],
     ['own', undefined],
   ])
+})
+
+it('still shows the picker, with what to do, when no order can be swapped in', () => {
+  renderPackage([
+    { ...createEmptyOrder(), key: 'thobe', packageKey: 'pack' },
+    { ...createEmptyOrder(), key: 'blank' },
+  ])
+  const picker = screen.getByRole('combobox', {
+    name: 'Replace thobe 1 with an order',
+  })
+  expect(picker.hasAttribute('disabled')).toBe(true)
+  expect(screen.getByText(/add it to the invoice and fill it in/i)).toBeTruthy()
 })
