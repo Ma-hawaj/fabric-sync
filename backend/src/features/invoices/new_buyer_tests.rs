@@ -117,3 +117,19 @@ async fn a_buyer_is_either_existing_or_new(pool: PgPool) {
         .unwrap();
     assert_eq!(count, 0);
 }
+
+#[sqlx::test]
+async fn a_new_buyer_is_refused_beside_customer_blocks(pool: PgPool) {
+    let (_, mut payload) = super::vat_snapshot_tests::fixture(&pool).await;
+    payload["newCustomer"] = json!({"name": "Hidden", "mobileNo": "33887766"});
+    let app = super::vat_snapshot_tests::state(&pool, "0.10", "5").await;
+    assert!(matches!(
+        service::create_invoice(&app, super::vat_snapshot_tests::input(payload), "staff").await,
+        Err(AppError::BadRequest(_))
+    ));
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM customers WHERE name = 'Hidden'")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+}

@@ -1226,6 +1226,13 @@ async fn resolve_new_buyer(
             "the invoice buyer needs at most one of customerId or newCustomer".to_string(),
         ));
     }
+    // A tailoring invoice reaches its customers through its customer blocks;
+    // a buyer created beside them would be a hidden extra customer.
+    if !input.customers.is_empty() {
+        return Err(AppError::BadRequest(
+            "newCustomer is only for an invoice without customer blocks".to_string(),
+        ));
+    }
     input.customer_id = Some(insert_new_customer(tx, &new_customer).await?);
     Ok(())
 }

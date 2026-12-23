@@ -513,6 +513,9 @@ export function InvoiceSummary({
                   <form.Field name={'customerId' as never}>
                     {(field: any) => (
                       <Field>
+                        <FieldLabel htmlFor={field.name} className="sr-only">
+                          Existing customer
+                        </FieldLabel>
                         <AsyncCombobox<Customer>
                           id={field.name}
                           endpoint="/customers"
