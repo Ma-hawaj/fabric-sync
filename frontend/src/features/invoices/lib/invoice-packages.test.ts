@@ -6,6 +6,7 @@ import {
   packageChoices,
   packageDraftFromEdit,
   removePackageThobes,
+  replacePackageThobe,
 } from './invoice-packages'
 import { createEmptyCustomer } from '../types/invoice-form'
 
@@ -45,6 +46,62 @@ describe('package thobes', () => {
     const [customer] = removePackageThobes(customers, 'a')
     expect(customer.orders).toHaveLength(1)
     expect(customer.orders[0].packageKey).toBeUndefined()
+  })
+
+  it('puts a standalone order in place of a blank package thobe', () => {
+    const customer = createEmptyCustomer()
+    customer.orders[0].materialId = 'fabric'
+    const added = addPackageThobe([customer], 'a')
+    const [replaced] = replacePackageThobe(
+      added.customers,
+      added.orderKey,
+      customer.orders[0].key,
+    )
+    expect(replaced.orders).toEqual([
+      { ...customer.orders[0], packageKey: 'a' },
+    ])
+  })
+
+  it('swaps with a filled-in or saved package thobe', () => {
+    const customer = createEmptyCustomer()
+    customer.orders[0].materialId = 'fabric'
+    const added = addPackageThobe([customer], 'a')
+    for (const filled of [
+      { materialId: 'other' },
+      { originalOrderId: 'saved' },
+    ]) {
+      const customers = added.customers.map((block) => ({
+        ...block,
+        orders: block.orders.map((order) =>
+          order.key === added.orderKey ? { ...order, ...filled } : order,
+        ),
+      }))
+      const [swapped] = replacePackageThobe(
+        customers,
+        added.orderKey,
+        customer.orders[0].key,
+      )
+      expect(swapped.orders.map((order) => order.packageKey)).toEqual([
+        'a',
+        undefined,
+      ])
+      expect(swapped.orders[1]).toMatchObject(filled)
+    }
+  })
+
+  it('keeps the replacing order with its own customer', () => {
+    const first = createEmptyCustomer()
+    first.orders[0].materialId = 'fabric'
+    const added = addPackageThobe([first, createEmptyCustomer()], 'a')
+    const replaced = replacePackageThobe(
+      added.customers,
+      added.orderKey,
+      first.orders[0].key,
+    )
+    expect(replaced[0].orders.map((order) => order.packageKey)).toEqual(['a'])
+    expect(replaced[1].orders.map((order) => order.packageKey)).toEqual([
+      undefined,
+    ])
   })
 
   it('keeps an order whose urgency or design was already chosen', () => {

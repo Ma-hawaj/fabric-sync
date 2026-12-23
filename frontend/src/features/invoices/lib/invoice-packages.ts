@@ -163,10 +163,13 @@ export function isUntouched(
   order: InvoiceOrderDraft,
   defaults: DesignDefaults = {},
 ): boolean {
+  return !order.packageKey && isBlank(order, defaults)
+}
+
+function isBlank(order: InvoiceOrderDraft, defaults: DesignDefaults): boolean {
   const blank = createEmptyOrder(defaults)
   return (
     !order.originalOrderId &&
-    !order.packageKey &&
     ENTERED_FIELDS.every((field) => order[field] === blank[field])
   )
 }
@@ -235,6 +238,39 @@ export function movePackageThobe(
       index === customerIndex ? withOrder(customer, order, defaults) : customer,
     )
     .map((customer) => refill(customer, defaults))
+}
+
+/**
+ * Puts a standalone order in a package thobe's place. The order stays with its
+ * own customer; the thobe it replaces becomes a standalone order, or goes away
+ * if nobody had filled it in.
+ */
+export function replacePackageThobe(
+  customers: InvoiceCustomerDraft[],
+  thobeKey: string,
+  orderKey: string,
+  defaults: DesignDefaults = {},
+): InvoiceCustomerDraft[] {
+  const orders = customers.flatMap((customer) => customer.orders)
+  const thobe = orders.find((order) => order.key === thobeKey)
+  const incoming = orders.find((order) => order.key === orderKey)
+  if (!thobe?.packageKey || !incoming || incoming.packageKey) return customers
+  const { packageKey } = thobe
+  return customers.map((customer) =>
+    refill(
+      {
+        ...customer,
+        orders: customer.orders.flatMap((order) => {
+          if (order.key === orderKey) return [{ ...order, packageKey }]
+          if (order.key !== thobeKey) return [order]
+          return isBlank(order, defaults)
+            ? []
+            : [{ ...order, packageKey: undefined }]
+        }),
+      },
+      defaults,
+    ),
+  )
 }
 
 export function removePackageThobes(

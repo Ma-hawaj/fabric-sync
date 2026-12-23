@@ -81,6 +81,8 @@ export interface InvoiceOrderDraft {
     basePrice: number
     price: number
     urgentCharge: number
+    /** Saved in a package, so `price` is its share of that package's price. */
+    packaged?: boolean
   }
 
   thobeType: string
