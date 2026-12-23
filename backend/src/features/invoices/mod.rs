@@ -24,6 +24,8 @@ mod location_tests;
 #[cfg(test)]
 mod material_sale_tests;
 #[cfg(test)]
+mod new_buyer_tests;
+#[cfg(test)]
 mod package_sale_tests;
 #[cfg(test)]
 mod package_variant_tests;

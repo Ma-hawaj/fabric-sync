@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { NotificationDialog } from './notification-dialog'
+import { recipientName } from './lib/recipient-name'
 import type { NotificationHistoryRow } from './types'
 import { useNotificationHistory } from './hooks/use-notification-history'
 import { useNotificationDelivery } from './hooks/use-notification-delivery'
@@ -188,8 +189,8 @@ function RecipientDeliveryDetails({ id }: { id: string }) {
         .map((recipient) => (
           <div key={recipient.id} className="mt-2 rounded border p-2">
             <p>
-              {recipient.customers.map((customer) => customer.name).join(', ')}{' '}
-              · <span dir="ltr">{recipient.normalizedMobile}</span> ·{' '}
+              {recipientName(recipient)} ·{' '}
+              <span dir="ltr">{recipient.normalizedMobile}</span> ·{' '}
               {recipient.status}
             </p>
             {recipient.errorMessage && (

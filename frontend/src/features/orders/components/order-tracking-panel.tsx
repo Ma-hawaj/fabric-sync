@@ -1,6 +1,7 @@
 import { RoleGuard } from '@/components/role-guard'
 import { PermissionGuard } from '@/components/permission-guard'
 import { useState } from 'react'
+import { ChevronDownIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -26,6 +27,8 @@ import { useUpdateRepair } from '../hooks/use-update-repair'
 import { printInvoiceDocument } from '@/features/invoices/lib/print-invoice'
 import { printRepairDocument } from '../lib/print-repair'
 import { ReceiveRepairDialog } from './receive-repair-dialog'
+import { MoveStageMenu, useStageMove } from './move-stage'
+import type { StageMove } from './move-stage'
 import { StageAssigneePicker } from './stage-assignee-picker'
 import { NotificationDialog } from '@/features/notifications/notification-dialog'
 import { useAuth } from '@/lib/auth'
@@ -113,7 +116,6 @@ export function OrderTrackingPanel({
       <ProductionLocationPicker order={order} />
       <Separator />
       <section className="space-y-3">
-        <h3 className="text-sm font-semibold">Production</h3>
         <StageChecklist order={order} stages={order.stages} />
       </section>
       <Separator />
@@ -208,24 +210,59 @@ function StageChecklist({
   order: Order
   stages: OrderStageEntry[]
 }) {
+  const move = useStageMove(order)
+  const heading = <h3 className="text-sm font-semibold">Production</h3>
+
   if (stages.length === 0) {
     return (
-      <p className="text-sm text-muted-foreground">
-        No stages are configured. Add one on the Order Stages page.
-      </p>
+      <>
+        {heading}
+        <p className="text-sm text-muted-foreground">
+          No stages are configured. Add one on the Order Stages page.
+        </p>
+      </>
     )
   }
 
   return (
-    <ul className="space-y-2">
-      {stages.map((stage) => (
-        <StageRow key={stage.stageId} order={order} stage={stage} />
-      ))}
-    </ul>
+    <>
+      <div className="flex items-center justify-between gap-2">
+        {heading}
+        <PermissionGuard method="PUT" path="/orders/:id/current-stage">
+          <MoveStageMenu
+            order={order}
+            move={move}
+            trigger={<Button size="sm" variant="outline" />}
+          >
+            Move to stage
+            <ChevronDownIcon data-icon="inline-end" />
+          </MoveStageMenu>
+        </PermissionGuard>
+      </div>
+      <ul className="space-y-2">
+        {stages.map((stage) => (
+          <StageRow
+            key={stage.stageId}
+            order={order}
+            stage={stage}
+            move={move}
+          />
+        ))}
+      </ul>
+      {move.confirmDialog}
+    </>
   )
 }
 
-function StageRow({ order, stage }: { order: Order; stage: OrderStageEntry }) {
+function StageRow({
+  order,
+  stage,
+  move,
+}: {
+  order: Order
+  stage: OrderStageEntry
+  move: StageMove
+}) {
   const setStage = useSetOrderStage()
 
   // A delivery goes where the customer collects — the invoice's receiving
@@ -235,12 +272,18 @@ function StageRow({ order, stage }: { order: Order; stage: OrderStageEntry }) {
     stage.requiresDelivery && stage.applicable && stage.status !== 'done'
   const destinationId = order.receivingLocationId
 
-  // Stages are worked strictly in order: a stage waits on every earlier
+  // Done, Skip and Undo are worked strictly in order: a stage waits on every earlier
   // applicable stage, and a recorded one can only be reopened newest-first.
   // The backend enforces the same rule, so this is display gating — the 400
   // branch below covers races (e.g. two tabs) that slip past it.
   const lockReason = stageLockedReason(order.stages, stage.stageId)
   const locked = lockReason !== null
+  const { user } = useAuth()
+  // A locked stage can still be jumped to, unless it has been retired.
+  const canMoveHere =
+    locked &&
+    canAccess(user, 'PUT', '/orders/:id/current-stage') &&
+    move.targets.some((target) => target.stageId === stage.stageId)
 
   const record = async (
     status: OrderStageEntry['status'],
@@ -304,7 +347,7 @@ function StageRow({ order, stage }: { order: Order; stage: OrderStageEntry }) {
           {stage.notes && (
             <p className="mt-1 text-xs text-muted-foreground">{stage.notes}</p>
           )}
-          {locked && (
+          {locked && !canMoveHere && (
             <p className="mt-1 text-xs text-muted-foreground">{lockReason}</p>
           )}
         </div>
@@ -322,7 +365,17 @@ function StageRow({ order, stage }: { order: Order; stage: OrderStageEntry }) {
             >
               <StageAssigneePicker order={order} stage={stage} />
             </PermissionGuard>
-            {stage.status === 'pending' ? (
+            {canMoveHere ? (
+              <Button
+                size="sm"
+                variant="ghost"
+                className="h-8 w-auto px-2"
+                disabled={move.isPending || setStage.isPending}
+                onClick={() => move.requestMove(stage)}
+              >
+                {stage.status === 'pending' ? 'Move here' : 'Back to here'}
+              </Button>
+            ) : stage.status === 'pending' ? (
               <>
                 <PermissionGuard
                   method="POST"
@@ -334,6 +387,7 @@ function StageRow({ order, stage }: { order: Order; stage: OrderStageEntry }) {
                     className="h-8 w-auto px-2"
                     disabled={
                       setStage.isPending ||
+                      move.isPending ||
                       locked ||
                       (needsDestination && !destinationId)
                     }
@@ -357,7 +411,7 @@ function StageRow({ order, stage }: { order: Order; stage: OrderStageEntry }) {
                     size="sm"
                     variant="ghost"
                     className="h-8 w-auto px-2"
-                    disabled={setStage.isPending || locked}
+                    disabled={setStage.isPending || move.isPending || locked}
                     onClick={() => void record('skipped')}
                   >
                     Skip
@@ -370,7 +424,7 @@ function StageRow({ order, stage }: { order: Order; stage: OrderStageEntry }) {
                   size="sm"
                   variant="ghost"
                   className="h-8 w-auto px-2"
-                  disabled={setStage.isPending || locked}
+                  disabled={setStage.isPending || move.isPending || locked}
                   onClick={() => void record('pending')}
                 >
                   Undo

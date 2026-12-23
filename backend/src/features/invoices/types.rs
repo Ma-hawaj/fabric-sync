@@ -165,9 +165,12 @@ pub struct CreatePackageLineInput {
     #[serde(default)]
     pub original_package_id: Option<Uuid>,
     pub package_id: Uuid,
-    /// Where the package's products come off. Unused by a package without any.
+    /// Where products that name no location of their own come off.
     #[serde(default)]
     pub branch_id: Option<Uuid>,
+    /// Where each of the package's exact products comes off.
+    #[serde(default)]
+    pub products: Vec<PackageProductSourceInput>,
     /// The variants chosen for the package's "any variant of" items. Each
     /// item's chosen quantities add up to its quantity. A kept package may
     /// leave an item out to keep the variants it was sold as.
@@ -177,10 +180,20 @@ pub struct CreatePackageLineInput {
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct PackageProductSourceInput {
+    pub product_id: Uuid,
+    pub branch_id: Uuid,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PackageChoiceInput {
     pub family_id: Uuid,
     pub product_id: Uuid,
     pub quantity: f64,
+    /// Where these pieces come off.
+    #[serde(default)]
+    pub branch_id: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -288,6 +301,12 @@ pub struct CreateInvoiceInput {
     // directly here instead.
     #[serde(default)]
     pub customer_id: Option<Uuid>,
+    /// A buyer created with the invoice, in place of `customer_id` — so a
+    /// retail sale to someone not yet on file still has a customer to send
+    /// the invoice to. At most one of the two; resolved into `customer_id`
+    /// inside the save's transaction.
+    #[serde(default)]
+    pub new_customer: Option<NewCustomerInput>,
     // Defaulted rather than required: an invoice may now consist entirely of
     // products or gift cards, with no customer block at all.
     #[serde(default)]
@@ -402,6 +421,11 @@ pub struct InvoiceEditPackageProduct {
     /// Set when the line was chosen for an "any variant of" item.
     #[serde(default)]
     pub family_id: Option<Uuid>,
+    /// Where it came off the shelf.
+    #[serde(default)]
+    pub branch_id: Option<Uuid>,
+    #[serde(default)]
+    pub branch_name: Option<String>,
 }
 
 /// An "any variant of" item of a sold package, with the variants an edit may
@@ -424,8 +448,6 @@ pub struct InvoiceEditPackage {
     pub name: String,
     pub price: f64,
     pub thobe_count: i64,
-    pub branch_id: Option<Uuid>,
-    pub branch_name: Option<String>,
     pub products: Vec<InvoiceEditPackageProduct>,
     #[serde(default)]
     pub families: Vec<InvoiceEditPackageFamily>,
@@ -652,6 +674,8 @@ pub struct InvoiceParty {
     /// customer's page. `None` only where a party isn't a stored customer
     /// (document fixtures).
     pub customer_id: Option<Uuid>,
+    /// The customer's readable number, shown as `C-<n>`. `None` as above.
+    pub customer_number: Option<i64>,
     pub name: String,
     pub mobile_no: String,
     pub address: Option<String>,

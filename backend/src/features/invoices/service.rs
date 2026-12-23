@@ -28,7 +28,8 @@ use super::{
         CreateInvoiceInput, CreateMaterialLineInput, CreateOrderInput, CreateProductLineInput,
         CreatedInvoice, DiscountUnit, GiftCardRedemptionInput, InvoiceCustomerInput, InvoiceDetail,
         InvoiceEdit, InvoiceListItem, InvoiceTotalsBreakdown, IssuedGiftCard, MaterialSource,
-        PaymentSummary, PaymentType, RecordPaymentInput, RecordedPayment, RemovePaymentInput,
+        NewCustomerInput, PaymentSummary, PaymentType, RecordPaymentInput, RecordedPayment,
+        RemovePaymentInput,
     },
 };
 use crate::features::customers::types::{normalize_customer_identity, CreateMeasurementInput};
@@ -1162,10 +1163,11 @@ async fn lock_customer_numbers_if_needed(
     tx: &mut sqlx::PgTransaction<'_>,
     input: &CreateInvoiceInput,
 ) -> Result<(), AppError> {
-    if input
-        .customers
-        .iter()
-        .any(|customer| customer.new_customer.is_some())
+    if input.new_customer.is_some()
+        || input
+            .customers
+            .iter()
+            .any(|customer| customer.new_customer.is_some())
     {
         customers_repository::lock_customer_numbers(tx).await?;
     }
@@ -1178,32 +1180,61 @@ async fn resolve_customer_id(
 ) -> Result<uuid::Uuid, AppError> {
     match (&customer.existing_customer_id, &customer.new_customer) {
         (Some(id), None) => Ok(*id),
-        (None, Some(new_customer)) => {
-            let (name, mobile_no) =
-                normalize_customer_identity(&new_customer.name, &new_customer.mobile_no)?;
-            customers_repository::insert_customer(
-                tx,
-                &name,
-                &mobile_no,
-                true,
-                new_customer.address.as_deref(),
-                None,
-            )
-                .await
-                .map_err(|error| match &error {
-                    sqlx::Error::Database(db_error)
-                        if db_error.code().as_deref() == Some("23505") =>
-                    {
-                        AppError::Conflict(format!(
-                            "customer {name} with this phone number already exists; select Existing Customer instead"
-                        ))
-                    }
-                    _ => error.into(),
-                })
-        }
+        (None, Some(new_customer)) => insert_new_customer(tx, new_customer).await,
         // Already rejected by validate().
         _ => unreachable!("validated: exactly one of existing/new customer is set"),
     }
+}
+
+async fn insert_new_customer(
+    tx: &mut sqlx::PgTransaction<'_>,
+    new_customer: &NewCustomerInput,
+) -> Result<uuid::Uuid, AppError> {
+    let (name, mobile_no) =
+        normalize_customer_identity(&new_customer.name, &new_customer.mobile_no)?;
+    customers_repository::insert_customer(
+        tx,
+        &name,
+        &mobile_no,
+        true,
+        new_customer.address.as_deref(),
+        None,
+    )
+    .await
+    .map_err(|error| match &error {
+        sqlx::Error::Database(db_error) if db_error.code().as_deref() == Some("23505") => {
+            AppError::Conflict(format!(
+                "customer {name} with this phone number already exists; select Existing Customer instead"
+            ))
+        }
+        _ => error.into(),
+    })
+}
+
+/// Turns a buyer created with the invoice into its `customer_id`, before
+/// anything reads it. Runs right after the customer number lock, so the new
+/// row exists for the invoice insert (or header update) and its foreign key.
+async fn resolve_new_buyer(
+    tx: &mut sqlx::PgTransaction<'_>,
+    input: &mut CreateInvoiceInput,
+) -> Result<(), AppError> {
+    let Some(new_customer) = input.new_customer.take() else {
+        return Ok(());
+    };
+    if input.customer_id.is_some() {
+        return Err(AppError::BadRequest(
+            "the invoice buyer needs at most one of customerId or newCustomer".to_string(),
+        ));
+    }
+    // A tailoring invoice reaches its customers through its customer blocks;
+    // a buyer created beside them would be a hidden extra customer.
+    if !input.customers.is_empty() {
+        return Err(AppError::BadRequest(
+            "newCustomer is only for an invoice without customer blocks".to_string(),
+        ));
+    }
+    input.customer_id = Some(insert_new_customer(tx, &new_customer).await?);
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1804,6 +1835,8 @@ mod tests {
             .unwrap();
         assert_eq!(html.matches("Urgent charge for this order").count(), 1);
         assert!(html.contains("5.000") && html.contains("52.700"));
+        let number = editing.customers[0].customer_number;
+        assert!(html.contains(&format!("<dd>C-{number}</dd>")));
 
         input.customers[0].orders[1].is_urgent = true;
         assert_eq!(
@@ -2697,6 +2730,7 @@ pub async fn create_invoice(
     }
     let mut tx = state.db().begin().await?;
     lock_customer_numbers_if_needed(&mut tx, &input).await?;
+    resolve_new_buyer(&mut tx, &mut input).await?;
     normalize_fulfilment(&mut input);
     validate_invoice_locations(&mut tx, &input, None).await?;
     resolve_order_prices(
@@ -3159,6 +3193,7 @@ pub async fn update_invoice(
     input.payments = Vec::new();
     let mut tx = state.db().begin().await?;
     lock_customer_numbers_if_needed(&mut tx, &input).await?;
+    resolve_new_buyer(&mut tx, &mut input).await?;
     let locked = repository::lock_invoice(&mut tx, invoice_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("invoice {invoice_id} not found")))?;

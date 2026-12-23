@@ -90,6 +90,71 @@ export function quickDoneBlockedReason(
   return null
 }
 
+export interface StageMovePlan {
+  complete: OrderStageEntry[]
+  reopen: OrderStageEntry[]
+}
+
+/**
+ * What moving the order to a stage changes; null finishes every stage.
+ * Mirrors `plan_stage_move` in the Rust service: earlier pending stages are
+ * completed, the target and everything recorded after it is reopened, and
+ * stages that don't apply are left alone.
+ */
+export function planStageMove(
+  order: Order,
+  stageId: string | null,
+): StageMovePlan {
+  const stages = orderedStages(order.stages)
+  const target =
+    stageId === null
+      ? stages.length
+      : stages.findIndex((stage) => stage.stageId === stageId)
+  if (target === -1) return { complete: [], reopen: [] }
+  return {
+    complete: stages
+      .slice(0, target)
+      .filter((stage) => stage.applicable && stage.status === 'pending'),
+    reopen: stages
+      .slice(target)
+      .filter((stage) => stage.applicable && stage.status !== 'pending'),
+  }
+}
+
+/**
+ * The stages an order can be moved to, in checklist order. A stage retired
+ * from the catalog stays on orders that recorded it, but can't be moved to.
+ */
+export function moveTargets(
+  order: Order,
+  catalog: readonly { id: string; isActive: boolean }[],
+): OrderStageEntry[] {
+  if (order.outcome !== 'active') return []
+  const retired = new Set(
+    catalog.filter((stage) => !stage.isActive).map((stage) => stage.id),
+  )
+  return orderedStages(order.stages).filter(
+    (stage) => stage.applicable && !retired.has(stage.stageId),
+  )
+}
+
+const listFormatter = new Intl.ListFormat('en-US')
+
+/** "Marks Cutting and Stitching done.", "Reopens Ironing and Checking." */
+export function stageMoveSummary(plan: StageMovePlan, order: Order): string {
+  const names = (stages: OrderStageEntry[]) =>
+    listFormatter.format(stages.map((stage) => stage.name))
+  const parts: string[] = []
+  if (plan.complete.length > 0) {
+    parts.push(`Marks ${names(plan.complete)} done.`)
+  }
+  if (plan.complete.some((stage) => stage.requiresDelivery)) {
+    parts.push(`Delivered to ${order.receivingLocation}.`)
+  }
+  if (plan.reopen.length > 0) parts.push(`Reopens ${names(plan.reopen)}.`)
+  return parts.join(' ')
+}
+
 export function stageBadgeVariant(
   status: OrderStageStatus,
 ): 'default' | 'secondary' | 'outline' {
@@ -186,6 +251,20 @@ export function repairStatusLabel(status: RepairStatus): string {
 export function isRepairFinished(status: RepairStatus): boolean {
   return (
     status === 'completed' || status === 'cancelled' || status === 'received'
+  )
+}
+
+/**
+ * Whether the garment is back for a repair that hasn't been handed over or
+ * cancelled — the orders list's `hasActiveRepair` column, computed the same way
+ * on the server.
+ */
+export function hasActiveRepair(order: Order): boolean {
+  return order.repairs.some(
+    (repair) =>
+      repair.status === 'open' ||
+      repair.status === 'in_progress' ||
+      repair.status === 'completed',
   )
 }
 

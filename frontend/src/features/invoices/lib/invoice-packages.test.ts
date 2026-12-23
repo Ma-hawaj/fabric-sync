@@ -128,12 +128,17 @@ describe('"any size" package items', () => {
   const shemagh = {
     familyId: 'shemagh',
     name: 'Shemagh',
-    quantity: 3,
+    quantity: 4,
     variants: [],
-    picks: ['s', 'l', 's'],
+    picks: [
+      { productId: 's', branchId: 'store' },
+      { productId: 'l', branchId: 'store' },
+      { productId: 's', branchId: 'store' },
+      { productId: 's', branchId: 'riffa' },
+    ],
   }
 
-  it('sends one choice per size, adding up pieces of the same size', () => {
+  it('sends one choice per size, and location, adding up equal pieces', () => {
     const draft = {
       ...createPackageDraft(
         {
@@ -151,8 +156,9 @@ describe('"any size" package items', () => {
       families: [shemagh],
     }
     expect(packageChoices(draft)).toEqual([
-      { familyId: 'shemagh', productId: 's', quantity: 2 },
-      { familyId: 'shemagh', productId: 'l', quantity: 1 },
+      { familyId: 'shemagh', productId: 's', branchId: 'store', quantity: 2 },
+      { familyId: 'shemagh', productId: 'l', branchId: 'store', quantity: 1 },
+      { familyId: 'shemagh', productId: 's', branchId: 'riffa', quantity: 1 },
     ])
   })
 
@@ -181,9 +187,12 @@ describe('"any size" package items', () => {
       'store',
     )
     expect(draft.products).toEqual([
-      { productId: 'cap', name: 'Cap', quantity: 1 },
+      { productId: 'cap', name: 'Cap', quantity: 1, branchId: 'store' },
     ])
-    expect(draft.families[0].picks).toEqual(['', ''])
+    expect(draft.families[0].picks).toEqual([
+      { productId: '', branchId: 'store' },
+      { productId: '', branchId: 'store' },
+    ])
   })
 
   it('puts a sold package’s sizes back as picks', () => {
@@ -194,12 +203,22 @@ describe('"any size" package items', () => {
       name: 'Eid',
       price: 30,
       thobeCount: 0,
-      branchId: 'store',
-      branchName: 'Store',
       products: [
-        { productId: 'cap', name: 'Cap', quantity: 1 },
-        { productId: 's', name: 'Shemagh S', quantity: 2, familyId: 'shemagh' },
-        { productId: 'l', name: 'Shemagh L', quantity: 1, familyId: 'shemagh' },
+        { productId: 'cap', name: 'Cap', quantity: 1, branchId: 'riffa' },
+        {
+          productId: 's',
+          name: 'Shemagh S',
+          quantity: 2,
+          familyId: 'shemagh',
+          branchId: 'store',
+        },
+        {
+          productId: 's',
+          name: 'Shemagh S',
+          quantity: 1,
+          familyId: 'shemagh',
+          branchId: 'riffa',
+        },
       ],
       families: [{ familyId: 'shemagh', name: 'Shemagh', variants: [] }],
       minFabricPrice: null,
@@ -207,11 +226,15 @@ describe('"any size" package items', () => {
       keptMaterialIds: [],
     })
     expect(restored.products).toEqual([
-      { productId: 'cap', name: 'Cap', quantity: 1 },
+      { productId: 'cap', name: 'Cap', quantity: 1, branchId: 'riffa' },
     ])
     expect(restored.families[0]).toMatchObject({
       quantity: 3,
-      picks: ['s', 's', 'l'],
+      picks: [
+        { productId: 's', branchId: 'store' },
+        { productId: 's', branchId: 'store' },
+        { productId: 's', branchId: 'riffa' },
+      ],
     })
   })
 })

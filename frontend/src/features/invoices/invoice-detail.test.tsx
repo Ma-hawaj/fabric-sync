@@ -461,6 +461,23 @@ describe('InvoiceDetailPage', () => {
     expect(screen.getAllByText('Ahmed Al-Mansoori')).toHaveLength(2)
   })
 
+  it("shows each customer's id in the customer summary", () => {
+    const line = DETAIL.lines[0]
+    renderPage({
+      ...DETAIL,
+      lines: [
+        { ...line, customer: { ...line.customer!, customerNumber: 23 } },
+        {
+          ...line,
+          orderId: 'order-2',
+          customer: { ...line.customer!, customerNumber: 24 },
+        },
+      ],
+    })
+    expect(screen.getByText('C-23')).toBeTruthy()
+    expect(screen.getByText('C-24')).toBeTruthy()
+  })
+
   it('protects the original sale after a return even when its credit was zero', () => {
     renderPage({ ...DETAIL, collected: false, hasAdjustments: true })
     expect(

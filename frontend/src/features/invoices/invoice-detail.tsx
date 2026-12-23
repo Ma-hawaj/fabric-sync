@@ -219,13 +219,18 @@ export function InvoiceDetailPage({ invoiceId }: { invoiceId: string }) {
           ) : (
             <div className="flex flex-wrap gap-x-6 gap-y-2">
               {invoice.customers.map((customer) => (
-                <div key={JSON.stringify([customer.name, customer.mobileNo])}>
+                <div key={customerKey(customer)}>
                   <CustomerLink
                     customerId={customer.customerId}
                     className="block text-sm font-semibold"
                   >
                     {customer.name}
                   </CustomerLink>
+                  {customer.customerNumber != null && (
+                    <div className="font-mono text-xs text-muted-foreground">
+                      C-{customer.customerNumber}
+                    </div>
+                  )}
                   <div className="text-xs text-muted-foreground">
                     {customer.mobileNo}
                   </div>
@@ -629,10 +634,19 @@ function toInvoice(detail: InvoiceDetail): Invoice {
   }
 }
 
+/** Family members may share a phone, and namesakes a name. */
+function customerKey(customer: InvoiceCustomer): string {
+  return JSON.stringify([
+    customer.customerNumber,
+    customer.name,
+    customer.mobileNo,
+  ])
+}
+
 function deduplicate(customers: InvoiceCustomer[]): InvoiceCustomer[] {
   const seen = new Map<string, InvoiceCustomer>()
   for (const customer of customers) {
-    seen.set(JSON.stringify([customer.name, customer.mobileNo]), customer)
+    seen.set(customerKey(customer), customer)
   }
   return [...seen.values()]
 }

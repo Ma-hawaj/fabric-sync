@@ -401,6 +401,11 @@
   },
   {
     "method": "PUT",
+    "path": "/orders/:id/current-stage",
+    "roles": ["production"]
+  },
+  {
+    "method": "PUT",
     "path": "/orders/:id/stages/:stageId/assignee",
     "roles": ["manager"]
   },
@@ -542,6 +547,11 @@
   {
     "method": "POST",
     "path": "/notifications/:id/selection",
+    "roles": ["sales"]
+  },
+  {
+    "method": "POST",
+    "path": "/notifications/:id/recipients",
     "roles": ["sales"]
   },
   {

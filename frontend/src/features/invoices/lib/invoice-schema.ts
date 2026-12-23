@@ -208,6 +208,7 @@ const productLineDraftSchema = z
   .object({
     key: z.string(),
     productId: z.string(),
+    branchId: z.string(),
     quantity: numberInputSchema,
     unitPrice: numberInputSchema,
   })
@@ -217,6 +218,14 @@ const productLineDraftSchema = z
         code: 'custom',
         message: 'Pick a product.',
         path: ['productId'],
+      })
+    }
+    // Product stock is held per location, so each line has to name one.
+    if (!line.branchId) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'Pick where this product is sold from.',
+        path: ['branchId'],
       })
     }
     if (line.quantity === '' || line.quantity <= 0) {
@@ -341,7 +350,12 @@ export const invoiceFormSchema = z
     deliveryCharge: numberInputSchema,
     collectionMethod: z.enum(['delivery', 'pickup']),
     customerId: z.string(),
-    productBranch: z.string(),
+    buyerMode: z.enum(['existing', 'new']),
+    newBuyer: z.object({
+      name: z.string(),
+      mobileNo: z.string(),
+      address: z.string(),
+    }),
     discount: numberInputSchema,
     discountUnit: z.enum(['amount', 'percent']),
     payments: z.array(paymentDraftSchema),
@@ -354,12 +368,12 @@ export const invoiceFormSchema = z
         name: z.string(),
         price: z.number(),
         thobeCount: z.number(),
-        branchId: z.string(),
         products: z.array(
           z.object({
             productId: z.string(),
             name: z.string(),
             quantity: z.number(),
+            branchId: z.string(),
           }),
         ),
         families: z.array(
@@ -374,7 +388,9 @@ export const invoiceFormSchema = z
                 unitPrice: z.number(),
               }),
             ),
-            picks: z.array(z.string()),
+            picks: z.array(
+              z.object({ productId: z.string(), branchId: z.string() }),
+            ),
           }),
         ),
         minFabricPrice: z.number().nullable(),
@@ -410,6 +426,22 @@ export const invoiceFormSchema = z
     redemptions: z.array(redemptionDraftSchema),
   })
   .superRefine((value, ctx) => {
+    // A buyer created with the invoice needs the same identity a customer
+    // block does. Only checked while its fields are shown — with no
+    // customer blocks — since the payload drops it otherwise.
+    if (value.customers.length === 0 && value.buyerMode === 'new') {
+      const identity = customerIdentitySchema.safeParse(value.newBuyer)
+      if (!identity.success) {
+        identity.error.issues.forEach((issue) =>
+          ctx.addIssue({
+            code: 'custom',
+            path: ['newBuyer', ...issue.path],
+            message: issue.message,
+          }),
+        )
+      }
+    }
+
     // A pickup invoice has to say where the customer collects the order;
     // delivery uses the customer's address and leaves this branch blank.
     if (value.collectionMethod === 'pickup' && !value.receivingBranch.trim()) {
@@ -455,28 +487,38 @@ export const invoiceFormSchema = z
       (customer) => customer.orders.length > 0,
     )
     value.packages.forEach((item, index) => {
-      if ((item.products.length || item.families.length) && !item.branchId) {
+      item.products.forEach((product, productIndex) => {
+        if (product.branchId) return
         ctx.addIssue({
           code: 'custom',
-          message: 'Pick where this package’s products come from.',
-          path: ['packages', index, 'branchId'],
+          message: `Pick where ${product.name} is sold from.`,
+          path: ['packages', index, 'products', productIndex, 'branchId'],
         })
-      }
+      })
       item.families.forEach((family, familyIndex) => {
         family.picks.forEach((pick, pickIndex) => {
-          if (pick) return
-          ctx.addIssue({
-            code: 'custom',
-            message: `Pick a size of ${family.name}.`,
-            path: [
-              'packages',
-              index,
-              'families',
-              familyIndex,
-              'picks',
-              pickIndex,
-            ],
-          })
+          const path = [
+            'packages',
+            index,
+            'families',
+            familyIndex,
+            'picks',
+            pickIndex,
+          ]
+          if (!pick.productId) {
+            ctx.addIssue({
+              code: 'custom',
+              message: `Pick a size of ${family.name}.`,
+              path: [...path, 'productId'],
+            })
+          }
+          if (!pick.branchId) {
+            ctx.addIssue({
+              code: 'custom',
+              message: `Pick where ${family.name} is sold from.`,
+              path: [...path, 'branchId'],
+            })
+          }
         })
       })
       let thobes = 0
@@ -555,15 +597,6 @@ export const invoiceFormSchema = z
         })
       }
     })
-
-    // Product stock is held per location, so a sale has to name one.
-    if (value.products.length && !value.productBranch) {
-      ctx.addIssue({
-        code: 'custom',
-        message: 'Pick the location these products are sold from.',
-        path: ['productBranch'],
-      })
-    }
 
     const seenCodes = new Set<string>()
     value.redemptions.forEach((redemption, index) => {

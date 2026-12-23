@@ -43,14 +43,14 @@ export interface InvoiceEditPackage {
   name: string
   price: number
   thobeCount: number
-  branchId: string | null
-  branchName: string | null
   products: Array<{
     productId: string
     name: string
     quantity: number
     /** Set on a line chosen for an "any size of" item. */
     familyId?: string | null
+    branchId?: string | null
+    branchName?: string | null
   }>
   /** Its "any size of" items, with the sizes an edit may swap to. */
   families?: Array<{

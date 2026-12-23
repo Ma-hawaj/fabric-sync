@@ -364,7 +364,13 @@ fn billed_customers(detail: &InvoiceDetail) -> Vec<&InvoiceParty> {
         .lines
         .iter()
         .filter_map(|line| line.customer.as_ref())
-        .filter(|customer| seen.insert((customer.name.as_str(), customer.mobile_no.as_str())))
+        .filter(|customer| {
+            seen.insert((
+                customer.customer_number,
+                customer.name.as_str(),
+                customer.mobile_no.as_str(),
+            ))
+        })
         .collect()
 }
 
@@ -460,6 +466,7 @@ mod tests {
             detail: None,
             customer: Some(InvoiceParty {
                 customer_id: None,
+                customer_number: None,
                 name: name.to_string(),
                 mobile_no: mobile_no.to_string(),
                 address: None,
@@ -523,6 +530,7 @@ mod tests {
         let mut detail = super::tests_support::detail();
         detail.buyer = Some(super::super::types::InvoiceParty {
             customer_id: None,
+            customer_number: None,
             name: "Family contact".to_string(),
             mobile_no: "33112233".to_string(),
             address: None,
@@ -531,6 +539,24 @@ mod tests {
         let customers = billed_customers(&detail);
         assert_eq!(customers.len(), 1);
         assert_eq!(customers[0].name, "Family contact");
+    }
+
+    #[test]
+    fn the_document_prints_each_customers_id() {
+        let mut detail = super::tests_support::detail();
+        let mut first = customer_line("Ahmed", "33112233");
+        first.customer.as_mut().unwrap().customer_number = Some(23);
+        let mut namesake = customer_line("Ahmed", "33112233");
+        namesake.customer.as_mut().unwrap().customer_number = Some(24);
+        detail.lines = vec![first, namesake];
+        let html = render_test_document(&detail, vec![Vec::new(), Vec::new()]);
+        assert!(html.contains("Customer ID"));
+        assert!(html.contains("C-23"));
+        assert!(html.contains("C-24"));
+
+        detail.lines.clear();
+        let html = render_test_document(&detail, Vec::new());
+        assert!(!html.contains("Customer ID"));
     }
 
     #[test]
@@ -722,6 +748,7 @@ mod tests {
         detail.totals.urgent_charge = 10.0;
         detail.buyer = Some(InvoiceParty {
             customer_id: None,
+            customer_number: None,
             name: "Buyer".to_string(),
             mobile_no: "12345".to_string(),
             address: Some("Building 1 <Road 2>".to_string()),
