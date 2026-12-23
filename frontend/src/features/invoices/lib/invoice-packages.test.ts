@@ -116,8 +116,15 @@ describe('"any size" package items', () => {
         minFabricPrice: null,
         maxFabricPrice: null,
         products: [
-          { productId: 'cap', name: 'Cap', quantity: 1, unitPrice: 5 },
           {
+            id: 'i1',
+            productId: 'cap',
+            name: 'Cap',
+            quantity: 1,
+            unitPrice: 5,
+          },
+          {
+            id: 'i2',
             productId: null,
             familyId: 'shemagh',
             name: 'Shemagh',
@@ -179,5 +186,105 @@ describe('"any size" package items', () => {
         { productId: 's', branchId: 'riffa' },
       ],
     })
+  })
+})
+
+describe('package choices between products', () => {
+  const variants = [
+    { productId: 'cap', name: 'Cap', unitPrice: 5 },
+    { productId: 's', name: 'Shemagh S', unitPrice: 10 },
+  ]
+  const name = 'Cap or Shemagh (any size)'
+
+  it('picks per piece and names the choice when sending it', () => {
+    const draft = createPackageDraft(
+      {
+        id: 'pack',
+        name: 'Eid',
+        price: 30,
+        thobeCount: 0,
+        isActive: true,
+        minFabricPrice: null,
+        maxFabricPrice: null,
+        products: [
+          {
+            id: 'choice',
+            productId: null,
+            familyId: null,
+            options: [
+              { productId: 'cap', familyId: null, name: 'Cap' },
+              { productId: null, familyId: 'shemagh', name: 'Shemagh' },
+            ],
+            name,
+            quantity: 2,
+            unitPrice: null,
+            variants,
+          },
+        ],
+      },
+      'store',
+    )
+    expect(draft.products).toEqual([])
+    expect(draft.families).toEqual([
+      {
+        choiceId: 'choice',
+        name,
+        quantity: 2,
+        variants,
+        picks: [
+          { productId: '', branchId: 'store' },
+          { productId: '', branchId: 'store' },
+        ],
+      },
+    ])
+    draft.families[0].picks = [
+      { productId: 'cap', branchId: 'store' },
+      { productId: 'cap', branchId: 'riffa' },
+    ]
+    expect(packageChoices(draft)).toEqual([
+      { choiceId: 'choice', productId: 'cap', branchId: 'store', quantity: 1 },
+      { choiceId: 'choice', productId: 'cap', branchId: 'riffa', quantity: 1 },
+    ])
+  })
+
+  it('puts a sold choice back as picks', () => {
+    const restored = packageDraftFromEdit({
+      key: 'k',
+      originalPackageId: 'k',
+      packageId: 'pack',
+      name: 'Eid',
+      price: 30,
+      thobeCount: 0,
+      products: [
+        { productId: 'cap', name: 'Cap', quantity: 1, branchId: 'store' },
+        {
+          productId: 'cap',
+          name: 'Cap',
+          quantity: 2,
+          choiceId: 'choice',
+          branchId: 'riffa',
+        },
+      ],
+      families: [],
+      choices: [{ choiceId: 'choice', name, variants }],
+      minFabricPrice: null,
+      maxFabricPrice: null,
+      keptMaterialIds: [],
+    })
+    expect(restored.products).toEqual([
+      { productId: 'cap', name: 'Cap', quantity: 1, branchId: 'store' },
+    ])
+    expect(restored.families).toEqual([
+      {
+        choiceId: 'choice',
+        name,
+        quantity: 2,
+        variants,
+        picks: [
+          { productId: 'cap', branchId: 'riffa' },
+          { productId: 'cap', branchId: 'riffa' },
+        ],
+      },
+    ])
   })
 })

@@ -13,10 +13,10 @@ use super::types::{
     CreateInvoiceInput, CreateMaterialLineInput, CreateOrderInput, CreateProductLineInput,
     InvoiceDetailLine, InvoiceDetailPackage, InvoiceEdit, InvoiceEditCustomer,
     InvoiceEditGiftCardLine, InvoiceEditMaterialLine, InvoiceEditOrder, InvoiceEditPackage,
-    InvoiceEditPackageFamily, InvoiceEditPackageProduct, InvoiceEditProductLine,
-    InvoiceEditRedemption, InvoiceLineKind, InvoiceListItem, InvoiceParty, InvoicePayment,
-    InvoiceRecord, InvoiceRedemptionLine, OrderDesignValues, PaymentCorrectionRecord,
-    RecordPaymentInput,
+    InvoiceEditPackageChoice, InvoiceEditPackageFamily, InvoiceEditPackageProduct,
+    InvoiceEditProductLine, InvoiceEditRedemption, InvoiceLineKind, InvoiceListItem, InvoiceParty,
+    InvoicePayment, InvoiceRecord, InvoiceRedemptionLine, OrderDesignValues,
+    PaymentCorrectionRecord, RecordPaymentInput,
 };
 use crate::features::customers::types::CreateMeasurementInput;
 
@@ -1238,9 +1238,9 @@ pub async fn insert_product_item(
         INSERT INTO invoice_items (
             invoice_id, kind, product_id, branch_id,
             description, quantity, unit_price, line_total, invoice_package_id,
-            package_family_id
+            package_family_id, package_choice_id
         )
-        VALUES ($1, 'product', $2, $3, $4, $5::float8, $6::float8, $7::float8, $8, $9)
+        VALUES ($1, 'product', $2, $3, $4, $5::float8, $6::float8, $7::float8, $8, $9, $10)
         RETURNING id
         "#,
         invoice_id,
@@ -1252,6 +1252,7 @@ pub async fn insert_product_item(
         line_total,
         invoice_package_id,
         line.package_family_id,
+        line.package_choice_id,
     )
     .fetch_one(&mut **tx)
     .await?;
@@ -2285,6 +2286,7 @@ pub async fn edit_packages<'e>(
                     'quantity', ii.quantity,
                     'shareTotal', ii.line_total,
                     'familyId', ii.package_family_id,
+                    'choiceId', ii.package_choice_id,
                     'branchId', ii.branch_id,
                     'branchName', b.name
                 ) ORDER BY ii.id)
@@ -2320,6 +2322,52 @@ pub async fn edit_packages<'e>(
                     WHERE invoice_package_id = k.id
                 )
             ), '[]') AS "families!: sqlx::types::Json<Vec<InvoiceEditPackageFamily>>",
+            COALESCE((
+                SELECT json_agg(json_build_object(
+                    'choiceId', c.choice_id,
+                    'name', c.name,
+                    'productIds', c.product_ids,
+                    'familyIds', c.family_ids,
+                    'variants', (
+                        SELECT COALESCE(json_agg(json_build_object(
+                            'productId', v.id,
+                            'name', v.name,
+                            'unitPrice', COALESCE(v.unit_price, vf.unit_price)
+                        ) ORDER BY vf.name NULLS FIRST, v.id), '[]')
+                        FROM products v
+                        LEFT JOIN product_families vf ON vf.id = v.family_id
+                        WHERE (v.is_active AND (
+                                v.id = ANY(c.product_ids) OR v.family_id = ANY(c.family_ids)
+                              ))
+                           OR EXISTS (
+                              SELECT 1 FROM invoice_items sold
+                              WHERE sold.invoice_package_id = k.id
+                                AND sold.package_choice_id = c.choice_id
+                                AND sold.product_id = v.id
+                          )
+                    )
+                ) ORDER BY c.choice_id)
+                FROM (
+                    SELECT
+                        o.choice_id,
+                        string_agg(
+                            COALESCE(p.name, f.name || ' (any size)'), ' or ' ORDER BY o.id
+                        ) AS name,
+                        COALESCE(
+                            array_agg(o.product_id ORDER BY o.id)
+                                FILTER (WHERE o.product_id IS NOT NULL), '{}'
+                        ) AS product_ids,
+                        COALESCE(
+                            array_agg(o.family_id ORDER BY o.id)
+                                FILTER (WHERE o.family_id IS NOT NULL), '{}'
+                        ) AS family_ids
+                    FROM invoice_package_options o
+                    LEFT JOIN products p ON p.id = o.product_id
+                    LEFT JOIN product_families f ON f.id = o.family_id
+                    WHERE o.invoice_package_id = k.id
+                    GROUP BY o.choice_id
+                ) c
+            ), '[]') AS "choices!: sqlx::types::Json<Vec<InvoiceEditPackageChoice>>",
             k.min_fabric_price::float8 AS min_fabric_price,
             k.max_fabric_price::float8 AS max_fabric_price,
             ARRAY(
@@ -2346,6 +2394,7 @@ pub async fn edit_packages<'e>(
             thobe_count: row.thobe_count,
             products: row.products.0,
             families: row.families.0,
+            choices: row.choices.0,
             min_fabric_price: row.min_fabric_price,
             max_fabric_price: row.max_fabric_price,
             kept_material_ids: row.kept_material_ids,
@@ -2376,7 +2425,30 @@ pub async fn insert_invoice_package(
     .await
 }
 
-/// Runs after the orders and items pointing at these rows are gone.
+/// Records an option a sold package's choice allows: a product or a family.
+pub async fn insert_invoice_package_option(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_package_id: Uuid,
+    choice_id: Uuid,
+    product_id: Option<Uuid>,
+    family_id: Option<Uuid>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"INSERT INTO invoice_package_options
+            (invoice_package_id, choice_id, product_id, family_id)
+        VALUES ($1, $2, $3, $4)"#,
+        invoice_package_id,
+        choice_id,
+        product_id,
+        family_id,
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// Runs after the orders and items pointing at these rows are gone; their
+/// choices' options go with them.
 pub async fn delete_invoice_packages(
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_id: Uuid,

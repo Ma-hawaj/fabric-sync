@@ -40,7 +40,7 @@ SQLx applies the files in version order:
     Product families (`product_families`) group the sizes or colours of a retail
     product: each variant is a `products` row with `family_id`, and its nullable
     `unit_price` overrides the family's. A package item names either a product
-    or a family (`package_products.family_id`); the variant chosen at the sale
+    or a family (`package_products.family_id`; choices arrive in `0005`); the variant chosen at the sale
     keeps `invoice_items.package_family_id` so an edit can swap it.
 
     The invoice audit trails are part of the baseline too:
@@ -82,6 +82,10 @@ SQLx applies the files in version order:
    closure per garment, the stock ledger's per-item, newest-first,
    per-invoice and per-stocktake lookups, and the partial unique index that
    allows one open stocktake per location.
+5. `0005_package_choices.sql` lets a package item be a choice between several
+   products and families: `package_product_options` lists its options (the item
+   itself then names neither), `invoice_package_options` keeps the options as
+   sold, and `invoice_items.package_choice_id` ties a picked line to its choice.
 
 The core schema also holds the stock ledger: `stock_movements` (one
 append-only table for materials and products: signed change, resulting balance,

@@ -153,6 +153,9 @@ pub struct CreateProductLineInput {
     /// On a packaged line chosen for an "any variant of" item: its family.
     #[serde(skip_deserializing)]
     pub package_family_id: Option<Uuid>,
+    /// On a packaged line picked for a choice between products: that choice.
+    #[serde(skip_deserializing)]
+    pub package_choice_id: Option<Uuid>,
 }
 
 /// A catalog package being sold. Its products are expanded by the server; its
@@ -171,9 +174,10 @@ pub struct CreatePackageLineInput {
     /// Where each of the package's exact products comes off.
     #[serde(default)]
     pub products: Vec<PackageProductSourceInput>,
-    /// The variants chosen for the package's "any variant of" items. Each
+    /// The products picked for the package's "any variant of" items and its
+    /// choices between products. Each
     /// item's chosen quantities add up to its quantity. A kept package may
-    /// leave an item out to keep the variants it was sold as.
+    /// leave an item out to keep what it was sold as.
     #[serde(default)]
     pub choices: Vec<PackageChoiceInput>,
 }
@@ -188,7 +192,12 @@ pub struct PackageProductSourceInput {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PackageChoiceInput {
-    pub family_id: Uuid,
+    /// The item picked for: exactly one of the family of an "any variant of"
+    /// item, and the id of a choice between products.
+    #[serde(default)]
+    pub family_id: Option<Uuid>,
+    #[serde(default)]
+    pub choice_id: Option<Uuid>,
     pub product_id: Uuid,
     pub quantity: f64,
     /// Where these pieces come off.
@@ -426,6 +435,9 @@ pub struct InvoiceEditPackageProduct {
     pub branch_id: Option<Uuid>,
     #[serde(default)]
     pub branch_name: Option<String>,
+    /// Set when the line was picked for a choice between products.
+    #[serde(default)]
+    pub choice_id: Option<Uuid>,
 }
 
 /// An "any variant of" item of a sold package, with the variants an edit may
@@ -435,6 +447,18 @@ pub struct InvoiceEditPackageProduct {
 pub struct InvoiceEditPackageFamily {
     pub family_id: Uuid,
     pub name: String,
+    pub variants: Vec<crate::features::packages::types::PackageVariant>,
+}
+
+/// A choice between products of a sold package: the options it was sold with
+/// and, like a family's, what an edit may swap to.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvoiceEditPackageChoice {
+    pub choice_id: Uuid,
+    pub name: String,
+    pub product_ids: Vec<Uuid>,
+    pub family_ids: Vec<Uuid>,
     pub variants: Vec<crate::features::packages::types::PackageVariant>,
 }
 
@@ -451,6 +475,7 @@ pub struct InvoiceEditPackage {
     pub products: Vec<InvoiceEditPackageProduct>,
     #[serde(default)]
     pub families: Vec<InvoiceEditPackageFamily>,
+    pub choices: Vec<InvoiceEditPackageChoice>,
     pub min_fabric_price: Option<f64>,
     pub max_fabric_price: Option<f64>,
     /// The fabrics already cut for it, selectable whatever they cost now.

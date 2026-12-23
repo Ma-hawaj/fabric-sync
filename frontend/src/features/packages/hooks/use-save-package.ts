@@ -1,11 +1,21 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
 import type { Package } from '../types/package'
-import type { PackageFormValues } from '../types/package-form'
+import type {
+  PackageFormValues,
+  PackageOptionDraft,
+} from '../types/package-form'
 
 // The API reads two open ends as "any fabric".
 function bound(value: number | '', open: boolean) {
   return value === '' || open ? null : value
+}
+
+function named(
+  item: Pick<PackageOptionDraft, 'productId' | 'familyId'>,
+  family: boolean,
+) {
+  return family ? { familyId: item.familyId } : { productId: item.productId }
 }
 
 export function packagePayload(values: PackageFormValues) {
@@ -20,9 +30,13 @@ export function packagePayload(values: PackageFormValues) {
       max: bound(values.maxFabricPrice, anyFabric),
     },
     products: values.products.map((line) => ({
-      ...(line.kind === 'family'
-        ? { familyId: line.familyId }
-        : { productId: line.productId }),
+      ...(line.kind === 'choice'
+        ? {
+            options: line.options.map((option) =>
+              named(option, option.kind === 'family'),
+            ),
+          }
+        : named(line, line.kind === 'family')),
       quantity: line.quantity === '' ? 0 : line.quantity,
     })),
     isActive: values.isActive,

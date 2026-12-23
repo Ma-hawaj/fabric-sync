@@ -51,10 +51,18 @@ export interface InvoiceEditPackage {
     familyId?: string | null
     branchId?: string | null
     branchName?: string | null
+    /** Set on a line picked for a choice between products. */
+    choiceId?: string | null
   }>
   /** Its "any size of" items, with the sizes an edit may swap to. */
   families?: Array<{
     familyId: string
+    name: string
+    variants: PackageVariant[]
+  }>
+  /** Its choices between products, with what an edit may swap to. */
+  choices?: Array<{
+    choiceId: string
     name: string
     variants: PackageVariant[]
   }>

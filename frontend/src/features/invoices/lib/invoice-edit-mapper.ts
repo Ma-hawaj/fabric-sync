@@ -341,7 +341,8 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
       if (line.branchId)
         seeds.locationLabels.set(line.branchId, line.branchName ?? '')
     }
-    return { ...sold, ...packageDraftFromEdit(sold) }
+    const { choices: _, ...item } = sold
+    return { ...item, ...packageDraftFromEdit(sold) }
   })
 
   const values: InvoiceFormValues = {

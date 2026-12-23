@@ -369,7 +369,8 @@ export const invoiceFormSchema = z
         ),
         families: z.array(
           z.object({
-            familyId: z.string(),
+            familyId: z.string().optional(),
+            choiceId: z.string().optional(),
             name: z.string(),
             quantity: z.number(),
             variants: z.array(
@@ -499,7 +500,9 @@ export const invoiceFormSchema = z
           if (!pick.productId) {
             ctx.addIssue({
               code: 'custom',
-              message: `Pick a size of ${family.name}.`,
+              message: family.choiceId
+                ? `Pick ${family.name}.`
+                : `Pick a size of ${family.name}.`,
               path: [...path, 'productId'],
             })
           }

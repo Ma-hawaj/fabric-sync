@@ -15,7 +15,7 @@ use super::{
     repository,
     types::{
         CreateInvoiceInput, CreatePackageLineInput, CreateProductLineInput, InvoiceEditPackage,
-        MaterialSource, SavedOrderPricing,
+        MaterialSource, PackageChoiceInput, SavedOrderPricing,
     },
 };
 
@@ -25,6 +25,8 @@ pub struct SoldPackage {
     name: String,
     price: f64,
     fabric_price: FabricPriceRange,
+    /// The options of its choices between products, saved with the sale.
+    choices: Vec<(Uuid, PickOptions)>,
 }
 
 /// What one sold package has to contain.
@@ -41,8 +43,45 @@ struct Terms {
     kept_material_ids: Vec<Uuid>,
 }
 
-/// One item of a package: an exact product, or a quantity of any variant of
-/// a family, chosen at the sale.
+/// What an item's pieces may be picked from: these products, and any variant
+/// of these families.
+#[derive(Clone, Default)]
+struct PickOptions {
+    product_ids: Vec<Uuid>,
+    family_ids: Vec<Uuid>,
+}
+
+impl PickOptions {
+    fn allows(&self, product_id: Uuid, product: &ChoiceProduct) -> bool {
+        product.is_active
+            && (self.product_ids.contains(&product_id)
+                || product
+                    .family_id
+                    .is_some_and(|family_id| self.family_ids.contains(&family_id)))
+    }
+}
+
+/// How a sale names the item it picks products for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PickKey {
+    /// An "any variant of" item, by its family.
+    Family(Uuid),
+    /// A choice between products, by its own id.
+    Choice(Uuid),
+}
+
+impl PickKey {
+    fn of(choice: &PackageChoiceInput) -> Option<Self> {
+        match (choice.family_id, choice.choice_id) {
+            (Some(id), None) => Some(Self::Family(id)),
+            (None, Some(id)) => Some(Self::Choice(id)),
+            _ => None,
+        }
+    }
+}
+
+/// One item of a package: an exact product, or a number of pieces picked at
+/// the sale from a family's variants or a choice's options.
 #[derive(Clone)]
 enum TermItem {
     Product {
@@ -53,9 +92,10 @@ enum TermItem {
         kept_share: Option<f64>,
         kept_branch: Option<Uuid>,
     },
-    Family {
-        family_id: Uuid,
+    Pick {
+        key: PickKey,
         name: String,
+        options: PickOptions,
         quantity: f64,
         /// The variants it was sold as, with their shares, for a package
         /// kept from the invoice; empty for one sold from the catalog now.
@@ -76,7 +116,8 @@ struct Expanded {
     product_id: Uuid,
     quantity: f64,
     branch_id: Uuid,
-    family_id: Option<Uuid>,
+    /// The item it was picked for, unless the package names it exactly.
+    picked_for: Option<PickKey>,
     kept_share: Option<f64>,
 }
 
@@ -183,10 +224,31 @@ async fn catalog_terms(
             kp.package_id,
             kp.product_id,
             kp.family_id,
-            f.name AS "family_name?",
+            COALESCE(f.name, choice.name) AS pick_name,
+            choice.product_ids AS "product_ids!: Vec<Uuid>",
+            choice.family_ids AS "family_ids!: Vec<Uuid>",
+            kp.id,
             kp.quantity::float8 AS "quantity!"
         FROM package_products kp
         LEFT JOIN product_families f ON f.id = kp.family_id
+        CROSS JOIN LATERAL (
+            SELECT
+                string_agg(
+                    COALESCE(op.name, ofam.name || ' (any size)'), ' or ' ORDER BY o.id
+                ) AS name,
+                COALESCE(
+                    array_agg(o.product_id ORDER BY o.id)
+                        FILTER (WHERE o.product_id IS NOT NULL), '{}'
+                ) AS product_ids,
+                COALESCE(
+                    array_agg(o.family_id ORDER BY o.id)
+                        FILTER (WHERE o.family_id IS NOT NULL), '{}'
+                ) AS family_ids
+            FROM package_product_options o
+            LEFT JOIN products op ON op.id = o.product_id
+            LEFT JOIN product_families ofam ON ofam.id = o.family_id
+            WHERE o.package_product_id = kp.id
+        ) choice
         WHERE kp.package_id = ANY($1)
         ORDER BY kp.id
         "#,
@@ -203,13 +265,22 @@ async fn catalog_terms(
                 kept_share: None,
                 kept_branch: None,
             },
-            (None, Some(family_id)) => TermItem::Family {
-                family_id,
-                name: item.family_name.unwrap_or_default(),
+            (None, family_id) => TermItem::Pick {
+                key: family_id.map_or(PickKey::Choice(item.id), PickKey::Family),
+                name: item.pick_name.unwrap_or_default(),
+                options: match family_id {
+                    Some(id) => PickOptions {
+                        product_ids: Vec::new(),
+                        family_ids: vec![id],
+                    },
+                    None => PickOptions {
+                        product_ids: item.product_ids,
+                        family_ids: item.family_ids,
+                    },
+                },
                 quantity: item.quantity,
                 kept: Vec::new(),
             },
-            (None, None) => continue,
         };
         by_package.entry(item.package_id).or_default().push(term);
     }
@@ -234,11 +305,15 @@ async fn catalog_terms(
 }
 
 /// The package as it was sold: exact lines keep their shares, and the lines
-/// chosen for an "any variant of" item are gathered back into that item.
+/// picked for an item are gathered back into that item.
 fn kept_terms(old: &InvoiceEditPackage) -> Terms {
     let mut items: Vec<TermItem> = Vec::new();
     for line in &old.products {
-        let Some(family_id) = line.family_id else {
+        let picked_for = line
+            .choice_id
+            .map(PickKey::Choice)
+            .or(line.family_id.map(PickKey::Family));
+        let Some(picked_for) = picked_for else {
             items.push(TermItem::Product {
                 product_id: line.product_id,
                 quantity: line.quantity,
@@ -247,38 +322,57 @@ fn kept_terms(old: &InvoiceEditPackage) -> Terms {
             });
             continue;
         };
-        let kept = KeptVariant {
+        let variant = KeptVariant {
             product_id: line.product_id,
             quantity: line.quantity,
             share: line.share_total,
             branch_id: line.branch_id,
         };
         let existing = items.iter_mut().find_map(|item| match item {
-            TermItem::Family {
-                family_id: id,
+            TermItem::Pick {
+                key,
                 quantity,
                 kept,
                 ..
-            } if *id == family_id => Some((quantity, kept)),
+            } if *key == picked_for => Some((quantity, kept)),
             _ => None,
         });
-        match existing {
-            Some((quantity, variants)) => {
-                *quantity += line.quantity;
-                variants.push(kept);
-            }
-            None => items.push(TermItem::Family {
-                family_id,
-                name: old
-                    .families
-                    .iter()
-                    .find(|family| family.family_id == family_id)
-                    .map(|family| family.name.clone())
-                    .unwrap_or_else(|| line.name.clone()),
-                quantity: line.quantity,
-                kept: vec![kept],
-            }),
+        if let Some((quantity, variants)) = existing {
+            *quantity += line.quantity;
+            variants.push(variant);
+            continue;
         }
+        let (name, options) = match picked_for {
+            PickKey::Family(id) => (
+                old.families
+                    .iter()
+                    .find(|family| family.family_id == id)
+                    .map(|family| family.name.clone()),
+                PickOptions {
+                    product_ids: Vec::new(),
+                    family_ids: vec![id],
+                },
+            ),
+            PickKey::Choice(id) => old
+                .choices
+                .iter()
+                .find(|choice| choice.choice_id == id)
+                .map(|choice| {
+                    let options = PickOptions {
+                        product_ids: choice.product_ids.clone(),
+                        family_ids: choice.family_ids.clone(),
+                    };
+                    (Some(choice.name.clone()), options)
+                })
+                .unwrap_or_default(),
+        };
+        items.push(TermItem::Pick {
+            key: picked_for,
+            name: name.unwrap_or_else(|| line.name.clone()),
+            options,
+            quantity: line.quantity,
+            kept: vec![variant],
+        });
     }
     Terms {
         name: old.name.clone(),
@@ -342,29 +436,32 @@ fn kept_shares(chosen: &[(Uuid, Uuid, f64)], kept: &[KeptVariant]) -> Vec<Option
     shares
 }
 
-/// Turns a package's items into product lines, taking each "any variant of"
-/// item from the sale's choices. A kept package with no choice for an item
-/// keeps the variants it was sold as. Every line comes off the location named
-/// for it, else the package's, else the one it was sold from.
+/// Turns a package's items into product lines, taking the picked items from the
+/// sale's choices. A kept package with no choice for an item keeps what it was
+/// sold as. Every line comes off the location named for it, else the package's,
+/// else the one it was sold from.
 fn expand(
     terms: &Terms,
     line: &CreatePackageLineInput,
     catalog: &HashMap<Uuid, ChoiceProduct>,
 ) -> Result<Vec<Expanded>, AppError> {
     for choice in &line.choices {
-        let known = terms.items.iter().any(
-            |item| matches!(item, TermItem::Family { family_id, .. } if *family_id == choice.family_id),
-        );
+        let picked_for = PickKey::of(choice)
+            .ok_or_else(|| bad_request("a choice names either a family or a package choice"))?;
+        let known = terms
+            .items
+            .iter()
+            .any(|item| matches!(item, TermItem::Pick { key, .. } if *key == picked_for));
         if !known {
             return Err(bad_request(format!(
-                "{} has no item to choose a variant for",
+                "{}'s contents have changed; remove it and add it again",
                 terms.name
             )));
         }
         // Variants are chosen by the piece, like the package editor allows:
         // a fraction could not be stored exactly (or be restored on edit).
         if choice.quantity < 1.0 || choice.quantity.fract() != 0.0 {
-            return Err(bad_request("choose a whole number of each variant"));
+            return Err(bad_request("choose a whole number of each product"));
         }
     }
 
@@ -404,19 +501,20 @@ fn expand(
                         .map(|source| source.branch_id),
                     *kept_branch,
                 )?,
-                family_id: None,
+                picked_for: None,
                 kept_share: *kept_share,
             }),
-            TermItem::Family {
-                family_id,
+            TermItem::Pick {
+                key,
                 name,
+                options,
                 quantity,
                 kept,
             } => {
                 let chosen: Vec<_> = line
                     .choices
                     .iter()
-                    .filter(|choice| choice.family_id == *family_id)
+                    .filter(|choice| PickKey::of(choice) == Some(*key))
                     .collect();
                 if chosen.is_empty() {
                     if kept.is_empty() {
@@ -430,7 +528,7 @@ fn expand(
                             product_id: old.product_id,
                             quantity: old.quantity,
                             branch_id: located(None, old.branch_id)?,
-                            family_id: Some(*family_id),
+                            picked_for: Some(*key),
                             kept_share: Some(old.share),
                         });
                     }
@@ -463,14 +561,14 @@ fn expand(
                 {
                     // A variant this sale already holds stays choosable even
                     // if it has since been retired or moved to another family;
-                    // a replacement must be a current, active variant.
+                    // a replacement must be active and among the options.
                     let allowed = kept.iter().any(|old| old.product_id == product_id)
-                        || catalog.get(&product_id).is_some_and(|product| {
-                            product.family_id == Some(*family_id) && product.is_active
-                        });
+                        || catalog
+                            .get(&product_id)
+                            .is_some_and(|product| options.allows(product_id, product));
                     if !allowed {
                         return Err(bad_request(format!(
-                            "choose a {name} variant that is still sold for {}",
+                            "choose a product still sold as {name} for {}",
                             terms.name
                         )));
                     }
@@ -478,7 +576,7 @@ fn expand(
                         product_id,
                         quantity: chosen_quantity,
                         branch_id,
-                        family_id: Some(*family_id),
+                        picked_for: Some(*key),
                         kept_share,
                     });
                 }
@@ -657,6 +755,19 @@ pub async fn resolve_packages(
             values.push((value, product.kept_share));
         }
 
+        let choices = terms
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                TermItem::Pick {
+                    key: PickKey::Choice(id),
+                    options,
+                    ..
+                } => Some((*id, options.clone())),
+                _ => None,
+            })
+            .collect();
+
         let mut shares = allocate_keeping(terms.price, &values).into_iter();
         for order in input.customers.iter_mut().flat_map(|c| &mut c.orders) {
             if order.package_index == Some(index) {
@@ -673,7 +784,14 @@ pub async fn resolve_packages(
                 branch_id: product.branch_id,
                 package_index: Some(index),
                 share_total: Some(share),
-                package_family_id: product.family_id,
+                package_family_id: match product.picked_for {
+                    Some(PickKey::Family(id)) => Some(id),
+                    _ => None,
+                },
+                package_choice_id: match product.picked_for {
+                    Some(PickKey::Choice(id)) => Some(id),
+                    _ => None,
+                },
             });
         }
         sold.push(SoldPackage {
@@ -681,6 +799,7 @@ pub async fn resolve_packages(
             name: terms.name,
             price: terms.price,
             fabric_price: terms.fabric_price,
+            choices,
         });
     }
     Ok(sold)
@@ -694,17 +813,26 @@ pub async fn insert_packages(
 ) -> Result<Vec<Uuid>, sqlx::Error> {
     let mut ids = Vec::with_capacity(sold.len());
     for package in sold {
-        ids.push(
-            repository::insert_invoice_package(
-                tx,
-                invoice_id,
-                package.package_id,
-                &package.name,
-                package.price,
-                package.fabric_price,
-            )
-            .await?,
-        );
+        let id = repository::insert_invoice_package(
+            tx,
+            invoice_id,
+            package.package_id,
+            &package.name,
+            package.price,
+            package.fabric_price,
+        )
+        .await?;
+        for (choice_id, options) in &package.choices {
+            let products = options.product_ids.iter().map(|id| (Some(*id), None));
+            let families = options.family_ids.iter().map(|id| (None, Some(*id)));
+            for (product_id, family_id) in products.chain(families) {
+                repository::insert_invoice_package_option(
+                    tx, id, *choice_id, product_id, family_id,
+                )
+                .await?;
+            }
+        }
+        ids.push(id);
     }
     Ok(ids)
 }

@@ -23,9 +23,11 @@ const SPEC: ListSpec = ListSpec {
             COALESCE((
                 SELECT json_agg(
                     json_build_object(
+                        'id', kp.id,
                         'productId', p.id,
                         'familyId', pf.id,
-                        'name', COALESCE(p.name, pf.name),
+                        'options', choice.options,
+                        'name', COALESCE(p.name, pf.name, choice.name),
                         'quantity', kp.quantity,
                         'unitPrice', CASE
                             WHEN p.id IS NOT NULL THEN COALESCE(p.unit_price, ppf.unit_price)
@@ -36,20 +38,46 @@ const SPEC: ListSpec = ListSpec {
                                 json_build_object(
                                     'productId', v.id,
                                     'name', v.name,
-                                    'unitPrice', COALESCE(v.unit_price, pf.unit_price)
+                                    'unitPrice', COALESCE(v.unit_price, vf.unit_price)
                                 )
-                                ORDER BY v.id
+                                ORDER BY vf.name NULLS FIRST, v.id
                             )
                             FROM products v
-                            WHERE v.family_id = pf.id AND v.is_active
+                            LEFT JOIN product_families vf ON vf.id = v.family_id
+                            WHERE v.is_active AND (
+                                v.family_id = pf.id
+                                OR EXISTS (
+                                    SELECT 1 FROM package_product_options o
+                                    WHERE o.package_product_id = kp.id
+                                      AND (o.product_id = v.id OR o.family_id = v.family_id)
+                                )
+                            )
                         ), '[]')
                     )
-                    ORDER BY COALESCE(p.name, pf.name)
+                    ORDER BY COALESCE(p.name, pf.name, choice.name), kp.id
                 )
                 FROM package_products kp
                 LEFT JOIN products p ON p.id = kp.product_id
                 LEFT JOIN product_families ppf ON ppf.id = p.family_id
                 LEFT JOIN product_families pf ON pf.id = kp.family_id
+                CROSS JOIN LATERAL (
+                    SELECT
+                        COALESCE(json_agg(
+                            json_build_object(
+                                'productId', o.product_id,
+                                'familyId', o.family_id,
+                                'name', COALESCE(op.name, ofam.name)
+                            )
+                            ORDER BY o.id
+                        ), '[]') AS options,
+                        string_agg(
+                            COALESCE(op.name, ofam.name || ' (any size)'), ' or ' ORDER BY o.id
+                        ) AS name
+                    FROM package_product_options o
+                    LEFT JOIN products op ON op.id = o.product_id
+                    LEFT JOIN product_families ofam ON ofam.id = o.family_id
+                    WHERE o.package_product_id = kp.id
+                ) choice
                 WHERE kp.package_id = k.id
             ), '[]') AS products,
             k.min_fabric_price::float8 AS min_fabric_price,
@@ -158,16 +186,27 @@ pub async fn replace_products(
     .execute(&mut **tx)
     .await?;
     for line in products {
-        sqlx::query!(
+        let item_id = sqlx::query_scalar!(
             r#"INSERT INTO package_products (package_id, product_id, family_id, quantity)
-            VALUES ($1, $2, $3, $4::float8)"#,
+            VALUES ($1, $2, $3, $4::float8) RETURNING id"#,
             package_id,
             line.product_id,
             line.family_id,
             line.quantity,
         )
-        .execute(&mut **tx)
+        .fetch_one(&mut **tx)
         .await?;
+        for option in &line.options {
+            sqlx::query!(
+                r#"INSERT INTO package_product_options (package_product_id, product_id, family_id)
+                VALUES ($1, $2, $3)"#,
+                item_id,
+                option.product_id,
+                option.family_id,
+            )
+            .execute(&mut **tx)
+            .await?;
+        }
     }
     Ok(())
 }

@@ -32,7 +32,7 @@ export interface InvoicePackageDraft {
     quantity: number
     branchId: string
   }>
-  /** Its "any size of" items, with the size and location of each piece. */
+  /** Its "any size of" items and choices, with each piece's product and location. */
   families: InvoicePackageFamilyDraft[]
   /** The normal-price range its thobe fabrics qualify by. */
   minFabricPrice: number | null
@@ -41,9 +41,13 @@ export interface InvoicePackageDraft {
   keptMaterialIds: string[]
 }
 
-/** An "any size of" item of a package on this invoice. */
+/**
+ * An item of a package on this invoice picked per piece: "any size of" a
+ * family (`familyId`), or a choice between products (`choiceId`).
+ */
 export interface InvoicePackageFamilyDraft {
-  familyId: string
+  familyId?: string
+  choiceId?: string
   name: string
   quantity: number
   variants: PackageVariant[]

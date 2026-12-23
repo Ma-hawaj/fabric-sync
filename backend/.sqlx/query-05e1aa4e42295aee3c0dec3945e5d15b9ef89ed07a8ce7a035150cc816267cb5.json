@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            kp.package_id,\n            kp.product_id,\n            kp.family_id,\n            COALESCE(f.name, choice.name) AS pick_name,\n            choice.product_ids AS \"product_ids!: Vec<Uuid>\",\n            choice.family_ids AS \"family_ids!: Vec<Uuid>\",\n            kp.id,\n            kp.quantity::float8 AS \"quantity!\"\n        FROM package_products kp\n        LEFT JOIN product_families f ON f.id = kp.family_id\n        CROSS JOIN LATERAL (\n            SELECT\n                string_agg(\n                    COALESCE(op.name, ofam.name || ' (any size)'), ' or ' ORDER BY o.id\n                ) AS name,\n                COALESCE(\n                    array_agg(o.product_id ORDER BY o.id)\n                        FILTER (WHERE o.product_id IS NOT NULL), '{}'\n                ) AS product_ids,\n                COALESCE(\n                    array_agg(o.family_id ORDER BY o.id)\n                        FILTER (WHERE o.family_id IS NOT NULL), '{}'\n                ) AS family_ids\n            FROM package_product_options o\n            LEFT JOIN products op ON op.id = o.product_id\n            LEFT JOIN product_families ofam ON ofam.id = o.family_id\n            WHERE o.package_product_id = kp.id\n        ) choice\n        WHERE kp.package_id = ANY($1)\n        ORDER BY kp.id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "package_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "product_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "family_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "pick_name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "product_ids!: Vec<Uuid>",
+        "type_info": "UuidArray"
+      },
+      {
+        "ordinal": 5,
+        "name": "family_ids!: Vec<Uuid>",
+        "type_info": "UuidArray"
+      },
+      {
+        "ordinal": 6,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "quantity!",
+        "type_info": "Float8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      null,
+      null,
+      null,
+      false,
+      null
+    ]
+  },
+  "hash": "05e1aa4e42295aee3c0dec3945e5d15b9ef89ed07a8ce7a035150cc816267cb5"
+}
