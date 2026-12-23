@@ -344,9 +344,12 @@ export function OrderBlock({
     return customer?.mode === 'existing' ? customer.existingCustomerId : ''
   })
   const { data: lastOrder } = useLastOrderDesigns(customerId)
-  const lastUsable = lastOrder
-    ? usableDesigns(lastOrder.designs, designOptions)
-    : null
+  // Only a catalog that actually loaded can say what is still offered: while
+  // it loads, or if it failed, nothing is copied and nothing is called missing.
+  const lastUsable =
+    lastOrder && !designLoading && !designError
+      ? usableDesigns(lastOrder.designs, designOptions)
+      : null
   const applyLastDesigns = () => {
     if (!lastUsable) return
     for (const [field, value] of Object.entries(lastUsable.designs)) {
@@ -894,8 +897,7 @@ export function OrderBlock({
                   Last order ORD-{lastOrder.orderNumber},{' '}
                   {formatDate(lastOrder.invoiceDate, { month: 'short' })}:{' '}
                   {describeDesigns(lastOrder.designs, designOptions)}
-                  {!designLoading &&
-                    lastUsable &&
+                  {lastUsable &&
                     lastUsable.unavailable.length > 0 &&
                     (lastUsable.copyable ? (
                       <>

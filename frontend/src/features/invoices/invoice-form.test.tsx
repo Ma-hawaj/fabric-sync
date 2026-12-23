@@ -641,6 +641,45 @@ describe('Invoice workspace', () => {
     })
   })
 
+  it('copies nothing while the design catalog could not be loaded', async () => {
+    const client = clientForForm()
+    client.removeQueries({ queryKey: ['design-options'] })
+    const lookup = apiGet.getMockImplementation()
+    apiGet.mockImplementation((url: string, ...rest: unknown[]) =>
+      url.startsWith('/design-options')
+        ? Promise.reject(new Error('catalog down'))
+        : lookup?.(url, ...rest),
+    )
+    client.setQueryData(
+      ['orders', lastOrderSearch('customer-1')],
+      listResponse([
+        {
+          orderNumber: 41,
+          invoiceDate: '2026-03-02',
+          thobeType: 'saudi',
+          collar: 'round',
+          sleeve: null,
+          fPocket: null,
+          sPocket: null,
+          patti: null,
+          emd: null,
+        },
+      ]),
+    )
+    renderInvoice(validInvoice(), client)
+    const order = within(screen.getByRole('region', { name: 'Order 1' }))
+    await waitFor(() =>
+      expect(client.getQueryState(['design-options', ''])?.status).toBe(
+        'error',
+      ),
+    )
+    const caption = order.getByText(/Last order ORD-41/).textContent
+    expect(caption).not.toContain('design catalog')
+    expect(
+      order.queryByRole('button', { name: 'Same as last time' }),
+    ).toBeNull()
+  })
+
   it('offers no copy when none of the last order’s designs are in the catalog', () => {
     const client = clientForForm()
     seedDesignOptions(client, [designOption('thob_type', 'saudi')])
