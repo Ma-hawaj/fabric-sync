@@ -694,6 +694,105 @@ async fn reopened_ready_orders_and_opted_out_destinations_are_not_sent(pool: PgP
 }
 
 #[sqlx::test]
+async fn a_pickup_notice_can_go_out_early_for_only_the_ready_orders(pool: PgPool) {
+    let (invoice, orders, _, pickup) = test_support::invoice(&pool, 2, false).await;
+    // The second garment belongs to someone else, whose order is not ready.
+    let other: Uuid = sqlx::query_scalar(
+        "INSERT INTO customers(name,mobile_no) VALUES('Second Customer','33445566') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let measurement: Uuid =
+        sqlx::query_scalar("INSERT INTO measurements(customer_id) VALUES($1) RETURNING id")
+            .bind(other)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    sqlx::query("UPDATE orders SET measurement_id=$1 WHERE id=$2")
+        .bind(measurement)
+        .bind(orders[1])
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (url, mock) = mock_server().await;
+    let state = test_support::state(pool.clone(), Some(url.clone()), Some(url)).await;
+
+    // Nothing ready yet: there is nothing to tell anyone.
+    assert!(matches!(
+        service::prepare(&state, invoice, prepare("invoice_ready"), "staff").await,
+        Err(AppError::Conflict(_))
+    ));
+
+    test_support::finish_stages(&pool, orders[0], pickup).await;
+    let result =
+        crate::features::orders::readiness::confirm(&pool, invoice, Some(orders[0]), "staff", true)
+            .await
+            .unwrap();
+    assert!(!result.became_ready);
+    assert_eq!(result.readiness.readiness_status, "partially_ready");
+
+    let source = service::source(&state, invoice, "invoice_ready", None)
+        .await
+        .unwrap();
+    let card = source.card.unwrap();
+    assert_eq!(card.customer, "First Customer");
+    assert_eq!(card.ready.as_deref(), Some("1 of 2"));
+    let early = service::prepare(&state, invoice, prepare("invoice_ready"), "staff")
+        .await
+        .unwrap();
+    let partial = early.snapshot.partial_readiness.as_ref().unwrap();
+    assert_eq!(
+        (partial.ready_order_count, partial.pending_order_count),
+        (1, 1)
+    );
+    let mobiles: Vec<_> = early
+        .recipients
+        .iter()
+        .map(|r| r.normalized_mobile.as_str())
+        .collect();
+    assert_eq!(mobiles, ["+97333112233"]);
+    service::approve(&state, early.id, send(&early), "staff", true)
+        .await
+        .unwrap();
+    worker::tick(&state).await.unwrap();
+    assert_eq!(mock.messages.lock().unwrap().len(), 1);
+    // The early send stays on the attention list like any approved send.
+    let attention =
+        crate::features::notifications::attention::list(&pool, &crate::list::ListParams::default())
+            .await
+            .unwrap();
+    assert!(attention
+        .data
+        .iter()
+        .any(|row| row.kind == "invoice_ready" && row.eligible));
+
+    // The rest becoming ready still asks for the full notice, to everyone.
+    test_support::finish_stages(&pool, orders[1], pickup).await;
+    let result =
+        crate::features::orders::readiness::confirm(&pool, invoice, Some(orders[1]), "staff", true)
+            .await
+            .unwrap();
+    assert!(result.became_ready);
+    let full = service::prepare(&state, invoice, prepare("invoice_ready"), "staff")
+        .await
+        .unwrap();
+    assert_ne!(full.id, early.id);
+    assert!(full.snapshot.partial_readiness.is_none());
+    assert!(service::source(&state, invoice, "invoice_ready", None)
+        .await
+        .unwrap()
+        .card
+        .unwrap()
+        .ready
+        .is_none());
+    assert_eq!(full.recipients.len(), 2);
+    service::approve(&state, full.id, send(&full), "staff", true)
+        .await
+        .unwrap();
+}
+
+#[sqlx::test]
 async fn ready_notices_upload_a_filled_jpeg_card_as_the_message_header(pool: PgPool) {
     let (invoice, orders, _, pickup) = test_support::invoice(&pool, 1, false).await;
     test_support::finish_stages(&pool, orders[0], pickup).await;

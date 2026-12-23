@@ -31,6 +31,11 @@ export interface NotificationDraft {
     repairId?: string | null
     invoiceNumber: number
     invoiceKind?: 'sale' | 'repair'
+    /** Set when the pickup notice goes out before every order is ready. */
+    partialReadiness?: {
+      readyOrderCount: number
+      pendingOrderCount: number
+    }
     body: string
     language: string
     exclusions: {
