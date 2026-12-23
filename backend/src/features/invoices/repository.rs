@@ -2732,3 +2732,24 @@ pub async fn collected_orders(
     .fetch_all(&mut **tx)
     .await
 }
+
+#[derive(sqlx::FromRow)]
+pub struct CollectionUndo {
+    pub id: Uuid,
+    pub order_id: Uuid,
+    pub order_number: i64,
+    pub collected_at: Option<DateTime<Utc>>,
+    pub reason: String,
+    pub actor: String,
+    pub occurred_at: DateTime<Utc>,
+}
+
+pub async fn collection_undos(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<Vec<CollectionUndo>, sqlx::Error> {
+    sqlx::query_as("SELECT id, order_id, order_number, collected_at, reason, actor, occurred_at FROM order_collection_undos WHERE invoice_id = $1 ORDER BY occurred_at, id")
+        .bind(invoice_id)
+        .fetch_all(&mut **tx)
+        .await
+}

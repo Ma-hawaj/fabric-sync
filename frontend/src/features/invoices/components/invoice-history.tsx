@@ -5,6 +5,7 @@ import {
   HandCoins,
   History,
   PackageCheck,
+  PackageX,
   Pencil,
   ShieldCheck,
   Undo2,
@@ -28,7 +29,8 @@ function entryKey(entry: InvoiceHistoryEntry) {
     case 'created':
       return `created-${entry.at}`
     case 'collection':
-      return `collection-${entry.orderId}`
+      // An order can be collected again after an undo.
+      return `collection-${entry.orderId}-${entry.at}`
     default:
       return `${entry.kind}-${entry.id}`
   }
@@ -163,6 +165,18 @@ function EntryBody({ entry }: { entry: InvoiceHistoryEntry }) {
           </span>
         </span>
       )
+    case 'uncollection':
+      return (
+        <div className="text-sm">
+          <span className="font-medium">Collection undone</span>{' '}
+          <span className="text-muted-foreground">
+            garment #{entry.orderNumber}
+          </span>
+          <p className="text-xs text-muted-foreground">
+            Reason: {entry.reason}
+          </p>
+        </div>
+      )
     case 'return':
       return (
         <span className="text-sm">
@@ -200,6 +214,8 @@ function entryIcon(entry: InvoiceHistoryEntry) {
       return <Banknote className="h-3.5 w-3.5" />
     case 'collection':
       return <PackageCheck className="h-3.5 w-3.5" />
+    case 'uncollection':
+      return <PackageX className="h-3.5 w-3.5" />
     case 'return':
       return <Undo2 className="h-3.5 w-3.5" />
     case 'refund':
@@ -215,6 +231,7 @@ function entryActor(entry: InvoiceHistoryEntry): string | null {
     case 'edited':
     case 'payment':
       return entry.actor
+    case 'uncollection':
     case 'return':
     case 'refund':
     case 'correction':

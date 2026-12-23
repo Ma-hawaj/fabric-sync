@@ -396,6 +396,11 @@
   },
   {
     "method": "POST",
+    "path": "/orders/:id/undo-collection",
+    "roles": ["manager"]
+  },
+  {
+    "method": "POST",
     "path": "/orders/:id/reopen",
     "roles": ["manager"]
   },

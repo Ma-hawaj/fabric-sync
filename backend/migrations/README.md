@@ -88,6 +88,9 @@ Later changes are ordinary migrations on top of the baseline:
 5. `0005_order_design_groups.sql` adds `orders.design_group`, which ties the
    orders of one garment design cut from several materials (an opaque UUID
    label with no table; NULL for an order on its own).
+6. `0006_collection_undos.sql` adds `order_collection_undos`, the record of each
+   collection a manager reversed: when it had been collected, who undid it, when
+   and why. It is a new migration, so databases already on the baseline pick it up.
 
 The core schema also holds the stock ledger: `stock_movements` (one
 append-only table for materials and products: signed change, resulting balance,

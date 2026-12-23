@@ -3255,6 +3255,25 @@ pub async fn invoice_history(
             at: order.collected_at,
         });
     }
+    // Undoing clears the order's own collection time, so the reversed
+    // collection is shown from the copy the undo kept.
+    for undo in repository::collection_undos(&mut tx, invoice_id).await? {
+        if let Some(at) = undo.collected_at {
+            entries.push(InvoiceHistoryEntry::Collection {
+                order_id: undo.order_id,
+                order_number: undo.order_number,
+                at,
+            });
+        }
+        entries.push(InvoiceHistoryEntry::Uncollection {
+            id: undo.id,
+            order_id: undo.order_id,
+            order_number: undo.order_number,
+            at: undo.occurred_at,
+            actor: undo.actor,
+            reason: undo.reason,
+        });
+    }
     for record in returns_repository::history(&mut tx, invoice_id).await? {
         entries.push(InvoiceHistoryEntry::Return {
             id: record.id,

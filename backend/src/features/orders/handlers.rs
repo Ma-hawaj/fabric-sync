@@ -176,6 +176,17 @@ pub async fn reopen(
     Ok(Json(service::get_order(&state, order_id).await?.order))
 }
 
+pub async fn undo_collection(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path(order_id): Path<Uuid>,
+    Json(input): Json<super::readiness::ReopenInput>,
+) -> Result<Json<OrderListItem>, AppError> {
+    let actor = staff_actor(&user)?;
+    super::readiness::undo_collection(state.db(), order_id, actor, &input.reason).await?;
+    Ok(Json(service::get_order(&state, order_id).await?.order))
+}
+
 pub async fn list_all_repairs(
     State(state): State<AppState>,
     Extension(_user): Extension<AuthenticatedUser>,
