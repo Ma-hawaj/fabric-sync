@@ -41,8 +41,6 @@ CREATE INDEX gift_cards_customer_id_idx ON gift_cards (customer_id);
 -- no UNIQUE constraint on this table covers it the way the progress and
 -- assignment tables' (order_id, stage_id) keys do.
 CREATE INDEX order_repairs_order_id_idx ON order_repairs (order_id);
-CREATE INDEX order_repairs_product_item_idx
-    ON order_repairs (product_item_id) WHERE product_item_id IS NOT NULL;
 CREATE INDEX order_repairs_invoice_id_idx ON order_repairs (invoice_id);
 
 -- Default sort orders and the columns the toolbars filter on.

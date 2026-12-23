@@ -26,12 +26,7 @@ BEGIN
     ELSE
         IF TG_OP = 'DELETE' THEN order_key := OLD.order_id;
         ELSE order_key := NEW.order_id; END IF;
-        IF order_key IS NOT NULL THEN
-            SELECT invoice_id INTO invoice_key FROM orders WHERE id = order_key;
-        -- A premade product's repair: its pickup notice belongs to the
-        -- repair's own invoice (see repair_garments).
-        ELSIF TG_OP = 'DELETE' THEN invoice_key := OLD.invoice_id;
-        ELSE invoice_key := NEW.invoice_id; END IF;
+        SELECT invoice_id INTO invoice_key FROM orders WHERE id = order_key;
     END IF;
     PERFORM 1 FROM invoices WHERE id = invoice_key FOR UPDATE;
     IF pg_trigger_depth() = 1 THEN

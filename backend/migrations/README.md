@@ -26,10 +26,7 @@ SQLx applies the files in version order:
    part of this original baseline. A repair is billed on its own invoice
    (`invoices.kind = 'repair'`, one `repair` line per garment, several repairs per
    invoice); `order_repairs.invoice_id`/`invoice_item_id` are required and the
-   repair holds no money of its own. A repair is of a tailored order or of a
-   premade product's sale line (exactly one of `order_id`/`product_item_id`); the
-   `repair_garments` view resolves both.
-   A card may have at most one direct replacement;
+   repair holds no money of its own. A card may have at most one direct replacement;
    sale history stays attached to the original card. Legacy orders may have an
     unknown fabric source with a null material reference; shop/customer material
     constraints remain enforced. The staff-editable design catalog carries a
@@ -127,6 +124,12 @@ uniqueness. Both columns remain null for creation, collection and import writes.
 The core baseline also stores `invoices.created_by` and
 `invoice_payments.recorded_by` as nullable authenticated staff subjects. Application
 writes populate them; imports without a known actor leave them null.
+
+`0005_product_repairs.sql` is the first migration after the baseline and upgrades
+an existing database in place. It lets a repair be of a premade product's sale
+line instead of an order (exactly one of `order_id`/`product_item_id`), adds the
+`repair_garments` view that resolves both kinds, and replaces
+`lock_order_invoice()` to match.
 
 Reference data, the design catalog, and optional demo data live in `backend/seeds/`
 and are loaded separately. Future deployed schema changes should be added as new
