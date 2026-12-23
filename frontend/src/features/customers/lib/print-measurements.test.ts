@@ -91,6 +91,28 @@ describe('generateMeasurementsHtml', () => {
     expect(html).not.toContain('cx="567.5" cy="88"')
   })
 
+  it('styles the sheet values like the printed order sheet', () => {
+    const html = generateMeasurementsHtml(customer, {
+      ...measurement,
+      neckSize: 16.5,
+    })
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const neck = [...doc.querySelectorAll('text.thob-value')].filter(
+      (el) => el.textContent === '16 ½',
+    )
+
+    // A white halo behind the value, both enlarged and nudged left.
+    expect(neck.map((el) => el.classList.contains('thob-halo'))).toEqual([
+      true,
+      false,
+    ])
+    for (const el of neck) {
+      expect(el.getAttribute('x')).toBe('258')
+      expect(el.getAttribute('font-size')).toBe('21.6')
+      expect(el.querySelector('.thob-frac')?.textContent).toBe('½')
+    }
+  })
+
   it('skips unrecorded fields on the sheet', () => {
     const html = generateMeasurementsHtml(customer, measurement)
 

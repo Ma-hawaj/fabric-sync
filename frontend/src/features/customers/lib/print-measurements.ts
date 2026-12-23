@@ -6,7 +6,6 @@ import {
 } from '../data/measurement-fields'
 import type { MeasurementField } from '../data/measurement-fields'
 import {
-  THOBE_ARROW_FILL,
   THOBE_BACK_ARROWS,
   THOBE_BACK_DIMS,
   THOBE_BACK_ELLIPSES,
@@ -82,9 +81,30 @@ function ellipseSvg(e: {
   return `<ellipse class="thob-garment" cx="${e.cx}" cy="${e.cy}" rx="${e.rx}" ry="${e.ry}"${transform}${width} />`
 }
 
+// The print styling below (with the .thob-* rules in the page's <style>) is a
+// copy of backend/templates/thob-sheet.html and thob-sheet.css, so this sheet
+// looks the same as the order sheet's. Change them together.
+
+/** Enlarges every number on the sheet, keeping each slot's relative size. */
+const VALUE_SCALE = 1.2
+
+/** Nudges (viewBox units) for neighbours the larger numbers would run together. */
+const SLOT_DX: Partial<Record<string, number>> = {
+  neckSize: -14,
+  shoulderF: 14,
+}
+
+/** Fraction glyphs are drawn far smaller than digits; enlarge them so "16 ½" doesn't read as "16". */
+function thobValueText(value: string): string {
+  return escapeHtml(value).replace(
+    /[½¼¾⅛⅜⅝⅞⅓⅔]/g,
+    '<tspan class="thob-frac">$&</tspan>',
+  )
+}
+
 /**
  * The thobe sheet: front + back silhouettes in one SVG with every recorded
- * value at its slot. Fields the snapshot didn't capture are skipped —
+ * value at its slot, drawn as on the printed order sheet. Fields the snapshot didn't capture are skipped —
  * matching the on-screen `ThobDiagram`, which renders nothing for them.
  */
 function thobeSheetSvg(measurement: Measurement): string {
@@ -120,7 +140,7 @@ function thobeSheetSvg(measurement: Measurement): string {
     svg += `<path class="thob-dim" d="${d}" />`
   }
   for (const d of [...THOBE_FRONT_ARROWS, ...THOBE_BACK_ARROWS]) {
-    svg += `<path class="thob-arrow" d="${d}" fill="${THOBE_ARROW_FILL}" />`
+    svg += `<path class="thob-arrow" d="${d}" />`
   }
   svg += '</g>'
 
@@ -128,11 +148,14 @@ function thobeSheetSvg(measurement: Measurement): string {
   for (const slot of THOBE_VALUE_SLOTS) {
     const value = values[slot.key]
     if (value === undefined || value === null || value === '') continue
-    const text = escapeHtml(formatMeasurement(value as string | number))
+    const text = thobValueText(formatMeasurement(value as string | number))
+    const x = slot.x + (SLOT_DX[slot.id] ?? 0)
+    const size = (slot.size * VALUE_SCALE).toFixed(1)
+    const position = `x="${x}" y="${slot.y}" font-size="${size}" text-anchor="middle"`
     svg +=
       `<g><title>${escapeHtml(slot.label)}</title>` +
-      `<text x="${slot.x}" y="${slot.y}" font-size="${slot.size}" text-anchor="middle" fill="none" stroke="#fff" stroke-width="3.5" stroke-linejoin="round">${text}</text>` +
-      `<text x="${slot.x}" y="${slot.y}" font-size="${slot.size}" text-anchor="middle" class="thob-value">${text}</text></g>`
+      `<text ${position} class="thob-value thob-halo">${text}</text>` +
+      `<text ${position} class="thob-value">${text}</text></g>`
   }
   svg += '</g>'
 
@@ -308,7 +331,6 @@ export function generateMeasurementsHtml(
     border: 1px solid var(--rule);
     border-radius: 6px;
     padding: 8px 10px;
-    background: var(--tint);
   }
   .thob-panel h3 {
     margin: 0 0 2px;
@@ -318,7 +340,7 @@ export function generateMeasurementsHtml(
     letter-spacing: 0.08em;
     color: var(--muted);
   }
-  .thob-svg { display: block; width: 100%; max-width: 560px; height: auto; margin: 0 auto; }
+  .thob-svg { display: block; width: 100%; height: 460px; margin: 0 auto; }
   .thob-garment {
     fill: none;
     stroke: var(--ink);
@@ -328,7 +350,10 @@ export function generateMeasurementsHtml(
   }
   .thob-dim { fill: none; stroke: var(--ink); stroke-width: 1; }
   .thob-arrow { fill: var(--ink); }
-  .thob-value { font-size: inherit; font-weight: 600; fill: #000; }
+  .thob-value { font-weight: 700; fill: #000; }
+  /* A wide white outline clears garment lines and arrowheads from behind the digits. */
+  .thob-halo { fill: #fff; stroke: #fff; stroke-width: 7; stroke-linejoin: round; }
+  .thob-frac { font-size: 1.3em; }
   .measurements {
     display: grid;
     grid-template-columns: 1fr 1fr;
