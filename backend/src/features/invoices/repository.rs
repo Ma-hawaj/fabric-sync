@@ -1159,9 +1159,9 @@ pub async fn insert_order(
             measurement_id, material_id, material_amount, invoice_id, price,
             thobe_type, f_pocket, s_pocket, collar, sleeve, patti, emd, more_details,
             production_branch_id, material_source, customer_material_description, base_price, is_urgent, urgent_charge, material_stock_branch_id,
-            invoice_package_id
+            invoice_package_id, design_group
         )
-        VALUES ($1, $2, $3::float8, $4, $5::float8, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::float8, $18, $19::float8, $20, $21)
+        VALUES ($1, $2, $3::float8, $4, $5::float8, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::float8, $18, $19::float8, $20, $21, $22)
         RETURNING id
         "#,
         measurement_id,
@@ -1188,6 +1188,7 @@ pub async fn insert_order(
         urgent_charge,
         order.material_location_id,
         invoice_package_id,
+        order.design_group,
     )
     .fetch_one(&mut **tx)
     .await?;
@@ -1543,7 +1544,8 @@ pub(crate) async fn fetch_invoice_edit_conn(
             o.sleeve,
             o.patti,
             o.emd,
-            o.more_details
+            o.more_details,
+            o.design_group
         FROM orders o
         JOIN measurements m ON m.id = o.measurement_id
         JOIN customers c ON c.id = m.customer_id
@@ -1631,6 +1633,7 @@ pub(crate) async fn fetch_invoice_edit_conn(
             patti: row.patti,
             emd: row.emd,
             more_details: row.more_details,
+            design_group: row.design_group,
         };
 
         match customers.iter_mut().find(|block| {

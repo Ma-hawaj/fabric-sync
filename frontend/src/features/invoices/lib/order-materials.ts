@@ -127,3 +127,40 @@ export function relinksOnRemove(
   for (const { at } of followers.slice(1)) relinks.set(at, next.order.key)
   return relinks
 }
+
+/**
+ * The orders as they are saved: each order followed by its other materials
+ * (so they get consecutive order numbers and print together), each with the
+ * `designGroup` that ties them. The group id is the lead's key — a UUID —
+ * and an order with no other material has none.
+ */
+export function ordersForSaving(
+  orders: InvoiceOrderDraft[],
+): { order: InvoiceOrderDraft; designGroup: string | null }[] {
+  return groupOrders(orders).flatMap(({ lead, materials }) => {
+    const designGroup = materials.length > 0 ? lead.order.key : null
+    return [lead, ...materials].map(({ order }) => ({ order, designGroup }))
+  })
+}
+
+/**
+ * The reverse, for an edit form: orders saved with the same `designGroup`
+ * become one order again — the first is the lead and the rest link to it.
+ * `groups[i]` is the saved group of `orders[i]`.
+ */
+export function linkDesignGroups(
+  orders: InvoiceOrderDraft[],
+  groups: (string | null | undefined)[],
+): InvoiceOrderDraft[] {
+  const leads = new Map<string, string>()
+  return orders.map((order, index) => {
+    const group = groups.at(index)
+    if (!group) return order
+    const lead = leads.get(group)
+    if (!lead) {
+      leads.set(group, order.key)
+      return order
+    }
+    return { ...order, linkedToKey: lead }
+  })
+}

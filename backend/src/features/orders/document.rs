@@ -201,6 +201,14 @@ struct ProductionRow<'a> {
     design_note: Option<String>,
     /// Fabric to cut, in meters, already formatted (`3.5`, `4`).
     material_meters: String,
+    /// On a later material of one design (`design_group`): the order number
+    /// whose designs it shares, printed in place of a designs strip of its own.
+    same_designs_as: Option<i64>,
+    /// Whether this compact row is followed by its designs strip. A group
+    /// prints one strip, after its last material — or none when it starts
+    /// with the sheet's main row, whose designs are already beside the
+    /// diagram.
+    show_designs: bool,
 }
 
 /// Meters with at most two decimals and no trailing zeros.
@@ -235,6 +243,8 @@ fn production_sheets<'a>(
             designs: order_designs(&detail.order, catalog),
             design_note: design_note(&detail.order),
             material_meters: format_meters(detail.order.material_amount),
+            same_designs_as: None,
+            show_designs: true,
         };
         // Different snapshots must never share a diagram, even for the same
         // customer. Preserve the order-number ordering supplied by the query.
@@ -253,7 +263,49 @@ fn production_sheets<'a>(
             });
         }
     }
+    for sheet in &mut sheets {
+        sheet.rows = share_group_designs(std::mem::take(&mut sheet.rows));
+    }
     sheets
+}
+
+/// One design cut from several materials prints its designs once: the
+/// group's rows are moved together (after its first, keeping the order-number
+/// order otherwise), every later material names the first one's order, and
+/// only the group's last row carries the designs strip.
+fn share_group_designs(rows: Vec<ProductionRow<'_>>) -> Vec<ProductionRow<'_>> {
+    let mut grouped: Vec<ProductionRow<'_>> = Vec::with_capacity(rows.len());
+    for mut row in rows {
+        let group = row.order.design_group;
+        let last_of_group = group.and_then(|group| {
+            grouped
+                .iter()
+                .rposition(|earlier| earlier.order.design_group == Some(group))
+        });
+        match last_of_group {
+            Some(at) => {
+                let first = grouped
+                    .iter()
+                    .find(|earlier| earlier.order.design_group == group)
+                    .map(|earlier| earlier.order.order_number);
+                row.same_designs_as = first;
+                grouped.insert(at + 1, row);
+            }
+            None => grouped.push(row),
+        }
+    }
+    let primary_group = grouped.first().and_then(|row| row.order.design_group);
+    let groups: Vec<Option<uuid::Uuid>> =
+        grouped.iter().map(|row| row.order.design_group).collect();
+    for (index, row) in grouped.iter_mut().enumerate() {
+        let group = groups[index];
+        row.show_designs = match group {
+            None => true,
+            Some(_) if group == primary_group => false,
+            Some(_) => groups.get(index + 1) != Some(&group),
+        };
+    }
+    grouped
 }
 
 pub async fn render_order_document(
@@ -729,6 +781,70 @@ mod tests {
             logo_data_url: None,
             template_dir: None,
         }
+    }
+
+    #[test]
+    fn one_design_in_several_materials_prints_its_designs_once() {
+        let group = |n: u128| Some(uuid::Uuid::from_u128(n));
+        let detail = |number: i64, design_group: Option<uuid::Uuid>| {
+            let mut order = services_order();
+            order.id = uuid::Uuid::from_u128(number as u128);
+            order.order_number = number;
+            order.design_group = design_group;
+            order.collar = Some("3".into());
+            OrderDetail {
+                order,
+                invoice_number: 7,
+                measurement: tests_support::measurement(),
+            }
+        };
+        // ORD-2, 4 and 5 are one design in three materials; ORD-3 stands alone.
+        let details = vec![
+            detail(1, None),
+            detail(2, group(0xb)),
+            detail(3, None),
+            detail(4, group(0xb)),
+            detail(5, group(0xb)),
+        ];
+        let sheets = production_sheets(&details, &empty_catalog(), chrono_tz::UTC);
+        let rows: Vec<_> = sheets[0]
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    row.order.order_number,
+                    row.same_designs_as,
+                    row.show_designs,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                (1, None, true),
+                (2, None, false),
+                (4, Some(2), false),
+                (5, Some(2), true),
+                (3, None, true),
+            ]
+        );
+        let html = render_document(
+            &details,
+            &branding(),
+            &empty_catalog(),
+            chrono_tz::UTC,
+            None,
+        )
+        .unwrap();
+        // One strip for the group and one for ORD-3; ORD-1's sit by the diagram.
+        assert_eq!(html.matches("class=\"compact-designs\"").count(), 2);
+        assert_eq!(html.matches("Same designs as ORD-2").count(), 2);
+
+        // A group led by the sheet's main row prints no strip at all.
+        let led = vec![detail(1, group(0xa)), detail(2, group(0xa))];
+        let sheets = production_sheets(&led, &empty_catalog(), chrono_tz::UTC);
+        assert_eq!(sheets[0].rows[1].same_designs_as, Some(1));
+        assert!(!sheets[0].rows[1].show_designs);
     }
 
     #[test]
@@ -1396,6 +1512,7 @@ fn services_order() -> crate::features::orders::types::OrderListItem {
         patti: None,
         emd: None,
         more_details: None,
+        design_group: None,
         production_location_id: None,
         production_location: None,
         production_location_inferred: false,

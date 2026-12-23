@@ -160,6 +160,7 @@ pub struct OrderRow {
     pub patti: Option<String>,
     pub emd: Option<String>,
     pub more_details: Option<String>,
+    pub design_group: Option<Uuid>,
     pub production_location_id: Option<Uuid>,
     pub production_location: Option<String>,
     pub material_location_id: Option<Uuid>,
@@ -288,6 +289,9 @@ pub struct OrderListItem {
     pub emd: Option<String>,
     /// Free-text line note, printed beneath the design chips on the document.
     pub more_details: Option<String>,
+    /// Set on each order of one design cut from several materials (see
+    /// `orders.design_group`); the production sheet prints their designs once.
+    pub design_group: Option<Uuid>,
     /// Where the garment is made. Only when this differs from the receiving
     /// location does a delivery stage apply. An explicit assignment (via PATCH)
     /// always wins; absent one, a material stocked at exactly one location is

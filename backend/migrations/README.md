@@ -33,6 +33,10 @@ SQLx applies the files in version order:
     per-category default flag, backed by a partial unique index so new invoices
     preselect exactly one choice per design slot.
 
+    `orders.design_group` ties the orders of one garment design cut from
+    several materials (an opaque UUID label with no table; NULL for an order
+    on its own).
+
     Packages (a staff-edited catalog of products and garments at one price) are
     part of the baseline: a sold package is an `invoice_packages` row that its
     orders and product lines point back to.

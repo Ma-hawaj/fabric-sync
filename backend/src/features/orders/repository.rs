@@ -69,6 +69,7 @@ const SPEC: ListSpec = ListSpec {
             o.patti,
             o.emd,
             o.more_details,
+            o.design_group,
             o.production_branch_id AS production_location_id,
             prod.name AS production_location,
             CASE WHEN o.material_source = 'shop' THEN o.material_stock_branch_id END AS material_location_id,

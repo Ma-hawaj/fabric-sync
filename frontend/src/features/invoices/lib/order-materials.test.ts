@@ -3,8 +3,10 @@ import {
   designsToFollow,
   duplicateOrder,
   groupOrders,
+  linkDesignGroups,
   materialOrder,
   orderLabels,
+  ordersForSaving,
   relinksOnRemove,
 } from './order-materials'
 import { createEmptyOrder } from '../types/invoice-form'
@@ -92,5 +94,34 @@ describe('order materials', () => {
     expect(copy).toMatchObject({ collar: 'round', materialId: 'white' })
     expect(copy.linkedToKey).toBeUndefined()
     expect(copy.originalOrderId).toBeUndefined()
+  })
+  it('saves an order and its materials together under one group', () => {
+    const orders = [
+      lead,
+      order({ key: 'b' }),
+      order({ key: 'a2', linkedToKey: 'a' }),
+    ]
+    expect(
+      ordersForSaving(orders).map(({ order: saved, designGroup }) => [
+        saved.key,
+        designGroup,
+      ]),
+    ).toEqual([
+      ['a', 'a'],
+      ['a2', 'a'],
+      ['b', null],
+    ])
+  })
+
+  it('turns a saved group back into an order with materials', () => {
+    const linked = linkDesignGroups(
+      [order({ key: 'x' }), order({ key: 'y' }), order({ key: 'z' })],
+      ['g1', null, 'g1'],
+    )
+    expect(linked.map((draft) => draft.linkedToKey)).toEqual([
+      undefined,
+      undefined,
+      'x',
+    ])
   })
 })

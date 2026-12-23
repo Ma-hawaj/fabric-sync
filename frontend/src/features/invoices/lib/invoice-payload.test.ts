@@ -103,6 +103,35 @@ describe('invoice material payload', () => {
     ]
     expect(invoicePayload(values).giftCards[0].expiresOn).toBeNull()
   })
+  it('saves an order in several materials as consecutive orders of one design group', () => {
+    const values = createEmptyInvoiceForm()
+    const lead = { ...createEmptyOrder(), collar: 'round', materialId: 'white' }
+    values.customers = [
+      {
+        ...createEmptyCustomer(),
+        orders: [
+          lead,
+          { ...createEmptyOrder(), materialId: 'navy' },
+          {
+            ...createEmptyOrder(),
+            collar: 'round',
+            materialId: 'grey',
+            linkedToKey: lead.key,
+          },
+        ],
+      },
+    ]
+    const orders = invoicePayload(values).customers[0].orders
+    expect(
+      orders.map(({ materialId, designGroup }) => [materialId, designGroup]),
+    ).toEqual([
+      ['white', lead.key],
+      ['grey', lead.key],
+      ['navy', null],
+    ])
+    expect(orders[0]).not.toHaveProperty('linkedToKey')
+  })
+
   it('sends only the details belonging to each material source', () => {
     const values = createEmptyInvoiceForm()
     values.customers = [

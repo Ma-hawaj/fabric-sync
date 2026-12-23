@@ -988,6 +988,46 @@ fn normalize_fulfilment(input: &mut CreateInvoiceInput) {
 
 /// Reject inconsistent invoice lines, urgency, repeated cards, and excess tender.
 /// This checks structure and totals; persisted card provenance is resolved when writing.
+/// An order cut from several materials is saved as one order per material,
+/// tied by `design_group`: they are one garment design, so every order of a
+/// group belongs to the same customer block and has the same design slots.
+fn validate_design_groups(input: &CreateInvoiceInput) -> Result<(), AppError> {
+    let mut groups: HashMap<Uuid, (usize, &CreateOrderInput)> = HashMap::new();
+    for (block, customer) in input.customers.iter().enumerate() {
+        for order in &customer.orders {
+            let Some(group) = order.design_group else {
+                continue;
+            };
+            let Some(&(first_block, first)) = groups.get(&group) else {
+                groups.insert(group, (block, order));
+                continue;
+            };
+            if first_block != block {
+                return Err(AppError::BadRequest(
+                    "the materials of one order must belong to the same customer".to_string(),
+                ));
+            }
+            let designs = |order: &CreateOrderInput| {
+                [
+                    order.thobe_type.clone(),
+                    order.f_pocket.clone(),
+                    order.s_pocket.clone(),
+                    order.collar.clone(),
+                    order.sleeve.clone(),
+                    order.patti.clone(),
+                    order.emd.clone(),
+                ]
+            };
+            if designs(first) != designs(order) {
+                return Err(AppError::BadRequest(
+                    "the materials of one order must share its designs".to_string(),
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 fn validate(input: &CreateInvoiceInput) -> Result<(), AppError> {
     let has_urgent_orders = input
         .customers
@@ -1013,6 +1053,8 @@ fn validate(input: &CreateInvoiceInput) -> Result<(), AppError> {
             "an invoice needs at least one order, material, product, or gift card".to_string(),
         ));
     }
+
+    validate_design_groups(input)?;
 
     for payment in &input.payments {
         if round2(payment.amount) <= 0.0 {

@@ -120,6 +120,11 @@ pub struct CreateOrderInput {
     pub patti: Option<String>,
     pub emd: Option<String>,
     pub more_details: Option<String>,
+    /// The same design cut from several materials: every order of the group
+    /// carries the same id and the same design slots. Stored as-is, so an
+    /// edit form shows the group again.
+    #[serde(default)]
+    pub design_group: Option<Uuid>,
     /// Ties this garment to the entry in `packages` with the same key.
     #[serde(default)]
     pub package_key: Option<String>,
@@ -358,6 +363,7 @@ pub struct InvoiceEditOrder {
     pub patti: Option<String>,
     pub emd: Option<String>,
     pub more_details: Option<String>,
+    pub design_group: Option<Uuid>,
 }
 
 /// One customer block as it was entered: the measurement snapshot behind the

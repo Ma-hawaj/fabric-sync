@@ -368,6 +368,11 @@ CREATE TABLE orders (
     patti TEXT,
     emd TEXT,
     more_details TEXT,
+    -- One garment design cut from several materials: the orders of a group
+    -- share their design slots (checked by the service) and the invoice form
+    -- shows them as one order with several materials. An opaque label with no
+    -- table of its own; NULL for an order on its own.
+    design_group UUID,
     status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'ready', 'collected')),
     collected_at TIMESTAMPTZ,
     ready_at TIMESTAMPTZ,

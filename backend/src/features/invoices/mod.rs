@@ -40,4 +40,6 @@ mod vat_snapshot_tests;
 mod voucher_vat_tests;
 
 #[cfg(test)]
+mod design_group_tests;
+#[cfg(test)]
 mod production_location_tests;

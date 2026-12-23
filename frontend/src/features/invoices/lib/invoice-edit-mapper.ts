@@ -1,3 +1,4 @@
+import { linkDesignGroups } from './order-materials'
 import type { Customer } from '@/features/customers/types/customers'
 import { customerOptionLabel } from '@/features/customers/lib/customer-picker'
 import type { MeasurementDraft } from '@/features/customers/types/measurement-form'
@@ -227,7 +228,11 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
       mobileNo: '',
       address: '',
       measurement: measurementToDraft(block.measurement, block.measurementId),
-      orders,
+      // One design saved in several materials is one order on the form again.
+      orders: linkDesignGroups(
+        orders,
+        block.orders.map((line) => line.designGroup),
+      ),
     }
   })
 
