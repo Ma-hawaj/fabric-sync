@@ -1804,6 +1804,8 @@ mod tests {
             .unwrap();
         assert_eq!(html.matches("Urgent charge for this order").count(), 1);
         assert!(html.contains("5.000") && html.contains("52.700"));
+        let number = editing.customers[0].customer_number;
+        assert!(html.contains(&format!("<dd>C-{number}</dd>")));
 
         input.customers[0].orders[1].is_urgent = true;
         assert_eq!(
