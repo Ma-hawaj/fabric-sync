@@ -149,6 +149,27 @@ describe('InvoiceSummary', () => {
     ).toBeNull()
   })
 
+  it('replaces blank payment fields with a note when nothing is owed', () => {
+    const free = {
+      products: [productLine(1, 50)],
+      discount: 100,
+      discountUnit: 'percent' as const,
+    }
+    const { unmount } = render(<Harness defaultValues={baseValues(free)} />)
+    expect(screen.getByText(/no payment needed/i)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Add Payment' })).toBeNull()
+    unmount()
+
+    // A payment already typed has to stay visible so it can be cleared.
+    render(
+      <Harness
+        defaultValues={baseValues({ ...free, payments: [payment(5)] })}
+      />,
+    )
+    expect(screen.queryByText(/no payment needed/i)).toBeNull()
+    expect(screen.getByLabelText<HTMLInputElement>('Amount').value).toBe('5')
+  })
+
   it('adds and removes extra payments while keeping the last entry', () => {
     render(<Harness defaultValues={baseValues()} />)
     const paymentSection = within(

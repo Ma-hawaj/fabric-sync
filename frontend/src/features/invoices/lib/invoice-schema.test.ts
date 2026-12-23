@@ -153,6 +153,36 @@ describe('invoiceCreateFormSchema payments', () => {
     },
   )
 
+  it.each([
+    { discount: 100, discountUnit: 'percent' as const },
+    { discount: 40, discountUnit: 'amount' as const },
+  ])('needs no payment when $discount $discountUnit covers it', (discount) => {
+    for (const payments of [[], [createEmptyPayment()]]) {
+      expect(
+        invoiceCreateFormSchema.safeParse(invoice({ ...discount, payments }))
+          .success,
+      ).toBe(true)
+    }
+  })
+
+  it('still needs a payment for delivery on a fully discounted sale', () => {
+    const result = invoiceCreateFormSchema.safeParse(
+      invoice({
+        discount: 100,
+        discountUnit: 'percent',
+        collectionMethod: 'delivery',
+        deliveryCharge: 3,
+        payments: [],
+      }),
+    )
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ['payments'],
+        message: expect.stringMatching(/at least one payment/i),
+      }),
+    ])
+  })
+
   it('keeps existing unpaid invoices valid for editing', () => {
     expect(invoiceFormSchema.safeParse(invoice({ payments: [] })).success).toBe(
       true,

@@ -2,6 +2,7 @@ import type {
   GiftCardRedemptionDraft,
   InvoiceGiftCardDraft,
   InvoiceCustomerDraft,
+  InvoiceFormValues,
   InvoiceOrderDraft,
   InvoiceProductDraft,
   NumberInput,
@@ -188,6 +189,65 @@ export function computeInvoiceTotals(input: {
     paid,
     balanceDue,
   }
+}
+
+/**
+ * Totals for a whole draft. The summary panel and the payment validation both
+ * read this, so what staff see and what the form accepts can't disagree.
+ */
+export function computeDraftTotals(
+  values: Pick<
+    InvoiceFormValues,
+    | 'customers'
+    | 'packages'
+    | 'products'
+    | 'materials'
+    | 'giftCards'
+    | 'discount'
+    | 'discountUnit'
+    | 'collectionMethod'
+    | 'deliveryCharge'
+    | 'redemptions'
+    | 'payments'
+  >,
+  vatRate: number,
+): InvoiceGrossTotals {
+  return computeInvoiceTotals({
+    vatRate,
+    orderTotal: values.customers.reduce(
+      (sum, customer) =>
+        sum +
+        customer.orders.reduce(
+          (total, order) => total + computeOrderLineTotal(order),
+          0,
+        ),
+      computePackageTotal(values.packages),
+    ),
+    productTotal: [...values.products, ...values.materials].reduce(
+      (sum, line) => sum + computeProductLineTotal(line),
+      0,
+    ),
+    giftCardSales: values.giftCards.reduce(
+      (sum, line) => sum + computeGiftCardLineTotal(line),
+      0,
+    ),
+    discount: numberOrZero(values.discount),
+    discountUnit: values.discountUnit,
+    urgentCharge: computeUrgentCharges(values.customers),
+    deliveryCharge:
+      values.collectionMethod === 'delivery'
+        ? numberOrZero(values.deliveryCharge)
+        : 0,
+    redeemed: values.redemptions.reduce(
+      (sum, line) => sum + computeRedemptionTotal(line),
+      0,
+    ),
+    prepaidAmount: computePrepaidTotal(values.redemptions),
+    paid: values.payments.reduce(
+      (sum, payment) => sum + Math.max(numberOrZero(payment.amount), 0),
+      0,
+    ),
+  })
 }
 
 export function formatVatPercent(vatRate: number): string {

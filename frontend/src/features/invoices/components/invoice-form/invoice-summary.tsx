@@ -37,15 +37,12 @@ import type { Product } from '@/features/products/types/product'
 import { CURRENCY } from '@/lib/currency'
 import { InvoicePriceSummary } from '../invoice-price-summary'
 import {
+  computeDraftTotals,
   computeGiftCardLineTotal,
-  computeInvoiceTotals,
   computeOrderLineTotal,
   computeOrderUrgentCharge,
-  computePackageTotal,
-  computeUrgentCharges,
   computeProductLineTotal,
-  computeRedemptionTotal,
-  computePrepaidTotal,
+  computeUrgentCharges,
 } from '../../lib/invoice-pricing'
 import type {
   InvoiceFormApi,
@@ -70,44 +67,7 @@ const PAYMENT_TYPE_OPTIONS: { value: PaymentType; label: string }[] = [
 /** Preview gross totals and tender, excluding only verified prepaid value from new VAT. */
 function invoiceTotals(values: InvoiceFormValues) {
   if (typeof values.expectedVatRate !== 'number') return null
-  return computeInvoiceTotals({
-    vatRate: values.expectedVatRate,
-    orderTotal: values.customers.reduce(
-      (sum, customer) =>
-        sum +
-        customer.orders.reduce(
-          (total, order) => total + computeOrderLineTotal(order),
-          0,
-        ),
-      computePackageTotal(values.packages),
-    ),
-    productTotal: [...values.products, ...values.materials].reduce(
-      (sum, line) => sum + computeProductLineTotal(line),
-      0,
-    ),
-    giftCardSales: values.giftCards.reduce(
-      (sum, line) => sum + computeGiftCardLineTotal(line),
-      0,
-    ),
-    discount: values.discount === '' ? 0 : values.discount,
-    discountUnit: values.discountUnit,
-    urgentCharge: computeUrgentCharges(values.customers),
-    deliveryCharge:
-      values.collectionMethod === 'delivery' &&
-      typeof values.deliveryCharge === 'number'
-        ? values.deliveryCharge
-        : 0,
-    redeemed: values.redemptions.reduce(
-      (sum, line) => sum + computeRedemptionTotal(line),
-      0,
-    ),
-    prepaidAmount: computePrepaidTotal(values.redemptions),
-    paid: values.payments.reduce(
-      (sum, payment) =>
-        sum + (payment.amount === '' ? 0 : Math.max(payment.amount, 0)),
-      0,
-    ),
-  })
+  return computeDraftTotals(values, values.expectedVatRate)
 }
 
 interface InvoiceSummaryProps {
@@ -137,6 +97,15 @@ export function InvoiceSummary({
   const values = useStore(form.store, (state) => state.values)
   const totals = invoiceTotals(values)
   const subtotal = totals?.grossSubtotal
+  // Anything already typed stays on screen so it can be cleared; an empty
+  // draft also totals zero but isn't free.
+  const noPaymentNeeded =
+    totals !== null &&
+    totals.total === 0 &&
+    totals.grossSubtotal > 0 &&
+    values.payments.every(
+      (payment) => payment.amount === '' && payment.paymentType === '',
+    )
   const receivingDefault = useInvoiceLocationDefault('receiving')
   const issuingDefault = useInvoiceLocationDefault('issuing')
   const workspace = useInvoiceWorkspace()
@@ -588,6 +557,10 @@ export function InvoiceSummary({
                     </div>
                   ))}
                 </>
+              ) : noPaymentNeeded ? (
+                <p className="text-sm text-muted-foreground">
+                  No payment needed. The discount covers the full amount.
+                </p>
               ) : (
                 <>
                   <div className="space-y-3">

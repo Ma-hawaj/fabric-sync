@@ -7,16 +7,7 @@ import type { InvoiceOrderDraft } from '../types/invoice-form'
 import { preservesOriginalOrderPricing } from './garment-pricing'
 import type { MeasurementDraft } from '@/features/customers/types/measurement-form'
 import { MEASUREMENT_TYPES } from '@/features/customers/types/measurement-form'
-import {
-  computeGiftCardLineTotal,
-  computeInvoiceTotals,
-  computeOrderLineTotal,
-  computePackageTotal,
-  computeUrgentCharges,
-  computeProductLineTotal,
-  computeRedemptionTotal,
-  computePrepaidTotal,
-} from './invoice-pricing'
+import { computeDraftTotals } from './invoice-pricing'
 
 // A blank string means "not entered yet" — mirrors NumberInput in
 // types/invoice-form.ts.
@@ -616,15 +607,6 @@ export const invoiceFormSchema = z
     // Up-front payments are capped at what the invoice charges — the same
     // rule the backend enforces. Recomputed here from the drafts with the
     // shared pricing math so the form and the server can't disagree.
-    const orderTotal = value.customers.reduce(
-      (sum, customer) =>
-        sum +
-        customer.orders.reduce(
-          (s, order) => s + computeOrderLineTotal(order),
-          0,
-        ),
-      computePackageTotal(value.packages),
-    )
     if (
       value.collectionMethod === 'delivery' &&
       (typeof value.deliveryCharge !== 'number' ||
@@ -637,36 +619,7 @@ export const invoiceFormSchema = z
         message: 'Delivery pricing is unavailable. Reload to try again.',
       })
     }
-    const totals = computeInvoiceTotals({
-      vatRate: value.expectedVatRate,
-      orderTotal,
-      productTotal: [...value.products, ...value.materials].reduce(
-        (sum, line) => sum + computeProductLineTotal(line),
-        0,
-      ),
-      giftCardSales: value.giftCards.reduce(
-        (sum, line) => sum + computeGiftCardLineTotal(line),
-        0,
-      ),
-      discount: value.discount === '' ? 0 : value.discount,
-      discountUnit: value.discountUnit,
-      urgentCharge: computeUrgentCharges(value.customers),
-      deliveryCharge:
-        value.collectionMethod === 'delivery' &&
-        typeof value.deliveryCharge === 'number'
-          ? value.deliveryCharge
-          : 0,
-      redeemed: value.redemptions.reduce(
-        (sum, redemption) => sum + computeRedemptionTotal(redemption),
-        0,
-      ),
-      prepaidAmount: computePrepaidTotal(value.redemptions),
-      paid: value.payments.reduce(
-        (sum, payment) =>
-          sum + (payment.amount === '' ? 0 : Math.max(payment.amount, 0)),
-        0,
-      ),
-    })
+    const totals = computeDraftTotals(value, value.expectedVatRate)
     if (totals.paid - (totals.total - totals.redeemed) > 1e-9) {
       ctx.addIssue({
         code: 'custom',
@@ -676,7 +629,10 @@ export const invoiceFormSchema = z
     }
   })
 
-/** Creation requires opening tender; edits validate the existing ledger. */
+/**
+ * Creation requires opening tender unless the invoice charges nothing (a full
+ * discount); edits validate the existing ledger.
+ */
 export const invoiceCreateFormSchema = invoiceFormSchema.superRefine(
   (value, ctx) => {
     const hasPayment = value.payments.some(
@@ -692,6 +648,9 @@ export const invoiceCreateFormSchema = invoiceFormSchema.superRefine(
         redemption.code.trim() !== '',
     )
     if (hasPayment || hasGiftCardPayment) return
+    // Urgent charges, delivery and gift card sales are never discounted, so a
+    // 100% discount can still leave something to pay.
+    if (computeDraftTotals(value, value.expectedVatRate).total === 0) return
 
     if (!value.payments.length) {
       ctx.addIssue({
