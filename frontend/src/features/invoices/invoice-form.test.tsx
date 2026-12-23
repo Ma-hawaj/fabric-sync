@@ -622,6 +622,35 @@ describe('Invoice workspace', () => {
     expect(own.queryByText(/Same designs as order 1/)).toBeNull()
   })
 
+  it('saves an order that used its own designs again unlinked, with the designs it had', async () => {
+    const values = validInvoice()
+    const first = values.customers[0].orders[0]
+    first.collar = 'round'
+    values.customers[0].orders.push({
+      ...first,
+      key: 'second',
+      collar: 'square',
+      customerMaterialDescription: 'Grey wool',
+    })
+    const save = renderInvoice(values, clientWithCollars())
+    const second = expandOrder(screen.getByRole('region', { name: 'Order 2' }))
+    fireEvent.click(second.getByRole('button', { name: 'Same design as…' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Order 1/ }))
+    const material = expandOrder(
+      await screen.findByRole('region', { name: 'Order 1, material 2' }),
+    )
+    fireEvent.click(
+      material.getByRole('button', { name: 'Use its own designs' }),
+    )
+    await screen.findByRole('region', { name: 'Order 2' })
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    const unlinked = (save.mock.calls[0][0] as InvoiceFormValues).customers[0]
+      .orders[1]
+    expect(unlinked.collar).toBe('round')
+    expect(unlinked.linkedToKey).toBeUndefined()
+  })
+
   it('keeps an order’s card, and what was picked on it, when it joins another order’s design', async () => {
     const values = validInvoice()
     values.customers[0].orders.push({
