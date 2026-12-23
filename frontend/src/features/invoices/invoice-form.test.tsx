@@ -616,7 +616,9 @@ describe('Invoice workspace', () => {
     const order = within(screen.getByRole('region', { name: 'Order 1' }))
     const caption = order.getByText(/Last order ORD-41/).textContent
     expect(caption).toContain('Thob Type saudi · Collar round · Sleeve cuff')
-    expect(caption).toContain('Sleeve cuff is no longer offered')
+    expect(caption).toContain(
+      'Sleeve cuff isn’t in the design catalog and won’t be copied',
+    )
     fireEvent.click(order.getByRole('button', { name: 'Same as last time' }))
     await waitFor(() =>
       expect(
@@ -637,6 +639,36 @@ describe('Invoice workspace', () => {
       fPocket: '',
       emd: '',
     })
+  })
+
+  it('offers no copy when none of the last order’s designs are in the catalog', () => {
+    const client = clientForForm()
+    seedDesignOptions(client, [designOption('thob_type', 'saudi')])
+    // An imported order keeps the free text it was written with.
+    client.setQueryData(
+      ['orders', lastOrderSearch('customer-1')],
+      listResponse([
+        {
+          orderNumber: 7,
+          invoiceDate: '2024-11-20',
+          thobeType: 'Kuwaiti',
+          collar: 'Round neck',
+          sleeve: null,
+          fPocket: null,
+          sPocket: null,
+          patti: null,
+          emd: null,
+        },
+      ]),
+    )
+    renderInvoice(validInvoice(), client)
+    const order = within(screen.getByRole('region', { name: 'Order 1' }))
+    expect(order.getByText(/Last order ORD-7/).textContent).toContain(
+      'None of these are in the design catalog, so choose the designs below.',
+    )
+    expect(
+      order.queryByRole('button', { name: 'Same as last time' }),
+    ).toBeNull()
   })
 
   it('duplicates a saved order as a new line, opens only its editor, and preserves both lines on save', async () => {

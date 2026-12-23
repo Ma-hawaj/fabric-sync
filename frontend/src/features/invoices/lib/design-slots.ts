@@ -94,7 +94,12 @@ function optionLabel(
 export function usableDesigns(
   values: DesignValues,
   options: DesignOption[],
-): { designs: Partial<DesignValues>; unavailable: string[] } {
+): {
+  designs: Partial<DesignValues>
+  unavailable: string[]
+  /** Whether copying would choose anything: at least one option is offered. */
+  copyable: boolean
+} {
   const designs: Partial<DesignValues> = {}
   const unavailable: string[] = []
   for (const [field, slotLabel] of DESIGN_SLOT_LABELS) {
@@ -112,7 +117,8 @@ export function usableDesigns(
     else
       unavailable.push(`${slotLabel} ${optionLabel(options, category, slug)}`)
   }
-  return { designs, unavailable }
+  const copyable = Object.values(designs).some((slug) => slug !== '')
+  return { designs, unavailable, copyable }
 }
 
 /**

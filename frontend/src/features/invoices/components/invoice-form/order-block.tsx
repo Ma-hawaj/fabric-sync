@@ -870,7 +870,7 @@ export function OrderBlock({
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h4 className="text-sm font-semibold">Design details</h4>
-                {lastOrder && lastUsable && draft && (
+                {lastUsable?.copyable && draft && (
                   <Button
                     type="button"
                     variant="outline"
@@ -894,14 +894,24 @@ export function OrderBlock({
                   Last order ORD-{lastOrder.orderNumber},{' '}
                   {formatDate(lastOrder.invoiceDate, { month: 'short' })}:{' '}
                   {describeDesigns(lastOrder.designs, designOptions)}
-                  {lastUsable && lastUsable.unavailable.length > 0 && (
-                    <>
-                      {' '}
-                      ({lastUsable.unavailable.join(', ')}{' '}
-                      {lastUsable.unavailable.length === 1 ? 'is' : 'are'} no
-                      longer offered and won’t be copied)
-                    </>
-                  )}
+                  {!designLoading &&
+                    lastUsable &&
+                    lastUsable.unavailable.length > 0 &&
+                    (lastUsable.copyable ? (
+                      <>
+                        {' '}
+                        ({lastUsable.unavailable.join(', ')}{' '}
+                        {lastUsable.unavailable.length === 1
+                          ? 'isn’t'
+                          : 'aren’t'}{' '}
+                        in the design catalog and won’t be copied)
+                      </>
+                    ) : (
+                      <>
+                        . None of these are in the design catalog, so choose the
+                        designs below.
+                      </>
+                    ))}
                 </p>
               )}
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">

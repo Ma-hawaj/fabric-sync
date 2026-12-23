@@ -115,4 +115,13 @@ describe('last order designs', () => {
     })
     expect(unavailable).toEqual(['Collar Round collar', 'EMD Legacy text'])
   })
+  it('has nothing to copy when no stored option is in the catalog', () => {
+    // An imported order, written before the catalog, keeps free text.
+    expect(usableDesigns(designValuesFrom(stored), []).copyable).toBe(false)
+    expect(
+      usableDesigns(designValuesFrom(stored), [
+        option('thob_type', 'saudi', { label: 'Saudi' }),
+      ]).copyable,
+    ).toBe(true)
+  })
 })
