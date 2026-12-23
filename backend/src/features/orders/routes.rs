@@ -32,20 +32,15 @@ pub fn router() -> Router<AppState> {
             "/repairs",
             get(handlers::list_all_repairs).post(handlers::create_repairs),
         )
+        .route("/repairs/products", get(handlers::list_sold_products))
+        .route("/repairs/:repairId", patch(handlers::update_repair))
+        .route("/repairs/:repairId/receive", post(handlers::receive_repair))
         .route(
-            "/orders/:id/repairs/:repairId",
-            patch(handlers::update_repair),
-        )
-        .route(
-            "/orders/:id/repairs/:repairId/receive",
-            post(handlers::receive_repair),
-        )
-        .route(
-            "/orders/:id/repairs/:repairId/measurement",
+            "/repairs/:repairId/measurement",
             put(handlers::set_repair_measurement),
         )
         .route(
-            "/orders/:id/repairs/:repairId/document",
+            "/repairs/:repairId/document",
             get(handlers::repair_document),
         )
 }

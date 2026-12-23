@@ -454,6 +454,7 @@ mod tests {
         use super::super::types::{InvoiceDetailLine, InvoiceLineKind, InvoiceParty};
         InvoiceDetailLine {
             kind: InvoiceLineKind::Order,
+            item_id: None,
             order_id: Some(uuid::Uuid::nil()),
             package_id: None,
             description: "Cotton".to_string(),

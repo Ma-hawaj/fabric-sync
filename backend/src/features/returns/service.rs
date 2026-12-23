@@ -229,6 +229,17 @@ pub async fn create_return(
                 bad_request("this line is not returnable merchandise on this invoice")
             })?;
         let amount = line_credit(line, item)?;
+        // A piece on the workshop's table can't also be handed back.
+        if line.kind == "product" {
+            let in_repair = repository::pieces_in_repair(&mut tx, line.line_id).await?;
+            let kept = line.quantity - line.returned_quantity - item.quantity;
+            if in_repair as f64 > kept.ceil() {
+                return Err(bad_request(&format!(
+                    "{} is being repaired; finish or cancel its repair before returning it",
+                    line.description
+                )));
+            }
+        }
         if let Some(location_id) = item.restock_location_id {
             if !repository::lock_restock_location(&mut tx, location_id).await? {
                 return Err(bad_request("select an active location that holds stock"));

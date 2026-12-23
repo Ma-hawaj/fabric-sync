@@ -3265,6 +3265,7 @@ pub async fn update_invoice(
     // Everything the rebuild is about to tear down.
     let order_lines = repository::old_order_lines(&mut tx, invoice_id).await?;
     let product_lines = repository::old_product_lines(&mut tx, invoice_id).await?;
+    let repaired_lines = repository::repaired_product_lines(&mut tx, invoice_id).await?;
     let material_lines = repository::old_material_lines(&mut tx, invoice_id).await?;
     let gift_sales = repository::old_gift_card_sales(&mut tx, invoice_id).await?;
     let redemptions = repository::old_redemptions(&mut tx, invoice_id).await?;
@@ -3349,8 +3350,9 @@ pub async fn update_invoice(
     // go once the spent-check above has cleared them.
     repository::delete_stage_progress(&mut tx, invoice_id).await?;
     repository::delete_assignments(&mut tx, invoice_id).await?;
-    // Repairs need no carrying: one can only be opened on a collected garment,
-    // and a collected garment already refused this edit above.
+    // An order's repairs need no carrying: one can only be opened on a collected
+    // garment, and a collected garment already refused this edit above. A
+    // product's are moved onto its rebuilt line below.
     repository::delete_redemptions(&mut tx, invoice_id).await?;
     repository::delete_orders(&mut tx, invoice_id).await?;
     repository::delete_items(&mut tx, invoice_id).await?;
@@ -3410,6 +3412,37 @@ pub async fn update_invoice(
     {
         if let Some(original_id) = original_id {
             item_identity.insert(new_id, original_id);
+        }
+    }
+
+    // A premade product can be in repair from the moment it is sold, and its
+    // repair must keep naming the piece the customer bought.
+    for line in &repaired_lines {
+        let rebuilt = match line.invoice_package_id {
+            None => item_identity
+                .iter()
+                .find_map(|(new_id, old_id)| (*old_id == line.item_id).then_some(*new_id)),
+            Some(old_package) => {
+                let kept = package_identity
+                    .iter()
+                    .find_map(|(new_id, old_id)| (*old_id == old_package).then_some(*new_id));
+                match kept {
+                    Some(package) => {
+                        repository::package_product_line(&mut tx, package, line.product_id).await?
+                    }
+                    None => None,
+                }
+            }
+        };
+        let carried = match rebuilt {
+            Some(new_id) => repository::carry_product_repairs(&mut tx, line, new_id).await?,
+            None => false,
+        };
+        if !carried {
+            return Err(AppError::BadRequest(format!(
+                "{} has a repair, so it cannot be removed, swapped or reduced below the pieces in repair",
+                line.description
+            )));
         }
     }
 

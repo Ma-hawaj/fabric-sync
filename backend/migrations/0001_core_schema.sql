@@ -698,9 +698,16 @@ CREATE TABLE invoice_items (
 -- invoice payment ledger. `fixed_measurement_id` points at the new measurement
 -- row a repair's measurement fix created (if any), so the fix stays on record
 -- for future orders; the order's own `measurement_id` snapshot never moves.
+--
+-- What is repaired is either a tailored garment (`order_id`) or a premade
+-- product the customer bought (`product_item_id`, its line on the sale), which
+-- often needs altering to fit. An invoice edit deletes and rebuilds the sale's
+-- lines before pointing the repair at the rebuilt one, so that reference is
+-- only checked at commit.
 CREATE TABLE order_repairs (
     id UUID PRIMARY KEY DEFAULT uuidv7(),
-    order_id UUID NOT NULL REFERENCES orders(id),
+    order_id UUID REFERENCES orders(id),
+    product_item_id UUID REFERENCES invoice_items(id) DEFERRABLE INITIALLY DEFERRED,
     reason TEXT NOT NULL,
     reported_on DATE NOT NULL DEFAULT CURRENT_DATE,
     -- Several repairs can share one invoice (a customer usually brings back
@@ -712,7 +719,8 @@ CREATE TABLE order_repairs (
     completed_at TIMESTAMPTZ,
     received_at TIMESTAMPTZ,
     fixed_measurement_id UUID REFERENCES measurements(id) ON DELETE SET NULL,
-    notes TEXT
+    notes TEXT,
+    CHECK (num_nonnulls(order_id, product_item_id) = 1)
 );
 
 
@@ -985,6 +993,34 @@ FROM orders o
 LEFT JOIN invoice_return_lines l ON l.order_id = o.id
 LEFT JOIN invoice_returns r ON r.id = l.return_id
 LEFT JOIN order_cancellations c ON c.order_id = o.id;
+
+-- What each repair is for, whichever kind of garment it is, so the repairs
+-- list, the workshop slip and the notifications read it one way.
+-- `sale_invoice_id` is the sale the garment came from. `pickup_invoice_id` is
+-- the invoice its ready notice belongs to: the sale for a tailored order, and
+-- the repair's own invoice for a premade product, whose sale may name neither
+-- a customer nor a collection branch. A product cannot be returned while it is
+-- being repaired, so only an order's repair can have a closed garment.
+CREATE VIEW repair_garments AS
+SELECT r.id AS repair_id,
+    COALESCE(o.invoice_id, sold.invoice_id) AS sale_invoice_id,
+    COALESCE(o.invoice_id, r.invoice_id) AS pickup_invoice_id,
+    COALESCE(m.customer_id, bill.customer_id) AS customer_id,
+    o.measurement_id,
+    o.order_number,
+    CASE WHEN o.id IS NOT NULL
+        THEN COALESCE(mat.name, o.customer_material_description, 'Unknown material')
+        ELSE sold.description END AS garment,
+    CASE WHEN o.id IS NOT NULL THEN 'ORD-' || o.order_number
+        ELSE 'REP-' || bill.invoice_number END AS reference,
+    COALESCE(oc.outcome, 'active') AS outcome
+FROM order_repairs r
+JOIN invoices bill ON bill.id = r.invoice_id
+LEFT JOIN orders o ON o.id = r.order_id
+LEFT JOIN order_outcomes oc ON oc.order_id = o.id
+LEFT JOIN measurements m ON m.id = o.measurement_id
+LEFT JOIN materials mat ON mat.id = o.material_id
+LEFT JOIN invoice_items sold ON sold.id = r.product_item_id;
 
 -- Tender and previously taxed value are different: uninvoiced credit settles
 -- the customer's balance while VAT remains due on the supplied goods/services.

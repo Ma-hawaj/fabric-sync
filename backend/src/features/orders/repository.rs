@@ -480,7 +480,7 @@ pub async fn list_repairs(
         r#"
         SELECT
             r.id,
-            r.order_id,
+            r.order_id AS "order_id!",
             r.invoice_id,
             ri.invoice_number AS "invoice_number!",
             r.reason,
@@ -513,15 +513,17 @@ const REPAIR_SPEC: ListSpec = ListSpec {
         SELECT
             r.id,
             r.order_id,
-            o.order_number,
-            o.invoice_id,
+            g.order_number,
+            r.product_item_id,
+            g.sale_invoice_id AS invoice_id,
             i.invoice_number,
             r.invoice_id AS repair_invoice_id,
             ri.invoice_number AS repair_invoice_number,
+            g.pickup_invoice_id,
             c.id AS customer_id,
             c.name AS customer_name,
             c.mobile_no AS customer_mobile,
-            COALESCE(mat.name, o.customer_material_description, 'Unknown material') AS material,
+            g.garment,
             r.reason,
             r.reported_on,
             line.unit_price::float8 AS charge,
@@ -534,20 +536,20 @@ const REPAIR_SPEC: ListSpec = ListSpec {
             r.fixed_measurement_id,
             r.notes
         FROM order_repairs r
-        JOIN orders o ON o.id = r.order_id
-        JOIN invoices i ON i.id = o.invoice_id
+        JOIN repair_garments g ON g.repair_id = r.id
+        JOIN invoices i ON i.id = g.sale_invoice_id
         JOIN invoices ri ON ri.id = r.invoice_id
         JOIN invoice_items line ON line.id = r.invoice_item_id
         JOIN invoice_balances b ON b.invoice_id = r.invoice_id
-        JOIN measurements m ON m.id = o.measurement_id
-        JOIN customers c ON c.id = m.customer_id
-        LEFT JOIN materials mat ON mat.id = o.material_id
+        JOIN customers c ON c.id = g.customer_id
     "#,
     columns: &[
+        ("id", ColumnDef::new("id", ColumnKind::Uuid)),
         (
             "orderNumber",
             ColumnDef::new("order_number", ColumnKind::Number),
         ),
+        ("garment", ColumnDef::new("garment", ColumnKind::Text)),
         (
             "customerName",
             ColumnDef::new("customer_name", ColumnKind::Text),
@@ -592,6 +594,107 @@ pub async fn list_all_repairs(
     list::fetch_page(state.db(), &REPAIR_SPEC, params).await
 }
 
+/// One repair by id, in the shape the list returns it.
+pub async fn get_repair(
+    state: &AppState,
+    repair_id: Uuid,
+) -> Result<Option<super::types::RepairListItem>, AppError> {
+    list::fetch_by_id(state.db(), &REPAIR_SPEC, repair_id).await
+}
+
+/// Premade product lines on sales, for picking one to repair. `available` is
+/// how many pieces of the line can still be booked in; see
+/// `sold_product`, which re-reads it under lock when one is.
+const SOLD_PRODUCT_SPEC: ListSpec = ListSpec {
+    base_sql: r#"
+        SELECT
+            sold.id,
+            sold.invoice_id,
+            i.invoice_number,
+            i.invoice_date,
+            sold.description AS product_name,
+            sold.quantity::float8 AS quantity,
+            GREATEST(
+                ceil(sold.quantity - COALESCE(ret.quantity, 0))::bigint - rep.in_repair, 0
+            ) AS available,
+            party.customers,
+            party.customer_names,
+            party.customer_mobiles,
+            b.id AS branch_id,
+            b.name AS branch_name
+        FROM invoice_items sold
+        JOIN invoices i ON i.id = sold.invoice_id
+        LEFT JOIN branch b ON b.id = COALESCE(i.branch_id, i.issuing_branch_id)
+        LEFT JOIN LATERAL (
+            SELECT SUM(quantity) AS quantity
+            FROM invoice_return_lines WHERE item_id = sold.id
+        ) ret ON true
+        CROSS JOIN LATERAL (
+            SELECT count(*) AS in_repair
+            FROM order_repairs
+            WHERE product_item_id = sold.id
+                AND status IN ('open', 'in_progress', 'completed')
+        ) rep
+        CROSS JOIN LATERAL (
+            SELECT
+                COALESCE(jsonb_agg(jsonb_build_object(
+                    'customerId', c.id, 'name', c.name, 'mobileNo', c.mobile_no
+                ) ORDER BY c.name, c.id), '[]') AS customers,
+                string_agg(c.name, ', ') AS customer_names,
+                string_agg(c.mobile_no, ', ') AS customer_mobiles
+            FROM customers c
+            WHERE c.id = i.customer_id OR c.id IN (
+                SELECT m.customer_id FROM orders o
+                JOIN measurements m ON m.id = o.measurement_id
+                WHERE o.invoice_id = i.id
+            )
+        ) party
+        WHERE sold.kind = 'product'
+    "#,
+    columns: &[
+        ("id", ColumnDef::new("id", ColumnKind::Uuid)),
+        (
+            "invoiceNumber",
+            ColumnDef::new("invoice_number", ColumnKind::Number),
+        ),
+        (
+            "invoiceDate",
+            ColumnDef::new("invoice_date", ColumnKind::Date),
+        ),
+        (
+            "productName",
+            ColumnDef::new("product_name", ColumnKind::Text),
+        ),
+        (
+            "customerName",
+            ColumnDef::new("customer_names", ColumnKind::Text),
+        ),
+        (
+            "customerMobile",
+            ColumnDef::new("customer_mobiles", ColumnKind::Text),
+        ),
+        ("available", ColumnDef::new("available", ColumnKind::Number)),
+    ],
+    default_order: "invoice_date DESC, id DESC",
+};
+
+pub async fn list_sold_products(
+    state: &AppState,
+    params: &ListParams,
+) -> Result<list::Page<super::types::SoldProduct>, AppError> {
+    list::fetch_page(state.db(), &SOLD_PRODUCT_SPEC, params).await
+}
+
+/// One sold product line. Read it inside the transaction that holds its sale
+/// invoice locked to act on `available`: every write that could change the
+/// count (an edit, a return, another repair) takes that lock first.
+pub async fn sold_product<'e>(
+    db: impl sqlx::PgExecutor<'e>,
+    item_id: Uuid,
+) -> Result<Option<super::types::SoldProduct>, AppError> {
+    list::fetch_by_id(db, &SOLD_PRODUCT_SPEC, item_id).await
+}
+
 /// The repair row locked. The service refuses a receive on a repair that is
 /// not completed through this: a retry would otherwise record the handover
 /// payment twice.
@@ -602,24 +705,14 @@ pub struct LockedRepair {
     pub reason: String,
 }
 
+/// The caller already holds the garment's sale invoice, matching the
+/// invoice-before-repair lock order of the other order writes.
 pub async fn lock_repair(
     tx: &mut sqlx::PgTransaction<'_>,
     repair_id: Uuid,
 ) -> Result<Option<LockedRepair>, sqlx::Error> {
-    // Match the invoice-before-repair lock order used by other order writes.
-    let invoice_id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT o.invoice_id FROM orders o JOIN order_repairs r ON r.order_id=o.id WHERE r.id=$1",
-    )
-    .bind(repair_id)
-    .fetch_optional(&mut **tx)
-    .await?;
-    if let Some(invoice_id) = invoice_id {
-        sqlx::query("SELECT id FROM invoices WHERE id=$1 FOR UPDATE")
-            .bind(invoice_id)
-            .execute(&mut **tx)
-            .await?;
-    }
-    let row = sqlx::query!(
+    sqlx::query_as!(
+        LockedRepair,
         r#"
         SELECT status, invoice_id, invoice_item_id, reason
         FROM order_repairs
@@ -629,14 +722,43 @@ pub async fn lock_repair(
         repair_id,
     )
     .fetch_optional(&mut **tx)
-    .await?;
+    .await
+}
 
-    Ok(row.map(|row| LockedRepair {
-        status: row.status,
-        invoice_id: row.invoice_id,
-        invoice_item_id: row.invoice_item_id,
-        reason: row.reason,
-    }))
+/// What a repair is for, whichever kind of garment it is.
+pub struct RepairGarment {
+    pub order_id: Option<Uuid>,
+    pub order_number: Option<i64>,
+    pub garment: String,
+    pub sale_invoice_id: Uuid,
+    pub sale_invoice_number: i64,
+    pub pickup_invoice_id: Uuid,
+    pub customer_id: Uuid,
+}
+
+pub async fn repair_garment(
+    state: &AppState,
+    repair_id: Uuid,
+) -> Result<Option<RepairGarment>, sqlx::Error> {
+    sqlx::query_as!(
+        RepairGarment,
+        r#"
+        SELECT r.order_id,
+               g.order_number AS "order_number?",
+               g.garment AS "garment!",
+               g.sale_invoice_id AS "sale_invoice_id!",
+               i.invoice_number AS "sale_invoice_number!",
+               g.pickup_invoice_id AS "pickup_invoice_id!",
+               g.customer_id AS "customer_id!"
+        FROM order_repairs r
+        JOIN repair_garments g ON g.repair_id = r.id
+        JOIN invoices i ON i.id = g.sale_invoice_id
+        WHERE r.id = $1
+        "#,
+        repair_id,
+    )
+    .fetch_optional(state.db())
+    .await
 }
 
 /// Marks the repair received at handover. Payment is recorded on the repair
@@ -862,26 +984,6 @@ pub async fn clear_stage(
     Ok(())
 }
 
-/// Guards the repair endpoints: a repair belonging to another order must not be
-/// addressable through this order's URL.
-pub async fn repair_belongs_to_order(
-    state: &AppState,
-    repair_id: Uuid,
-    order_id: Uuid,
-) -> Result<bool, sqlx::Error> {
-    sqlx::query_scalar!(
-        r#"
-        SELECT EXISTS (
-            SELECT 1 FROM order_repairs WHERE id = $1 AND order_id = $2
-        ) AS "exists!"
-        "#,
-        repair_id,
-        order_id,
-    )
-    .fetch_one(state.db())
-    .await
-}
-
 /// The repair line's current price (what the invoice charges, VAT included).
 pub async fn repair_charge(
     tx: &mut sqlx::PgTransaction<'_>,
@@ -899,21 +1001,10 @@ pub async fn repair_charge(
     .await
 }
 
-pub async fn repair_order_number(
-    tx: &mut sqlx::PgTransaction<'_>,
-    order_id: Uuid,
-) -> Result<i64, sqlx::Error> {
-    sqlx::query_scalar!(
-        r#"SELECT order_number AS "order_number!" FROM orders WHERE id = $1"#,
-        order_id,
-    )
-    .fetch_one(&mut **tx)
-    .await
-}
-
 pub async fn create_repair(
     tx: &mut sqlx::PgTransaction<'_>,
-    order_id: Uuid,
+    order_id: Option<Uuid>,
+    product_item_id: Option<Uuid>,
     invoice_id: Uuid,
     invoice_item_id: Uuid,
     reason: &str,
@@ -921,11 +1012,12 @@ pub async fn create_repair(
 ) -> Result<Uuid, sqlx::Error> {
     sqlx::query_scalar!(
         r#"
-        INSERT INTO order_repairs (order_id, invoice_id, invoice_item_id, reason, notes)
-        VALUES ($1, $2, $3, $4, $5)
+        INSERT INTO order_repairs (order_id, product_item_id, invoice_id, invoice_item_id, reason, notes)
+        VALUES ($1, $2, $3, $4, $5, $6)
         RETURNING id
         "#,
         order_id,
+        product_item_id,
         invoice_id,
         invoice_item_id,
         reason,

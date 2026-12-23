@@ -80,7 +80,7 @@ describe('repair print errors', () => {
     expect(printInvoiceDocument).toHaveBeenCalledWith('inv-1')
   })
 
-  it('prints the workshop slip for the order and repair', async () => {
+  it('prints the workshop slip for the repair', async () => {
     vi.mocked(toast.promise).mockClear()
     vi.mocked(printRepairDocument).mockResolvedValueOnce(undefined)
     render(<RepairsPage />)
@@ -88,7 +88,7 @@ describe('repair print errors', () => {
       orderId: 'order-1',
       id: 'repair-1',
     } as RepairListItem)
-    expect(printRepairDocument).toHaveBeenCalledWith('order-1', 'repair-1')
+    expect(printRepairDocument).toHaveBeenCalledWith('repair-1')
     const [pending] = vi.mocked(toast.promise).mock.calls[0]
     await expect(pending).resolves.toBeUndefined()
   })

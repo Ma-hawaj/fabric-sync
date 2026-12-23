@@ -7,7 +7,10 @@ import { typeSearchText } from '@/lib/test-events'
 import { CreateRepairDialog } from './create-repair-dialog'
 import type { OrderDetail } from '../types/orders'
 
-vi.mock('@/lib/api', () => ({ apiClient: { get: vi.fn(), post: vi.fn() } }))
+vi.mock('@/lib/api', () => ({
+  ApiError: class ApiError extends Error {},
+  apiClient: { get: vi.fn(), post: vi.fn() },
+}))
 vi.mock('sonner', () => ({ toast: { promise: vi.fn() } }))
 
 const order = {
@@ -256,5 +259,51 @@ describe('CreateRepairDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }))
     await screen.findByLabelText('Reason')
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('finds a premade item by its invoice and books it against the sale', async () => {
+    const item = {
+      id: 'item-1',
+      invoiceNumber: 12,
+      productName: 'Black Bisht',
+      quantity: 2,
+      available: 1,
+      customers: [
+        { customerId: 'customer-1', name: 'Ali Hasan', mobileNo: '39001234' },
+      ],
+      branchId: 'branch-1',
+      branchName: 'Manama',
+    }
+    vi.mocked(apiClient.get).mockImplementation(
+      apiGetMock({
+        '/orders': [order],
+        '/repairs/products': [
+          item,
+          { ...item, id: 'item-2', productName: 'White Cap', available: 0 },
+        ],
+      }),
+    )
+    const { onOpenChange } = renderDialog()
+    fireEvent.click(screen.getByRole('radio', { name: 'Premade item' }))
+    const picker = screen.getByRole<HTMLInputElement>('combobox', {
+      name: 'Garment',
+    })
+    act(() => typeSearchText(picker, 'INV-12'))
+    const none = await screen.findByRole('option', { name: /White Cap/ })
+    expect(none.getAttribute('aria-disabled')).toBe('true')
+    expect(none.textContent).toContain('None left to repair')
+    fireEvent.click(screen.getByRole('option', { name: /Black Bisht/ }))
+    fireEvent.change(await screen.findByLabelText('Reason'), {
+      target: { value: 'Shorten' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Create Repair' }))
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+    expect(apiClient.post).toHaveBeenCalledWith('/repairs', {
+      items: [{ productItemId: 'item-1', reason: 'Shorten', charge: 0 }],
+      amountPaid: 0,
+      paymentType: undefined,
+      branchId: 'branch-1',
+      customerId: 'customer-1',
+    })
   })
 })

@@ -3,6 +3,7 @@ import type {
   Order,
   OrderStageEntry,
   OrderStageStatus,
+  RepairListItem,
   RepairStatus,
 } from '../types/orders'
 
@@ -252,6 +253,15 @@ export function isRepairFinished(status: RepairStatus): boolean {
   return (
     status === 'completed' || status === 'cancelled' || status === 'received'
   )
+}
+
+/** `ORD-7` for a tailored garment; a premade item goes by its name. */
+export function repairGarmentLabel(
+  repair: Pick<RepairListItem, 'orderNumber' | 'garment'>,
+): string {
+  return repair.orderNumber === null
+    ? repair.garment
+    : `ORD-${repair.orderNumber}`
 }
 
 export function openRepairCount(order: Order): number {

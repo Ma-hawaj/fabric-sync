@@ -26,7 +26,10 @@ SQLx applies the files in version order:
    part of this original baseline. A repair is billed on its own invoice
    (`invoices.kind = 'repair'`, one `repair` line per garment, several repairs per
    invoice); `order_repairs.invoice_id`/`invoice_item_id` are required and the
-   repair holds no money of its own. A card may have at most one direct replacement;
+   repair holds no money of its own. A repair is of a tailored order or of a
+   premade product's sale line (exactly one of `order_id`/`product_item_id`); the
+   `repair_garments` view resolves both.
+   A card may have at most one direct replacement;
    sale history stays attached to the original card. Legacy orders may have an
     unknown fabric source with a null material reference; shop/customer material
     constraints remain enforced. The staff-editable design catalog carries a

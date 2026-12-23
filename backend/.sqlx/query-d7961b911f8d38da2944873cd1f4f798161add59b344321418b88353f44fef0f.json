@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT ii.id AS item_id, ii.product_id AS \"product_id!\", ii.invoice_package_id,\n               ii.description\n        FROM invoice_items ii\n        WHERE ii.invoice_id = $1\n            AND EXISTS (SELECT 1 FROM order_repairs r WHERE r.product_item_id = ii.id)\n        ORDER BY ii.id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "item_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "product_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "invoice_package_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 3,
+        "name": "description",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "d7961b911f8d38da2944873cd1f4f798161add59b344321418b88353f44fef0f"
+}

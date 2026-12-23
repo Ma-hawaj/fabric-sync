@@ -17,7 +17,7 @@ use super::{
     types::{
         AssignStageInput, CollectOrderInput, CreateRepairsInput, CreatedRepairs, MoveToStageInput,
         OrderDetail, OrderListItem, ReceiveRepairInput, RepairListItem, RepairMeasurementFixInput,
-        SetStageInput, UpdateOrderInput, UpdateRepairInput,
+        SetStageInput, SoldProduct, UpdateOrderInput, UpdateRepairInput,
     },
 };
 
@@ -131,13 +131,13 @@ pub async fn create_repairs(
 pub async fn update_repair(
     State(state): State<AppState>,
     Extension(user): Extension<AuthenticatedUser>,
-    Path((order_id, repair_id)): Path<(Uuid, Uuid)>,
+    Path(repair_id): Path<Uuid>,
     Json(input): Json<UpdateRepairInput>,
-) -> Result<Json<OrderListItem>, AppError> {
+) -> Result<Json<RepairListItem>, AppError> {
     crate::authorization::authorize_repair_update(user.roles(), &input)?;
     let actor = staff_actor(&user)?;
     Ok(Json(
-        service::update_repair(&state, order_id, repair_id, input, actor).await?,
+        service::update_repair(&state, repair_id, input, actor).await?,
     ))
 }
 
@@ -184,34 +184,35 @@ pub async fn list_all_repairs(
     Ok(Json(service::list_all_repairs(&state, &params).await?))
 }
 
+/// Premade products on past sales, for picking one to repair.
+pub async fn list_sold_products(
+    State(state): State<AppState>,
+    Extension(_user): Extension<AuthenticatedUser>,
+    params: ListParams,
+) -> Result<Json<Page<SoldProduct>>, AppError> {
+    Ok(Json(service::list_sold_products(&state, &params).await?))
+}
+
 pub async fn receive_repair(
     State(state): State<AppState>,
     Extension(user): Extension<AuthenticatedUser>,
-    Path((order_id, repair_id)): Path<(Uuid, Uuid)>,
+    Path(repair_id): Path<Uuid>,
     Json(input): Json<ReceiveRepairInput>,
-) -> Result<Json<OrderListItem>, AppError> {
+) -> Result<Json<RepairListItem>, AppError> {
     let actor = staff_actor(&user)?;
     Ok(Json(
-        service::receive_repair(
-            &state,
-            order_id,
-            repair_id,
-            input.amount,
-            input.payment_type,
-            actor,
-        )
-        .await?,
+        service::receive_repair(&state, repair_id, input.amount, input.payment_type, actor).await?,
     ))
 }
 
 pub async fn set_repair_measurement(
     State(state): State<AppState>,
     Extension(_user): Extension<AuthenticatedUser>,
-    Path((order_id, repair_id)): Path<(Uuid, Uuid)>,
+    Path(repair_id): Path<Uuid>,
     Json(input): Json<RepairMeasurementFixInput>,
-) -> Result<Json<OrderListItem>, AppError> {
+) -> Result<Json<RepairListItem>, AppError> {
     Ok(Json(
-        service::set_repair_measurement(&state, order_id, repair_id, input.measurement).await?,
+        service::set_repair_measurement(&state, repair_id, input.measurement).await?,
     ))
 }
 
@@ -221,9 +222,9 @@ pub async fn set_repair_measurement(
 pub async fn repair_document(
     State(state): State<AppState>,
     Extension(_user): Extension<AuthenticatedUser>,
-    Path((order_id, repair_id)): Path<(Uuid, Uuid)>,
+    Path(repair_id): Path<Uuid>,
 ) -> Result<Html<String>, AppError> {
     Ok(Html(
-        repair_document::render_repair_document(&state, order_id, repair_id).await?,
+        repair_document::render_repair_document(&state, repair_id).await?,
     ))
 }

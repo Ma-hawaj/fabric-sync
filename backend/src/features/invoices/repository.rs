@@ -245,6 +245,7 @@ pub async fn fetch_invoice_detail(
     let items = sqlx::query!(
         r#"
         SELECT
+            id,
             kind,
             invoice_package_id,
             unit,
@@ -295,6 +296,7 @@ pub async fn fetch_invoice_detail(
                 is_urgent: row.is_urgent,
                 urgent_charge: row.urgent_charge,
                 order_id: Some(row.order_id),
+                item_id: None,
                 package_id: row.invoice_package_id,
                 description: row.material_name,
                 detail: order_specification(
@@ -334,8 +336,9 @@ pub async fn fetch_invoice_detail(
             _ => InvoiceLineKind::Product,
         };
         InvoiceDetailLine {
-            kind,
             order_id: None,
+            item_id: matches!(kind, InvoiceLineKind::Product).then_some(row.id),
+            kind,
             package_id: row.invoice_package_id,
             is_urgent: false,
             urgent_charge: 0.0,
@@ -2050,6 +2053,83 @@ pub async fn delete_items(
     .await?;
 
     Ok(())
+}
+
+/// A product line that has been in for repair, as the edit found it. Repairs
+/// keep their own invoice and record, so an edit only has to point them at
+/// the rebuilt line.
+pub struct RepairedProductLine {
+    pub item_id: Uuid,
+    pub product_id: Uuid,
+    pub invoice_package_id: Option<Uuid>,
+    pub description: String,
+}
+
+pub async fn repaired_product_lines(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<Vec<RepairedProductLine>, sqlx::Error> {
+    sqlx::query_as!(
+        RepairedProductLine,
+        r#"
+        SELECT ii.id AS item_id, ii.product_id AS "product_id!", ii.invoice_package_id,
+               ii.description
+        FROM invoice_items ii
+        WHERE ii.invoice_id = $1
+            AND EXISTS (SELECT 1 FROM order_repairs r WHERE r.product_item_id = ii.id)
+        ORDER BY ii.id
+        "#,
+        invoice_id,
+    )
+    .fetch_all(&mut **tx)
+    .await
+}
+
+/// The rebuilt line of a kept package holding `product_id`. Two lines of one
+/// product differ only in where the pieces came from, so the larger is used.
+pub async fn package_product_line(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_package_id: Uuid,
+    product_id: Uuid,
+) -> Result<Option<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT id FROM invoice_items
+        WHERE invoice_package_id = $1 AND product_id = $2
+        ORDER BY quantity DESC, id LIMIT 1
+        "#,
+        invoice_package_id,
+        product_id,
+    )
+    .fetch_optional(&mut **tx)
+    .await
+}
+
+/// Moves a line's repairs onto its rebuilt line. False when that line is a
+/// different product, or has fewer pieces than are in repair.
+pub async fn carry_product_repairs(
+    tx: &mut sqlx::PgTransaction<'_>,
+    line: &RepairedProductLine,
+    new_item_id: Uuid,
+) -> Result<bool, sqlx::Error> {
+    let moved = sqlx::query!(
+        r#"
+        UPDATE order_repairs r SET product_item_id = ii.id
+        FROM invoice_items ii
+        WHERE r.product_item_id = $1 AND ii.id = $2 AND ii.product_id = $3
+            AND ii.quantity >= (
+                SELECT count(*) FROM order_repairs other
+                WHERE other.product_item_id IN ($1, $2)
+                    AND other.status IN ('open', 'in_progress', 'completed')
+            )
+        "#,
+        line.item_id,
+        new_item_id,
+        line.product_id,
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(moved.rows_affected() > 0)
 }
 
 pub async fn delete_gift_cards(

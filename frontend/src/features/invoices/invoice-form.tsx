@@ -14,6 +14,8 @@ import {
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
 import { ApiError } from '@/lib/api'
+import { useAuth } from '@/lib/auth'
+import { canAccess } from '@/lib/permissions'
 import type { Customer } from '@/features/customers/types/customers'
 import type { Location } from '@/features/locations/types/location'
 import { useInvoiceLocationDefault } from './hooks/use-invoice-location-default'
@@ -104,6 +106,7 @@ export function InvoiceForm({
   invoiceDate,
 }: InvoiceFormProps) {
   const navigate = useNavigate()
+  const { user } = useAuth()
   const pricing = usePricing()
   const [pricingNeedsRefresh, setPricingNeedsRefresh] = useState(false)
   const candidateRate = editing
@@ -173,6 +176,32 @@ export function InvoiceForm({
   const productLocationLabel = (id: string) =>
     productLocationNamesRef.current.get(id) ??
     (id === stockDefault?.id ? stockDefault.name : null)
+
+  // A premade item is often altered on the spot, so a new sale of one leads
+  // on to the invoice page, where each product line has a Repair button.
+  const offerProductRepair = () => {
+    if (!savedInvoice || editing || !canAccess(user, 'POST', '/repairs')) return
+    const { products, packages } = form.state.values
+    if (
+      products.length === 0 &&
+      !packages.some(
+        (item) => item.products.length > 0 || item.families.length > 0,
+      )
+    )
+      return
+    const invoiceId = savedInvoice.id
+    toast.info('Does a premade item need altering?', {
+      duration: 15_000,
+      action: {
+        label: 'Book a repair',
+        onClick: () =>
+          void navigate({
+            to: '/invoices/$invoiceId',
+            params: { invoiceId },
+          }),
+      },
+    })
+  }
 
   const schema = editing ? invoiceFormSchema : invoiceCreateFormSchema
   const form = useForm({
@@ -327,6 +356,7 @@ export function InvoiceForm({
               invoiceId={savedInvoice?.id ?? null}
               kind={editing ? 'invoice_updated' : 'invoice_created'}
               onClose={() => {
+                offerProductRepair()
                 setSavedInvoice(null)
                 void navigate({ to: '/invoices' })
               }}

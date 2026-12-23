@@ -708,6 +708,8 @@ pub struct InvoiceDetailLine {
     /// order's tracking. `None` for a product or gift card line, which has no
     /// corresponding `orders` row.
     pub order_id: Option<Uuid>,
+    /// Only set for a `Product` line: what a repair of it names.
+    pub item_id: Option<Uuid>,
     /// The `InvoiceDetail.packages` entry this line was sold in.
     pub package_id: Option<Uuid>,
     pub description: String,

@@ -13,11 +13,13 @@
   may have no network access.
 
   Available:
-    repair   — one OrderRepair (see orders/types.rs): reason, reportedOn,
-               invoiceNumber, status, completedAt, receivedAt,
-               fixedMeasurementId, notes
-    order    — GET /orders/:id (OrderDetail, flattened): orderNumber,
-               customerName, customerMobile, material, invoiceNumber, …
+    repair   — one RepairListItem (see orders/types.rs): reason, reportedOn,
+               status, notes, garment, customerName, customerMobile,
+               orderNumber (null for a premade item), invoiceNumber (the
+               sale), repairInvoiceNumber, …
+    is_premade — true when the garment is a premade product, not an order:
+               there is no original snapshot, so any measurements are shown
+               plainly rather than as changes
     reported_on — the repair's reported date, pre-formatted (YYYY-MM-DD)
     completed_at / received_at — timestamps, pre-formatted, or empty
     company  — COMPANY_* env vars (see config.rs InvoiceBranding)
@@ -35,7 +37,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Repair receipt ORD-{{ order.orderNumber }}</title>
+    <title>Repair receipt {% if repair.orderNumber %}ORD-{{ repair.orderNumber }}{% else %}REP-{{ repair.repairInvoiceNumber }}{% endif %}</title>
     <style>
       @page {
         size: A4;
@@ -250,7 +252,7 @@
       {% endif %}
       <div class="doc-title">
         <h1>Repair receipt · إيصال إصلاح</h1>
-        <p>ORD-{{ order.orderNumber }} · INV-{{ order.invoiceNumber }}</p>
+        <p>{% if repair.orderNumber %}ORD-{{ repair.orderNumber }}{% else %}REP-{{ repair.repairInvoiceNumber }}{% endif %} · INV-{{ repair.invoiceNumber }}</p>
       </div>
     </header>
 
@@ -259,11 +261,11 @@
       <h2>Customer · العميل</h2>
       <dl>
         <dt>Name</dt>
-        <dd>{{ order.customerName }}</dd>
+        <dd>{{ repair.customerName }}</dd>
         <dt>Mobile</dt>
-        <dd>{{ order.customerMobile }}</dd>
-        <dt>Material</dt>
-        <dd>{{ order.material }}</dd>
+        <dd>{{ repair.customerMobile }}</dd>
+        <dt>{{ 'Product' if is_premade else 'Material' }}</dt>
+        <dd>{{ repair.garment }}</dd>
         <dt>Status</dt>
         <dd>{{ 'Ready' if repair.status == 'completed' else 'Collected' if repair.status == 'received' else 'In progress' if repair.status == 'in_progress' else 'Open' if repair.status == 'open' else 'Cancelled' }}</dd>
       </dl>
@@ -279,7 +281,7 @@
         <dt>Collected</dt>
         <dd>{{ received_at or '—' }}</dd>
         <dt>Repair invoice</dt>
-        <dd class="num">REP-{{ repair.invoiceNumber }}</dd>
+        <dd class="num">REP-{{ repair.repairInvoiceNumber }}</dd>
       </dl>
     </section>
     </div>
@@ -288,10 +290,15 @@
       <div class="notes">{{ repair.notes }}</div>
     {% endif %}
 
+    {# A premade product was cut to nobody's measurements, so its slip shows
+       the ones to fit it to, or no drawing when none were recorded. #}
+    {% if has_fix or not is_premade %}
     <section>
-      <h2>Measurement fixes · تعديلات القياس</h2>
+      <h2>{{ 'Fit to these measurements · القياسات المطلوبة' if is_premade else 'Measurement fixes · تعديلات القياس' }}</h2>
       <p class="fix-note">
-        {% if measurement_changes %}
+        {% if is_premade %}
+          The customer's measurements to alter this product to.
+        {% elif measurement_changes %}
           <span class="fix-key">New</span> changed measurement, with the old value <s>struck through</s>.
         {% elif has_fix %}
           The recorded fix matches the original snapshot — no values changed.
@@ -303,11 +310,12 @@
       {% if off_sheet_changes %}
         <ul class="off-sheet">
           {% for change in off_sheet_changes %}
-            <li>{{ change.label }}: <bdi class="fix-key">{{ change.after }}</bdi> <s><bdi>{{ change.before }}</bdi></s></li>
+            <li>{{ change.label }}: {% if is_premade %}<bdi>{{ change.after }}</bdi>{% else %}<bdi class="fix-key">{{ change.after }}</bdi> <s><bdi>{{ change.before }}</bdi></s>{% endif %}</li>
           {% endfor %}
         </ul>
       {% endif %}
     </section>
+    {% endif %}
 
     <footer>
       <div class="sign">Staff signature · توقيع الموظف</div>

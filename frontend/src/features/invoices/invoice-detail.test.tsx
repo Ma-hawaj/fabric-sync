@@ -493,4 +493,22 @@ describe('InvoiceDetailPage', () => {
 
     expect(navigateMock).not.toHaveBeenCalled()
   })
+
+  it('offers a repair on premade product lines of a sale only', () => {
+    renderPage({
+      ...DETAIL,
+      lines: [
+        ...DETAIL.lines,
+        {
+          ...DETAIL.lines[1],
+          kind: 'product',
+          itemId: 'item-1',
+          description: 'Black Bisht',
+        },
+      ],
+    })
+    const row = screen.getByRole('row', { name: /Black Bisht/ })
+    expect(within(row).getByRole('button', { name: 'Repair' })).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Repair' })).toHaveLength(1)
+  })
 })

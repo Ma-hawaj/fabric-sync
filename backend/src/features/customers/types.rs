@@ -34,7 +34,7 @@ pub const MEASUREMENT_TYPES: &[&str] = &["body", "thobe", "sample"];
 // camelCase — hence the asymmetric rename_all. `date` is the one field whose
 // column name (`measurement_date`) doesn't match the Rust field name, so it
 // needs its own deserialize-only rename on top of that.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all(serialize = "camelCase", deserialize = "snake_case"))]
 pub struct Measurement {
     pub id: Uuid,
