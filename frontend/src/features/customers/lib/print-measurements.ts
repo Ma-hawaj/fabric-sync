@@ -217,7 +217,6 @@ export function generateMeasurementsHtml(
     --ink: ${INK};
     --muted: ${MUTED};
     --rule: ${RULE};
-    --tint: #f4f6f9;
     --accent: ${ACCENT};
   }
   body {
@@ -298,7 +297,6 @@ export function generateMeasurementsHtml(
     border: 1px solid var(--rule);
     border-radius: 6px;
     padding: 8px 10px;
-    background: var(--tint);
   }
   .measurement-group h3 {
     margin: 0 0 5px;
