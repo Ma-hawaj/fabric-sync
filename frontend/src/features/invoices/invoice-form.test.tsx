@@ -81,6 +81,15 @@ function designOption(category: string, slug: string, isActive = true) {
   }
 }
 
+/** Opens an order's list of the customer's past designs (a popover). */
+async function openPastDesigns(
+  order: ReturnType<typeof within>,
+  title: 'Last design' | 'Recent designs',
+) {
+  fireEvent.click(order.getByRole('button', { name: new RegExp(`^${title}`) }))
+  return within(await screen.findByRole('dialog', { name: title }))
+}
+
 function seedDesignOptions(
   client: QueryClient,
   options: ReturnType<typeof designOption>[],
@@ -614,21 +623,26 @@ describe('Invoice workspace', () => {
     )
     const save = renderInvoice(validInvoice(), client)
     const order = within(screen.getByRole('region', { name: 'Order 1' }))
-    const caption = order.getByText(/Thob Type saudi/).textContent
+    // Hidden until wanted.
+    expect(screen.queryByText(/Thob Type saudi/)).toBeNull()
+    let past = await openPastDesigns(order, 'Last design')
+    const caption = past.getByText(/Thob Type saudi/).textContent
     expect(caption).toContain('Thob Type saudi · Collar round · Sleeve cuff')
     expect(caption).toContain(
       'Sleeve cuff isn’t in the design catalog and won’t be copied',
     )
     fireEvent.click(
-      order.getByRole('button', { name: 'Use the designs of ORD-41' }),
+      past.getByRole('button', { name: 'Use the designs of ORD-41' }),
     )
     await waitFor(() =>
-      expect(
-        order
-          .getByRole('button', { name: 'Designs of ORD-41 chosen' })
-          .hasAttribute('disabled'),
-      ).toBe(true),
+      expect(screen.queryByRole('dialog', { name: 'Last design' })).toBeNull(),
     )
+    past = await openPastDesigns(order, 'Last design')
+    expect(
+      past
+        .getByRole('button', { name: 'Designs of ORD-41 chosen' })
+        .hasAttribute('disabled'),
+    ).toBe(true)
     fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
     await waitFor(() => expect(save).toHaveBeenCalledOnce())
     expect(
@@ -674,7 +688,7 @@ describe('Invoice workspace', () => {
     )
     const save = renderInvoice(validInvoice(), client)
     const order = within(screen.getByRole('region', { name: 'Order 1' }))
-    const recent = within(order.getByRole('region', { name: 'Recent designs' }))
+    let recent = await openPastDesigns(order, 'Recent designs')
     expect(
       recent
         .getAllByRole('button')
@@ -689,9 +703,13 @@ describe('Invoice workspace', () => {
     )
     await waitFor(() =>
       expect(
-        recent.getByRole('button', { name: 'Designs of ORD-42 chosen' }),
-      ).toBeTruthy(),
+        screen.queryByRole('dialog', { name: 'Recent designs' }),
+      ).toBeNull(),
     )
+    recent = await openPastDesigns(order, 'Recent designs')
+    expect(
+      recent.getByRole('button', { name: 'Designs of ORD-42 chosen' }),
+    ).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
     await waitFor(() => expect(save).toHaveBeenCalledOnce())
     expect(
@@ -731,12 +749,13 @@ describe('Invoice workspace', () => {
         'error',
       ),
     )
-    const caption = order.getByText(/Thob Type saudi/).textContent
+    const past = await openPastDesigns(order, 'Last design')
+    const caption = past.getByText(/Thob Type saudi/).textContent
     expect(caption).not.toContain('design catalog')
-    expect(order.queryByRole('button', { name: /designs of ORD/i })).toBeNull()
+    expect(past.queryByRole('button', { name: /designs of ORD/i })).toBeNull()
   })
 
-  it('offers no copy when none of the last order’s designs are in the catalog', () => {
+  it('offers no copy when none of the last order’s designs are in the catalog', async () => {
     const client = clientForForm()
     seedDesignOptions(client, [designOption('thob_type', 'saudi')])
     // An imported order keeps the free text it was written with.
@@ -758,10 +777,11 @@ describe('Invoice workspace', () => {
     )
     renderInvoice(validInvoice(), client)
     const order = within(screen.getByRole('region', { name: 'Order 1' }))
-    expect(order.getByText(/Thob Type Kuwaiti/).textContent).toContain(
-      'None of these are in the design catalog, so choose the designs below.',
+    const past = await openPastDesigns(order, 'Last design')
+    expect(past.getByText(/Thob Type Kuwaiti/).textContent).toContain(
+      'None of these are in the design catalog.',
     )
-    expect(order.queryByRole('button', { name: /designs of ORD/i })).toBeNull()
+    expect(past.queryByRole('button', { name: /designs of ORD/i })).toBeNull()
   })
 
   it('duplicates a saved order as a new line, opens only its editor, and preserves both lines on save', async () => {

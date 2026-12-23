@@ -857,17 +857,19 @@ export function OrderBlock({
             </div>
           ) : (
             <div className="space-y-3">
-              <h4 className="text-sm font-semibold">Design details</h4>
-              {draft && (
-                <RecentDesigns
-                  designs={recentDesigns}
-                  options={designOptions}
-                  // Only a catalog that loaded can say what is still offered.
-                  catalogReady={!designLoading && !designError}
-                  current={draft}
-                  onUse={applyDesigns}
-                />
-              )}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h4 className="text-sm font-semibold">Design details</h4>
+                {draft && (
+                  <RecentDesigns
+                    designs={recentDesigns}
+                    options={designOptions}
+                    // Only a catalog that loaded can say what is still offered.
+                    catalogReady={!designLoading && !designError}
+                    current={draft}
+                    onUse={applyDesigns}
+                  />
+                )}
+              </div>
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 {DESIGN_SLOT_LABELS.map(([field, label]) => (
                   <DesignPicker
