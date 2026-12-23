@@ -408,7 +408,13 @@ pub struct CreateRepairInput {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateRepairItemInput {
-    pub order_id: Uuid,
+    /// The tailored garment, or `product_item_id`; exactly one of the two.
+    #[serde(default)]
+    pub order_id: Option<Uuid>,
+    /// A premade product the customer bought: its line on the sale invoice.
+    /// One entry is one piece, so two of the same product are two entries.
+    #[serde(default)]
+    pub product_item_id: Option<Uuid>,
     pub reason: String,
     #[serde(default)]
     pub charge: f64,
@@ -432,6 +438,40 @@ pub struct CreateRepairsInput {
     /// first garment's original sale.
     #[serde(default)]
     pub branch_id: Option<Uuid>,
+    /// Who the repair is for. Only needed when the garments don't say: every
+    /// item is a product, and its sale names no customer or several.
+    #[serde(default)]
+    pub customer_id: Option<Uuid>,
+}
+
+/// A premade product line that could be repaired, as `GET /repairs/products`
+/// lists them for the repair picker.
+#[derive(Clone, Debug, Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+pub struct SoldProduct {
+    /// The sale line, sent back as `productItemId`.
+    pub id: Uuid,
+    pub invoice_id: Uuid,
+    pub invoice_number: i64,
+    pub invoice_date: DateTime<Utc>,
+    pub product_name: String,
+    pub quantity: f64,
+    /// Pieces that can still be booked in: sold, less those returned and
+    /// those already in repair.
+    pub available: i64,
+    /// Everyone the sale names. Empty for a walk-in.
+    #[sqlx(json)]
+    pub customers: Vec<SoldProductCustomer>,
+    pub branch_id: Option<Uuid>,
+    pub branch_name: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SoldProductCustomer {
+    pub customer_id: Uuid,
+    pub name: String,
+    pub mobile_no: String,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -451,7 +491,7 @@ pub struct UpdateRepairInput {
     pub notes: Option<String>,
 }
 
-/// Body for `POST /orders/:id/repairs/:repairId/receive` — hands the repaired
+/// Body for `POST /repairs/:repairId/receive` — hands the repaired
 /// garment back to the customer after completion. `amount` may be zero (hand
 /// over with no money); when positive a `payment_type` is required. The money
 /// is a payment on the repair's invoice.
@@ -464,9 +504,8 @@ pub struct ReceiveRepairInput {
     pub payment_type: Option<PaymentType>,
 }
 
-/// Body for `PUT /orders/:id/repairs/:repairId/measurement` — records the
-/// measurement fix a repair needed, for future orders. The order's own
-/// snapshot never moves; the fix is resolved like an invoice create (reuse the
+/// Body for `PUT /repairs/:repairId/measurement` — records the measurement fix
+/// a repair needed, for future orders. An order's own snapshot never moves; the fix is resolved like an invoice create (reuse the
 /// customer's latest row when nothing changed, else insert a fresh one) and
 /// its id is stored on the repair as `fixed_measurement_id`.
 #[derive(Clone, Debug, Deserialize)]
@@ -475,23 +514,31 @@ pub struct RepairMeasurementFixInput {
     pub measurement: crate::features::customers::types::CreateMeasurementInput,
 }
 
-/// One repair with the order/customer context a global tracking page needs —
-/// the shape `GET /repairs` returns. Flat on purpose: the page filters and
+/// One repair with the garment/customer context a global tracking page needs —
+/// the shape `GET /repairs` and every repair write return. Flat on purpose: the page filters and
 /// sorts without joining client-side.
 #[derive(Clone, Debug, Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct RepairListItem {
     pub id: Uuid,
-    pub order_id: Uuid,
-    pub order_number: i64,
+    /// Set when the garment is a tailored order; a premade product carries
+    /// `product_item_id` instead.
+    pub order_id: Option<Uuid>,
+    pub order_number: Option<i64>,
+    pub product_item_id: Option<Uuid>,
+    /// The sale the garment came from.
     pub invoice_id: Uuid,
     pub invoice_number: i64,
     pub repair_invoice_id: Uuid,
     pub repair_invoice_number: i64,
+    /// The invoice the ready-for-pickup notice is sent under (see the
+    /// `repair_garments` view).
+    pub pickup_invoice_id: Uuid,
     pub customer_id: Uuid,
     pub customer_name: String,
     pub customer_mobile: String,
-    pub material: String,
+    /// What is being repaired: an order's fabric, or the product's name.
+    pub garment: String,
     pub reason: String,
     pub reported_on: NaiveDate,
     pub charge: f64,

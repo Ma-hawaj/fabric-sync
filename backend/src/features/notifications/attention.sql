@@ -36,19 +36,17 @@ WITH current_requests AS NOT MATERIALIZED (
     WHERE request.kind IN ('invoice', 'invoice_ready')
     UNION ALL
     SELECT request.id, request.requested_at, request.kind,
-           r.id, i.id, i.invoice_number, 'ORD-' || o.order_number::text || ' repair', b.name,
-           r.id, o.id, r.reason, NULL::uuid, NULL::text,
+           r.id, i.id, i.invoice_number, g.reference || ' repair', b.name,
+           r.id, r.order_id, r.reason, NULL::uuid, NULL::text,
            jsonb_build_array(jsonb_build_object('id', c.id, 'customerId', c.id, 'name', c.name, 'mobileNo', c.mobile_no)),
            c.name, c.mobile_no,
-           c.whatsapp_notifications_enabled AND oc.outcome = 'active'
+           c.whatsapp_notifications_enabled AND g.outcome = 'active'
                AND r.status = 'completed' AND r.completed_at IS NOT NULL AND b.name IS NOT NULL
     FROM current_requests request
     JOIN order_repairs r ON r.id = request.repair_id
-    JOIN orders o ON o.id = r.order_id
-    JOIN order_outcomes oc ON oc.order_id = o.id
-    JOIN invoices i ON i.id = request.invoice_id AND i.id = o.invoice_id
-    JOIN measurements m ON m.id = o.measurement_id
-    JOIN customers c ON c.id = m.customer_id
+    JOIN repair_garments g ON g.repair_id = r.id
+    JOIN invoices i ON i.id = request.invoice_id AND i.id = g.pickup_invoice_id
+    JOIN customers c ON c.id = g.customer_id
     LEFT JOIN branch b ON b.id = i.branch_id
     WHERE request.kind = 'repair_ready'
     UNION ALL

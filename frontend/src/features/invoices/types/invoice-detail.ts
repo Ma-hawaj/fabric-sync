@@ -26,6 +26,8 @@ export interface InvoiceLine {
   kind: InvoiceLineKind
   /** Only set for an `order` line — lets it link straight to that order's tracking. */
   orderId: string | null
+  /** Only set for a `product` line — what a repair of it is booked against. */
+  itemId?: string | null
   /** The `InvoiceDetail.packages` entry this line was sold in. */
   packageId?: string | null
   description: string

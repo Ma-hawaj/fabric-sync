@@ -102,7 +102,7 @@ all protected routes have exactly one policy entry per method.
 | Stage assignment | manager |
 | Readiness confirmation | sales, production |
 | Reopen production | manager |
-| Log/receive repairs | sales |
+| Log/receive repairs, and find a sold premade item to repair | sales |
 | Repair reason, charge, cancellation | sales |
 | Repair production status | production |
 | Repair notes and measurement fixes | sales, production |

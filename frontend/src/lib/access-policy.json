@@ -356,7 +356,12 @@
   },
   {
     "method": "GET",
-    "path": "/orders/:id/repairs/:repairId/document",
+    "path": "/repairs/products",
+    "roles": ["sales"]
+  },
+  {
+    "method": "GET",
+    "path": "/repairs/:repairId/document",
     "roles": ["sales", "production"]
   },
   {
@@ -366,7 +371,7 @@
   },
   {
     "method": "PATCH",
-    "path": "/orders/:id/repairs/:repairId",
+    "path": "/repairs/:repairId",
     "roles": ["sales", "production"]
   },
   {
@@ -381,7 +386,7 @@
   },
   {
     "method": "POST",
-    "path": "/orders/:id/repairs/:repairId/receive",
+    "path": "/repairs/:repairId/receive",
     "roles": ["sales"]
   },
   {
@@ -411,7 +416,7 @@
   },
   {
     "method": "PUT",
-    "path": "/orders/:id/repairs/:repairId/measurement",
+    "path": "/repairs/:repairId/measurement",
     "roles": ["sales", "production"]
   },
   {

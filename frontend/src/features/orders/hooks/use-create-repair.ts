@@ -3,9 +3,12 @@ import { apiClient } from '@/lib/api'
 import { measurementPayload } from '@/features/customers/hooks/use-create-customer'
 import type { MeasurementDraft } from '@/features/customers/types/measurement-form'
 import type { PaymentType } from '../types/orders'
+import { invalidateRepairs } from './invalidate-repairs'
 
 export interface RepairItemInput {
-  orderId: string
+  /** The garment: a tailored order or a sold product line, never both. */
+  orderId?: string
+  productItemId?: string
   reason: string
   charge: number
   notes?: string
@@ -19,6 +22,8 @@ interface CreateRepairsInput {
   paymentType?: PaymentType
   /** The branch handling the repair; its invoice is issued and collected there. */
   branchId?: string
+  /** Who it is for, when a premade item's sale doesn't name one customer. */
+  customerId?: string
 }
 
 export interface CreatedRepairs {
@@ -47,9 +52,7 @@ export function useCreateRepair() {
   return useMutation({
     mutationFn: createRepairs,
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['orders'] })
-      void queryClient.invalidateQueries({ queryKey: ['invoices'] })
-      void queryClient.invalidateQueries({ queryKey: ['repairs'] })
+      invalidateRepairs(queryClient)
       void queryClient.invalidateQueries({ queryKey: ['customers'] })
     },
   })

@@ -125,6 +125,12 @@ The core baseline also stores `invoices.created_by` and
 `invoice_payments.recorded_by` as nullable authenticated staff subjects. Application
 writes populate them; imports without a known actor leave them null.
 
+`0005_product_repairs.sql` is the first migration after the baseline and upgrades
+an existing database in place. It lets a repair be of a premade product's sale
+line instead of an order (exactly one of `order_id`/`product_item_id`), adds the
+`repair_garments` view that resolves both kinds, and replaces
+`lock_order_invoice()` to match.
+
 Reference data, the design catalog, and optional demo data live in `backend/seeds/`
 and are loaded separately. Future deployed schema changes should be added as new
 migrations rather than editing this baseline.

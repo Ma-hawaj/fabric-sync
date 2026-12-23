@@ -199,6 +199,23 @@ pub async fn insert_return(
     .await
 }
 
+/// How many pieces of a sold product line are in the workshop, or waiting to
+/// be collected from it.
+pub async fn pieces_in_repair(
+    tx: &mut sqlx::PgTransaction<'_>,
+    item_id: Uuid,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT count(*) AS "count!" FROM order_repairs
+        WHERE product_item_id = $1 AND status IN ('open', 'in_progress', 'completed')
+        "#,
+        item_id,
+    )
+    .fetch_one(&mut **tx)
+    .await
+}
+
 pub async fn insert_line(
     tx: &mut sqlx::PgTransaction<'_>,
     return_id: Uuid,

@@ -23,6 +23,7 @@ import { CURRENCY } from '@/lib/currency'
 import { useAuth } from '@/lib/auth'
 import { canAccess } from '@/lib/permissions'
 import { StaffName } from '@/features/users/components/staff-name'
+import { RepairProductButton } from '@/features/orders/components/repair-product-button'
 import { OrderPriorityIndicator } from '@/features/orders/components/order-priority-indicator'
 import {
   ArrowLeftIcon,
@@ -322,6 +323,9 @@ export function InvoiceDetailPage({ invoiceId }: { invoiceId: string }) {
                         <div className="text-xs text-muted-foreground">
                           {line.detail}
                         </div>
+                      )}
+                      {line.kind === 'product' && line.itemId && (
+                        <RepairProductButton itemId={line.itemId} />
                       )}
                     </TableCell>
                     <TableCell>

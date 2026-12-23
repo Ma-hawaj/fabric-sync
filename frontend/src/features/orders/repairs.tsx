@@ -32,7 +32,6 @@ export function RepairsPage() {
   const setStatus = React.useCallback(
     async (repair: RepairListItem, status: RepairStatus) => {
       const pending = updateRepairAsync({
-        orderId: repair.orderId,
         repairId: repair.id,
         status,
       })
@@ -65,7 +64,7 @@ export function RepairsPage() {
           })
         },
         onPrintSlip: (repair) => {
-          toast.promise(printRepairDocument(repair.orderId, repair.id), {
+          toast.promise(printRepairDocument(repair.id), {
             loading: 'Preparing the repair slip...',
             success: 'Slip ready — choose "Save as PDF" to download it.',
             error: 'Could not prepare this slip. Please try again.',
@@ -102,9 +101,8 @@ export function RepairsPage() {
             Repairs
           </h1>
           <p className="mt-1.5 text-sm text-muted-foreground">
-            Every garment brought back for rework — collect ready repairs,
-            record measurement fixes, and print each repair's invoice or
-            workshop slip.
+            Every tailored garment and premade item in for repair — collect
+            ready repairs, and print each repair's invoice or workshop slip.
           </p>
         </div>
         <PermissionGuard method="POST" path="/repairs">
@@ -124,7 +122,7 @@ export function RepairsPage() {
       </PermissionGuard>
       <PermissionGuard method="POST" path="/invoices/:id/notifications">
         <NotificationDialog
-          invoiceId={notifyRepair?.invoiceId ?? null}
+          invoiceId={notifyRepair?.pickupInvoiceId ?? null}
           repairId={notifyRepair?.id}
           kind="invoice_ready"
           onClose={() => setNotifyRepair(null)}

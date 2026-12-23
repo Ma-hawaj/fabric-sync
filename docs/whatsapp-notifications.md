@@ -15,6 +15,9 @@ Closing it leaves the repair ready; Send queues delivery through the existing
 worker. Reopening, cancelling, collecting, or changing the repair or recipient
 invalidates an unsent preview. Customer notification preferences still apply.
 
+A premade item's repair is announced the same way, but under its own `REP-`
+invoice, since it has no order: the message and card name the `REP-` number.
+
 ## Production and pickup locations
 
 The production branch is the physical location where a garment is made. It is
@@ -430,7 +433,8 @@ Completed repairs awaiting a notice appear separately, including repairs of
 already-collected orders. Each repair has its own latest send and completion
 cycle; one repair's message cannot overwrite another repair or the original
 invoice pickup status. Reopening, receiving, opting out, and order closure remove
-obsolete repair work from attention. Repair records link to their order and
+obsolete repair work from attention. Repair records link to their order (a
+premade item's to its repair invoice) and
 show the repair reason. Invoice history and resend validation use the same
 separation. Queue identity comes from the request foreign key; message snapshots
 remain frozen content, without extra queue metadata or required fields in the

@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { CURRENCY } from '@/lib/currency'
+import { repairGarmentLabel } from '../lib/order-tracking'
 import { useReceiveRepair } from '../hooks/use-receive-repair'
 import { parsePaidAmount, RepairPaymentFields } from './repair-payment-fields'
 import type { PaymentType, RepairListItem } from '../types/orders'
@@ -58,7 +59,6 @@ export function ReceiveRepairDialog({
     if (!repair || !canConfirm) return
 
     const pending = receiveRepair.mutateAsync({
-      orderId: repair.orderId,
       repairId: repair.id,
       amount: parsedAmount,
       paymentType: needsMethod ? (paymentType as PaymentType) : null,
@@ -91,7 +91,7 @@ export function ReceiveRepairDialog({
             <DialogHeader>
               <DialogTitle>Mark as Collected</DialogTitle>
               <DialogDescription>
-                {repair.customerName} — ORD-{repair.orderNumber} ·{' '}
+                {repair.customerName} — {repairGarmentLabel(repair)} ·{' '}
                 {repair.reason}
               </DialogDescription>
             </DialogHeader>
