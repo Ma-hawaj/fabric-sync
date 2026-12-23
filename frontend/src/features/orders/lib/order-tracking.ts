@@ -254,6 +254,20 @@ export function isRepairFinished(status: RepairStatus): boolean {
   )
 }
 
+/**
+ * Whether the garment is back for a repair that hasn't been handed over or
+ * cancelled — the orders list's `hasActiveRepair` column, computed the same way
+ * on the server.
+ */
+export function hasActiveRepair(order: Order): boolean {
+  return order.repairs.some(
+    (repair) =>
+      repair.status === 'open' ||
+      repair.status === 'in_progress' ||
+      repair.status === 'completed',
+  )
+}
+
 export function openRepairCount(order: Order): number {
   if (order.outcome === 'cancelled' || order.outcome === 'returned') return 0
   return order.repairs.filter(
