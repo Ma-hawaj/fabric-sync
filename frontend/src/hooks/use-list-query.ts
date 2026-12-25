@@ -27,6 +27,8 @@ interface UseListQueryOptions<T, TResult = T> {
   /** Applied to each row, for the few lists that reshape a field. */
   select?: (row: T) => TResult
   refetchInterval?: number
+  /** Hold the request while it has nothing to answer. */
+  enabled?: boolean
 }
 
 const EMPTY: never[] = []
@@ -43,6 +45,7 @@ export function useListQuery<T, TResult = T>({
   searchParams,
   select,
   refetchInterval,
+  enabled,
 }: UseListQueryOptions<T, TResult>) {
   const search = searchParams.toString()
 
@@ -63,6 +66,7 @@ export function useListQuery<T, TResult = T>({
     placeholderData: keepPreviousData,
     staleTime: 1000 * 60 * 5, // 5 minutes
     refetchInterval,
+    enabled,
   })
 
   const rows = query.data?.data

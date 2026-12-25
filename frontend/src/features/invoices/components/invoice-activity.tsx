@@ -1,16 +1,26 @@
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import {
   Banknote,
   FilePlus,
   HandCoins,
-  History,
+  MessageCircle,
   PackageCheck,
   PackageX,
   Pencil,
   ShieldCheck,
   Undo2,
 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
 import { CURRENCY } from '@/lib/currency'
+import { NotificationDialog } from '@/features/notifications/notification-dialog'
+import {
+  NotificationEntry,
+  hasDeliveryProblem,
+  latestNotifications,
+} from '@/features/notifications/notification-entry'
+import { useNotificationHistory } from '@/features/notifications/hooks/use-notification-history'
+import type { NotificationHistoryRow } from '@/features/notifications/types'
 import { StaffName } from '@/features/users/components/staff-name'
 import { useInvoiceHistory } from '../hooks/use-invoice-history'
 import type { FieldChange, InvoiceHistoryEntry } from '../types/invoice-history'
@@ -137,10 +147,23 @@ function CorrectionEntry({
   )
 }
 
-function EntryBody({ entry }: { entry: InvoiceHistoryEntry }) {
+function EntryBody({
+  entry,
+  issuedAt,
+}: {
+  entry: InvoiceHistoryEntry
+  issuedAt?: string | null
+}) {
   switch (entry.kind) {
     case 'created':
-      return <span className="text-sm font-medium">Invoice created</span>
+      return (
+        <span className="text-sm">
+          <span className="font-medium">Invoice created</span>
+          {issuedAt && (
+            <span className="text-muted-foreground"> at {issuedAt}</span>
+          )}
+        </span>
+      )
     case 'edited':
       return <EditedEntry entry={entry} />
     case 'payment':
@@ -225,76 +248,134 @@ function entryIcon(entry: InvoiceHistoryEntry) {
   }
 }
 
-function entryActor(entry: InvoiceHistoryEntry): string | null {
-  switch (entry.kind) {
-    case 'created':
-    case 'edited':
-    case 'payment':
-      return entry.actor
-    case 'uncollection':
-    case 'return':
-    case 'refund':
-    case 'correction':
-      return entry.actor
-    case 'collection':
-      return null
-  }
+/** Null hides the name; a collection has never recorded who did it. */
+function entryActor(entry: InvoiceHistoryEntry): ReactNode {
+  return entry.kind === 'collection' ? null : <StaffName userId={entry.actor} />
 }
 
-export function InvoiceHistory({ invoiceId }: { invoiceId: string }) {
-  const query = useInvoiceHistory(invoiceId)
-  const entries = [...(query.data ?? [])].reverse()
+/** How many entries show before "Show all". */
+const COLLAPSED_COUNT = 3
+
+/**
+ * Everything that has happened to an invoice, newest first: edits, money,
+ * collections, returns and WhatsApp messages in one list.
+ */
+export function InvoiceActivity({
+  invoiceId,
+  issuedAt,
+}: {
+  invoiceId: string
+  /** The branch that issued the invoice. */
+  issuedAt?: string | null
+}) {
+  const [showAll, setShowAll] = useState(false)
+  const [resend, setResend] = useState<NotificationHistoryRow | null>(null)
+  const history = useInvoiceHistory(invoiceId)
+  const notifications = useNotificationHistory(invoiceId)
+  const latest = new Set(latestNotifications(notifications.data ?? []).values())
+
+  const entries = [
+    // Reversed first, so events stamped together keep newest-first order.
+    ...[...(history.data ?? [])].reverse().map((entry) => ({
+      key: entryKey(entry),
+      at: entry.at,
+      icon: entryIcon(entry),
+      body: <EntryBody entry={entry} issuedAt={issuedAt} />,
+      actor: entryActor(entry),
+      needsAttention: false,
+    })),
+    ...(notifications.data ?? []).map((row) => ({
+      key: `notification-${row.id}`,
+      at: row.createdAt,
+      icon: <MessageCircle className="h-3.5 w-3.5" />,
+      body: (
+        <NotificationEntry
+          row={row}
+          onResend={latest.has(row) ? () => setResend(row) : undefined}
+        />
+      ),
+      actor: null,
+      needsAttention: latest.has(row) && hasDeliveryProblem(row),
+    })),
+  ].sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+  // A message that didn't get through is never folded away.
+  const visible = showAll
+    ? entries
+    : entries.filter(
+        (entry, index) => index < COLLAPSED_COUNT || entry.needsAttention,
+      )
+  const isLoading = history.isLoading || notifications.isLoading
 
   return (
-    <section aria-labelledby="invoice-history-heading" className="space-y-2.5">
-      <h2
-        id="invoice-history-heading"
-        className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground"
-      >
-        <History className="h-3.5 w-3.5" />
-        History
+    <section
+      aria-labelledby="invoice-activity-heading"
+      className="rounded-xl border bg-card px-5 pt-4 pb-3 shadow-sm"
+    >
+      <h2 id="invoice-activity-heading" className="text-base font-semibold">
+        Activity
       </h2>
-      <div className="rounded-xl border border-border/60 bg-card p-4 shadow-sm">
-        {query.isLoading && (
-          <p className="text-sm text-muted-foreground">Loading history…</p>
-        )}
-        {query.isError && (
-          <p className="text-sm text-muted-foreground">
-            History could not be loaded.
+      {isLoading && (
+        <p className="py-2 text-sm text-muted-foreground">Loading activity…</p>
+      )}
+      {history.isError && (
+        <p className="py-2 text-sm text-muted-foreground">
+          History could not be loaded.
+        </p>
+      )}
+      {notifications.isError && (
+        <p className="py-2 text-sm text-muted-foreground">
+          WhatsApp messages could not be loaded.
+        </p>
+      )}
+      {!isLoading &&
+        !history.isError &&
+        !notifications.isError &&
+        entries.length === 0 && (
+          <p className="py-2 text-sm text-muted-foreground">
+            No activity recorded.
           </p>
         )}
-        {query.data && entries.length === 0 && (
-          <p className="text-sm text-muted-foreground">No history recorded.</p>
-        )}
-        {entries.length > 0 && (
-          <ol className="space-y-3">
-            {entries.map((entry) => (
-              <li
-                key={entryKey(entry)}
-                className="flex items-start gap-3 border-b border-border/40 pb-3 last:border-b-0 last:pb-0"
-              >
-                <span className="mt-0.5 text-muted-foreground">
-                  {entryIcon(entry)}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <EntryBody entry={entry} />
-                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                    <time dateTime={entry.at}>
-                      {new Date(entry.at).toLocaleString()}
-                    </time>
-                    {entryActor(entry) && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <StaffName userId={entryActor(entry)} />
-                      </>
-                    )}
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ol>
-        )}
-      </div>
+      <ol className="mt-1">
+        {visible.map((entry) => (
+          <li key={entry.key} className="flex items-start gap-3 py-2">
+            <span aria-hidden="true" className="mt-1 text-muted-foreground">
+              {entry.icon}
+            </span>
+            <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-4">
+              <div className="min-w-0">{entry.body}</div>
+              <div className="text-xs text-muted-foreground">
+                {entry.actor && <>{entry.actor} · </>}
+                <time dateTime={entry.at}>
+                  {new Date(entry.at).toLocaleString('en-US', {
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  })}
+                </time>
+              </div>
+            </div>
+          </li>
+        ))}
+      </ol>
+      {(showAll || visible.length < entries.length) && (
+        <Button
+          type="button"
+          variant="link"
+          className="px-0 text-info"
+          aria-expanded={showAll}
+          onClick={() => setShowAll((value) => !value)}
+        >
+          {showAll ? 'Show less' : `Show all ${entries.length}`}
+        </Button>
+      )}
+      <NotificationDialog
+        invoiceId={resend ? invoiceId : null}
+        kind={
+          resend?.kind === 'invoice_ready' ? 'invoice_ready' : 'manual_resend'
+        }
+        resendOf={resend?.id}
+        repairId={resend?.repairId ?? undefined}
+        onClose={() => setResend(null)}
+      />
     </section>
   )
 }

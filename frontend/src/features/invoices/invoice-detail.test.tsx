@@ -3,9 +3,11 @@ import { fireEvent, render, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { InvoiceDetailPage } from './invoice-detail'
 import type { InvoiceDetail } from './types/invoice-detail'
+import { listResponse } from '@/lib/list-fixtures'
 import { CONTEXT } from '@/features/returns/test-fixtures'
 import type { ReturnContext } from '@/features/returns/types/returns'
 import { STAFF_USER } from '@/features/users/test-fixtures'
+import { useAuth } from '@/lib/auth'
 
 const navigateMock = vi.fn()
 vi.mock('@/features/notifications/notification-dialog', () => ({
@@ -27,13 +29,21 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({
     children,
     to,
+    params,
     className,
   }: {
     children: React.ReactNode
     to: string
+    params?: Record<string, string>
     className?: string
   }) => (
-    <a href={to} className={className}>
+    <a
+      href={Object.entries(params ?? {}).reduce(
+        (path, [key, value]) => path.replace(`$${key}`, value),
+        to,
+      )}
+      className={className}
+    >
       {children}
     </a>
   ),
@@ -124,10 +134,34 @@ const DETAIL: InvoiceDetail = {
 function renderPage(
   detail: InvoiceDetail | null,
   adjustments: ReturnContext = CONTEXT,
+  orders: unknown[] = [],
 ) {
   const client = new QueryClient()
   client.setQueryData(['users'], [STAFF_USER])
   client.setQueryData(['invoices', 'inv-1', 'returns'], adjustments)
+  client.setQueryData(['notifications', 'inv-1'], [])
+  client.setQueryData(['order-stages', ''], listResponse([]))
+  client.setQueryData(
+    ['invoices', 'inv-1', 'history'],
+    [
+      {
+        kind: 'created',
+        at: DETAIL.createdAt,
+        actor: detail?.createdBy ?? null,
+      },
+    ],
+  )
+  client.setQueryData(
+    [
+      'orders',
+      new URLSearchParams({
+        filters: JSON.stringify([
+          { id: 'invoiceId', value: 'inv-1', variant: 'text', operator: 'eq' },
+        ]),
+      }).toString(),
+    ],
+    listResponse(orders),
+  )
   if (detail) {
     client.setQueryData(['invoices', detail.id], detail)
   }
@@ -138,6 +172,12 @@ function renderPage(
   )
 }
 
+/** Opens the "More actions" menu and returns one of its items. */
+async function menuItem(name: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+  return screen.findByRole('menuitem', { name })
+}
+
 describe('InvoiceDetailPage', () => {
   it('resolves invoice creators and payment recorders to staff names', () => {
     renderPage({
@@ -145,24 +185,22 @@ describe('InvoiceDetailPage', () => {
       createdBy: STAFF_USER.id,
       payments: [{ ...DETAIL.payments[0], recordedBy: STAFF_USER.id }],
     })
-    expect(screen.getByText('Created by:').textContent).toContain(
-      STAFF_USER.name,
-    )
-    const history = screen.getByRole('table', { name: 'Payments and refunds' })
     expect(
-      within(history).getByRole('row', { name: /Payment/ }).textContent,
+      screen.getByRole('region', { name: 'Activity' }).textContent,
+    ).toContain(STAFF_USER.name)
+    expect(
+      screen.getByRole('list', { name: 'Payments and refunds' }).textContent,
     ).toContain(STAFF_USER.name)
     expect(screen.queryByText(STAFF_USER.id, { exact: true })).toBeNull()
   })
 
   it('shows an explicit fallback for imported invoices and payments without staff', () => {
     renderPage(DETAIL)
-    expect(screen.getByText('Created by:').textContent).toContain(
-      'Staff not recorded',
-    )
-    const history = screen.getByRole('table', { name: 'Payments and refunds' })
     expect(
-      within(history).getByRole('row', { name: /Payment/ }).textContent,
+      screen.getByRole('region', { name: 'Activity' }).textContent,
+    ).toContain('Staff not recorded')
+    expect(
+      screen.getByRole('list', { name: 'Payments and refunds' }).textContent,
     ).toContain('Staff not recorded')
   })
 
@@ -187,21 +225,19 @@ describe('InvoiceDetailPage', () => {
       },
     })
     expect(screen.getByRole('img', { name: 'Urgent order' })).toBeTruthy()
-    expect(screen.getByText('Delivery')).toBeTruthy()
+    expect(screen.getByText(/^Delivery, due/)).toBeTruthy()
     expect(screen.getByText('Building 1, Road 2')).toBeTruthy()
     expect(screen.getByText('Urgent charges (incl. VAT)')).toBeTruthy()
-    expect(screen.getByText(/Urgent charge for this order/)).toBeTruthy()
+    expect(screen.getByText('+ 10.000 urgent')).toBeTruthy()
   })
   beforeEach(() => {
     navigateMock.mockClear()
   })
 
-  it('opens a separate resend preview without editing the invoice', () => {
+  it('opens a separate resend preview without editing the invoice', async () => {
     renderPage(DETAIL)
     expect(screen.queryByText('Preview manual_resend for inv-1')).toBeNull()
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Resend invoice via WhatsApp' }),
-    )
+    fireEvent.click(await menuItem('Send on WhatsApp'))
     expect(screen.getByText('Preview manual_resend for inv-1')).toBeTruthy()
     expect(navigateMock).not.toHaveBeenCalled()
   })
@@ -213,53 +249,121 @@ describe('InvoiceDetailPage', () => {
     expect(screen.queryByText(/Manama Main Branch/)).toBeTruthy()
   })
 
-  it('shows the promised target date next to the creation moment', () => {
+  it('shows where and when the garments are due', () => {
     renderPage(DETAIL)
 
-    expect(screen.queryByText(/Target/)).toBeTruthy()
+    expect(
+      screen.getByText('Pickup at Manama Main Branch, due Aug 4, 2026'),
+    ).toBeTruthy()
   })
 
-  it('lists every line with its specification and type', () => {
+  it('lists every line, keeping the design details folded away', () => {
     renderPage(DETAIL)
 
-    expect(screen.queryByText('Japanese Toray Cotton')).toBeTruthy()
-    expect(screen.queryByText('Thobe: Saudi · Collar: Classic')).toBeTruthy()
-    expect(screen.queryByText('Tailoring')).toBeTruthy()
-    expect(screen.queryByText('Gift card GC-2026-A1')).toBeTruthy()
-    expect(screen.queryByText('Gift Card')).toBeTruthy()
+    expect(screen.getByText('Japanese Toray Cotton')).toBeTruthy()
+    expect(screen.getByText('Gift card GC-2026-A1')).toBeTruthy()
+    expect(screen.queryByText('Thobe: Saudi · Collar: Classic')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show design details' }))
+    expect(screen.getByText('Thobe: Saudi · Collar: Classic')).toBeTruthy()
   })
 
-  it('shows the VAT rate and the balance still owed', () => {
+  it('shows each garment’s order number and production status', () => {
+    renderPage(DETAIL, CONTEXT, [
+      {
+        id: 'order-1',
+        orderNumber: 118,
+        status: 'pending',
+        outcome: 'active',
+        currentStage: 'Stitching',
+        stages: [{ name: 'Cutting', status: 'done' }],
+        invoiceDate: DETAIL.date,
+        collectedAt: null,
+      },
+    ])
+    expect(screen.getByText('ORD-118')).toBeTruthy()
+    expect(screen.getByText('Stitching')).toBeTruthy()
+  })
+
+  it('leads with the balance still owed and folds the VAT breakdown', () => {
     renderPage(DETAIL)
 
-    const summary = screen.getByRole('region', { name: 'Invoice Summary' })
+    const card = screen.getByRole('region', { name: 'Balance due' })
+    expect(card.textContent).toContain('BHD 240.000')
     const row = (label: string) =>
-      within(summary).getByText(label).closest('div')!.querySelector('dd')!
+      within(card).getByText(label).closest('div')!.querySelector('dd')!
         .textContent
-    expect(row('Total without VAT')).toBe('BHD 272.730')
-    expect(row('VAT (10%)')).toBe('BHD 27.270')
-    expect(row('Total incl. VAT')).toBe('BHD 300.000')
-    expect(row('Balance due')).toBe('BHD 240.000')
-    const breakdown = within(summary)
+    expect(row('Total')).toBe('300.000')
+    expect(row('Includes 10% VAT')).toBe('27.270')
+    expect(row('Total without VAT')).toBe('272.730')
+    expect(row('Gift cards sold')).toBe('200.000')
+    const breakdown = within(card)
       .getByText('Price breakdown')
       .closest('details')!
     expect(breakdown.open).toBe(false)
-    fireEvent.click(within(summary).getByText('Price breakdown'))
-    expect(breakdown.open).toBe(true)
-    expect(screen.queryByText('VAT (10%)')).toBeTruthy()
-    expect(screen.queryByText('Gift cards sold')).toBeTruthy()
-    expect(screen.queryByText('Balance due')).toBeTruthy()
+    const payments = within(card).getByRole('list', {
+      name: 'Payments and refunds',
+    })
+    expect(payments.textContent).toContain('benefit')
+    expect(payments.textContent).toContain('−60.000')
   })
 
-  it('lists the payment history with method and amount', () => {
+  it('puts one next step forward as the garments move along', async () => {
+    const stage = (values: Partial<InvoiceDetail>) =>
+      renderPage({ ...DETAIL, ...values })
+    const { unmount } = stage({
+      orderCount: 3,
+      readinessStatus: 'partially_ready',
+      readyOrderCount: 1,
+      pendingOrderCount: 2,
+    })
+    expect(screen.getByText('1 of 3 garments ready')).toBeTruthy()
+    expect(
+      screen.getByRole('button', { name: 'Mark 2 remaining ready' }),
+    ).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Mark collected' })).toBeNull()
+    expect(await menuItem('Mark collected')).toBeTruthy()
+    unmount()
+
+    stage({ readinessStatus: 'ready', readyOrderCount: 1 })
+    expect(screen.queryByRole('button', { name: /ready$/ })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Mark collected' }))
+    expect(
+      screen.getByRole('heading', { name: 'Mark Invoice Collected' }),
+    ).toBeTruthy()
+  })
+
+  it('offers the pickup notice beside the progress once a garment is ready', () => {
+    const { unmount } = renderPage({
+      ...DETAIL,
+      readinessStatus: 'partially_ready',
+      readyOrderCount: 1,
+      pendingOrderCount: 1,
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Notify customer' }))
+    expect(screen.getByText('Preview invoice_ready for inv-1')).toBeTruthy()
+    unmount()
+
+    renderPage({
+      ...DETAIL,
+      collectionMethod: 'delivery',
+      readinessStatus: 'ready',
+    })
+    expect(screen.queryByRole('button', { name: 'Notify customer' })).toBeNull()
+  })
+
+  it('hides steps the user’s role cannot take', () => {
+    vi.mocked(useAuth).mockReturnValue({
+      ...useAuth(),
+      user: { id: 'p', name: 'P', email: '', roles: ['inventory'] },
+    })
     renderPage(DETAIL)
-
-    expect(screen.queryByText('Payments & Refunds')).toBeTruthy()
-    expect(screen.queryByText('benefit')).toBeTruthy()
-    expect(screen.queryByText('Invoice payment')).toBeTruthy()
+    vi.mocked(useAuth).mockReset()
+    expect(screen.queryByRole('button', { name: 'Mark ready' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Record payment' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'More actions' })).toBeNull()
   })
 
-  it('places pending gift-card refunds in payment history even without external payment entries', () => {
+  it('offers a pending refund even without external payment entries', () => {
     renderPage(
       {
         ...DETAIL,
@@ -291,21 +395,15 @@ describe('InvoiceDetailPage', () => {
         },
       },
     )
-    const credits = screen.getByRole('region', {
-      name: 'Returns & Cancellations',
-    })
-    const history = screen.getByRole('region', { name: 'Payments & Refunds' })
-    expect(
-      within(credits).queryByRole('button', { name: 'Refund Pending Credit' }),
-    ).toBeNull()
+    const card = screen.getByRole('region', { name: 'Refund due' })
     fireEvent.click(
-      within(history).getByRole('button', { name: 'Refund Pending Credit' }),
+      within(card).getByRole('button', { name: 'Refund Pending Credit' }),
     )
     expect(screen.getByRole('dialog')).toBeTruthy()
     expect(screen.getByRole('heading', { name: 'Record Refund' })).toBeTruthy()
   })
 
-  it('keeps the original sale and shows adjusted totals with negative refunds in payment history', () => {
+  it('keeps the original sale and shows credits and refunds that add up to it', () => {
     renderPage(
       {
         ...DETAIL,
@@ -373,31 +471,24 @@ describe('InvoiceDetailPage', () => {
         ],
       },
     )
-    const refundBreakdown = screen
-      .getByText('Refund breakdown')
-      .closest('details')!
-    expect(refundBreakdown.open).toBe(false)
-    fireEvent.click(screen.getByText('Refund breakdown'))
-    expect(refundBreakdown.open).toBe(true)
-    for (const label of [
-      'Total incl. VAT',
-      'After credits',
-      'Net paid (all methods)',
-    ]) {
-      const row = screen.getByText(label).parentElement!
-      expect(row.textContent).toMatch(
-        label === 'Total incl. VAT' ? /100\.000/ : /70\.000/,
-      )
-    }
-    const history = screen.getByRole('table', { name: 'Payments and refunds' })
-    const rows = within(history).getAllByRole('row')
-    expect(rows[1].textContent).toContain('Gift card GC-1')
-    expect(rows[1].textContent).toMatch(/-BHD\s*20\.000/)
-    expect(rows[2].textContent).toContain('Payment')
-    expect(rows[3].textContent).toContain('Wrong size')
-    expect(rows[3].textContent).toMatch(/-BHD\s*10\.000/)
-    expect(rows[1].textContent).toContain(STAFF_USER.name)
-    expect(rows[3].textContent).toContain(STAFF_USER.name)
+    const card = screen.getByRole('region', { name: 'Paid in full' })
+    const amount = (label: string) =>
+      within(card).getByText(label).parentElement!.querySelector('dd')!
+        .textContent
+    expect(amount('Total')).toBe('100.000')
+    expect(amount('Return credits')).toBe('−30.000')
+    expect(amount('After credits')).toBe('70.000')
+    expect(amount('Net paid (all methods)')).toBe('70.000')
+    const rows = within(
+      within(card).getByRole('list', { name: 'Payments and refunds' }),
+    ).getAllByRole('listitem')
+    expect(rows[0].textContent).toContain('GC-1')
+    expect(rows[0].textContent).toContain('+20.000')
+    expect(rows[1].textContent).toContain('−60.000')
+    expect(rows[2].textContent).toContain('Wrong size')
+    expect(rows[2].textContent).toContain('+10.000')
+    expect(rows[0].textContent).toContain(STAFF_USER.name)
+    expect(rows[2].textContent).toContain(STAFF_USER.name)
     const credits = screen.getByRole('region', {
       name: 'Returns & Cancellations',
     })
@@ -411,42 +502,27 @@ describe('InvoiceDetailPage', () => {
         .getByRole('link', { name: 'View refund payments' })
         .getAttribute('href'),
     ).toBe('#refund-r2')
-    expect(document.getElementById('refund-r2')).toBe(rows[1])
+    expect(document.getElementById('refund-r2')).toBe(rows[0])
     expect(screen.queryByText('return-1')).toBeNull()
     expect(screen.queryByText(STAFF_USER.id)).toBeNull()
   })
 
-  it('shows collection separately from payment and still allows editing with an advance taken', () => {
-    renderPage({ ...DETAIL, collected: false })
-
-    expect(screen.queryByText('Pending collection')).toBeTruthy()
-    expect(screen.queryByText('Partially paid')).toBeTruthy()
-    expect(
-      screen.getByRole('button', { name: 'Edit' }).hasAttribute('disabled'),
-    ).toBe(false)
-  })
-
-  it('marks a collected invoice collected and leaves edit validation to saving', () => {
-    renderPage({
-      ...DETAIL,
-      collected: true,
+  it.each([
+    ['with an advance taken', { collected: false }],
+    ['once collected', { collected: true, collectedOrderCount: 1 }],
+    [
+      'for a retail-only sale',
+      { collected: true, orderCount: 0, lines: [DETAIL.lines[1]] },
+    ],
+  ])('allows editing %s', async (_, values) => {
+    renderPage({ ...DETAIL, ...values })
+    const edit = await menuItem('Edit invoice')
+    expect(edit.hasAttribute('data-disabled')).toBe(false)
+    fireEvent.click(edit)
+    expect(navigateMock).toHaveBeenCalledWith({
+      to: '/invoices/$invoiceId/edit',
+      params: { invoiceId: 'inv-1' },
     })
-
-    expect(screen.queryByText('Collection complete')).toBeTruthy()
-    expect(
-      screen.getByRole('button', { name: 'Edit' }).hasAttribute('disabled'),
-    ).toBe(false)
-  })
-
-  it('allows editing a retail-only invoice', () => {
-    renderPage({
-      ...DETAIL,
-      collected: true,
-      lines: [DETAIL.lines[1]],
-    })
-    expect(
-      screen.getByRole('button', { name: 'Edit' }).hasAttribute('disabled'),
-    ).toBe(false)
   })
 
   it('keeps family members sharing a phone visible in the customer summary', () => {
@@ -478,11 +554,10 @@ describe('InvoiceDetailPage', () => {
     expect(screen.getByText('C-24')).toBeTruthy()
   })
 
-  it('protects the original sale after a return even when its credit was zero', () => {
+  it('protects the original sale after a return even when its credit was zero', async () => {
     renderPage({ ...DETAIL, collected: false, hasAdjustments: true })
-    expect(
-      screen.getByRole('button', { name: 'Edit' }).hasAttribute('disabled'),
-    ).toBe(true)
+    const edit = await menuItem('Edit (has returns)')
+    expect(edit.hasAttribute('data-disabled')).toBe(true)
   })
 
   it('waits for the line items rather than rendering an empty invoice', () => {
@@ -495,19 +570,18 @@ describe('InvoiceDetailPage', () => {
   it("sends a tailoring line to that order's detail page", () => {
     renderPage(DETAIL)
 
-    fireEvent.click(screen.getByText('Japanese Toray Cotton'))
-
-    expect(navigateMock).toHaveBeenCalledWith({
-      to: '/orders/$orderId',
-      params: { orderId: 'order-1' },
-    })
+    expect(
+      screen
+        .getByRole('link', { name: 'Japanese Toray Cotton' })
+        .getAttribute('href'),
+    ).toBe('/orders/order-1')
   })
 
-  it('does not wire up a click for a gift card line, which has no order', () => {
+  it('does not link a gift card line, which has no order', () => {
     renderPage(DETAIL)
 
-    fireEvent.click(screen.getByText('Gift card GC-2026-A1'))
-
-    expect(navigateMock).not.toHaveBeenCalled()
+    expect(
+      screen.queryByRole('link', { name: 'Gift card GC-2026-A1' }),
+    ).toBeNull()
   })
 })

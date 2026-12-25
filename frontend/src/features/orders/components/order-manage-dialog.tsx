@@ -85,7 +85,6 @@ function OrderManageSession({
                   <ReadinessControls
                     id={order.id}
                     invoiceId={order.invoiceId}
-                    scope="orders"
                     collectionMethod={order.collectionMethod}
                     status={order.status}
                     readyAt={order.readyAt}

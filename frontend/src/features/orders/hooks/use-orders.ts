@@ -21,11 +21,15 @@ const toOrder = (order: OrderResponse): Order => ({
   collectedAt: order.collectedAt ? new Date(order.collectedAt) : null,
 })
 
-export function useOrders(searchParams: URLSearchParams) {
+export function useOrders(
+  searchParams: URLSearchParams,
+  { enabled }: { enabled?: boolean } = {},
+) {
   return useListQuery<OrderResponse, Order>({
     endpoint: ENDPOINT,
     queryKey: QUERY_KEY,
     searchParams,
     select: toOrder,
+    enabled,
   })
 }

@@ -27,61 +27,54 @@ import { ReturnDialog } from './return-dialog'
 import { useCreateRefund, useReturns } from '../hooks/use-returns'
 import {
   createRefundForm,
-  eligibleLines,
   refundLimit,
   refundSchema,
 } from '../lib/return-schema'
 import type { CreateRefundInput, ReturnContext } from '../types/returns'
 
-export function ReturnsPanel({ invoiceId }: { invoiceId: string }) {
-  const { data, isLoading, isError, refetch } = useReturns(invoiceId)
-  const [dialog, setDialog] = useState<'return' | null>(null)
+/**
+ * The invoice's returns and cancellations, plus the dialog that records one.
+ * Takes no space until there is something to show; the page's menu opens the
+ * dialog.
+ */
+export function ReturnsPanel({
+  invoiceId,
+  dialogOpen,
+  onDialogClose,
+}: {
+  invoiceId: string
+  dialogOpen: boolean
+  onDialogClose: () => void
+}) {
+  const { data, isError, refetch } = useReturns(invoiceId)
+  if (!isError && !data) return null
 
   return (
-    <section className="space-y-3" aria-labelledby="returns-heading">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="returns-heading" className="text-sm font-semibold">
-          Returns & Cancellations
-        </h2>
-        {data && (
-          <div className="flex gap-2">
-            <PermissionGuard method="POST" path="/invoices/:id/returns">
-              <Button
-                variant="outline"
-                disabled={eligibleLines(data.lines).length === 0}
-                onClick={() => setDialog('return')}
-              >
-                Return & Refund
+    <>
+      {data && dialogOpen && (
+        <ReturnDialog
+          invoiceId={invoiceId}
+          context={data}
+          onClose={onDialogClose}
+        />
+      )}
+      {(isError || data.returns.length > 0) && (
+        <section
+          className="space-y-3 rounded-xl border bg-card px-5 py-4 shadow-sm"
+          aria-labelledby="returns-heading"
+        >
+          <h2 id="returns-heading" className="text-base font-semibold">
+            Returns & Cancellations
+          </h2>
+          {isError && (
+            <div className="text-sm text-destructive" role="alert">
+              Could not load returns.{' '}
+              <Button variant="outline" onClick={() => void refetch()}>
+                Retry
               </Button>
-            </PermissionGuard>
-          </div>
-        )}
-      </div>
-      {isLoading && (
-        <p className="text-sm text-muted-foreground">
-          Loading return history...
-        </p>
-      )}
-      {isError && (
-        <div className="text-sm text-destructive" role="alert">
-          Could not load returns.{' '}
-          <Button variant="outline" onClick={() => void refetch()}>
-            Retry
-          </Button>
-        </div>
-      )}
-      {data && (
-        <>
-          <p className="text-sm text-muted-foreground">
-            Return / cancellation credits:{' '}
-            {money(data.settlement.amountCredited)}
-          </p>
-          {data.returns.length === 0 && (
-            <p className="text-sm text-muted-foreground">
-              No returns or cancellations recorded.
-            </p>
+            </div>
           )}
-          {data.returns.map((entry) => {
+          {data?.returns.map((entry) => {
             const firstRefund = data.refunds.find(
               (refund) => refund.adjustmentId === entry.id,
             )
@@ -129,16 +122,9 @@ export function ReturnsPanel({ invoiceId }: { invoiceId: string }) {
               </article>
             )
           })}
-          {dialog === 'return' && (
-            <ReturnDialog
-              invoiceId={invoiceId}
-              context={data}
-              onClose={() => setDialog(null)}
-            />
-          )}
-        </>
+        </section>
       )}
-    </section>
+    </>
   )
 }
 

@@ -30,10 +30,13 @@ export function RowActions({
   items,
   className,
   align = 'end',
+  label = 'Actions',
 }: {
   items: RowActionItem[]
   className?: string
   align?: 'start' | 'end' | 'center'
+  /** The trigger's accessible name. */
+  label?: string
 }) {
   const { user } = useAuth()
   const allowedItems = items.filter(
@@ -50,7 +53,7 @@ export function RowActions({
           'inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/30',
           className,
         )}
-        aria-label="Actions"
+        aria-label={label}
       >
         <MoreHorizontalIcon className="h-4 w-4" />
       </DropdownMenuTrigger>

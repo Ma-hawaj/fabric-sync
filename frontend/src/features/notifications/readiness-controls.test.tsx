@@ -62,7 +62,6 @@ describe('readiness notification lifecycle', () => {
         <ReadinessControls
           id="order-1"
           invoiceId="invoice-1"
-          scope="orders"
           status="ready"
           readyAt="2026-10-24T09:00:00Z"
           readyBy={STAFF_USER.id}
@@ -103,20 +102,20 @@ describe('readiness notification lifecycle', () => {
         mutations: { retry: false },
       },
     })
-    const controls = (status: string) => (
+    // The page keeps the dialog mounted while its invoice turns ready.
+    const page = (open: boolean) => (
       <QueryClientProvider client={client}>
-        <ReadinessControls
-          id="invoice-1"
-          invoiceId="invoice-1"
-          scope="invoices"
-          status={status}
+        <MarkReadyDialog
+          target={
+            open
+              ? { id: 'invoice-1', invoiceId: 'invoice-1', scope: 'invoices' }
+              : null
+          }
+          onClose={() => {}}
         />
       </QueryClientProvider>
     )
-    const { rerender } = render(controls('partially_ready'))
-    fireEvent.click(
-      screen.getByRole('button', { name: 'Mark remaining orders ready' }),
-    )
+    const { rerender } = render(page(true))
     expect(
       screen.getByRole<HTMLButtonElement>('button', { name: 'Confirm ready' })
         .disabled,
@@ -127,6 +126,8 @@ describe('readiness notification lifecycle', () => {
       }),
     )
     fireEvent.click(screen.getByRole('button', { name: 'Confirm ready' }))
+    await waitFor(() => expect(apiClient.post).toHaveBeenCalled())
+    rerender(page(false))
     await screen.findByRole('heading', {
       name: 'Ready for pickup — notify customers',
     })
@@ -134,7 +135,7 @@ describe('readiness notification lifecycle', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /Ahmed/ }))
     await screen.findByText(/0 unique mobiles selected/)
 
-    rerender(controls('ready'))
+    rerender(page(false))
     await waitFor(() =>
       expect(
         screen.getByRole<HTMLButtonElement>('button', {
@@ -172,7 +173,6 @@ describe('readiness notification lifecycle', () => {
         <ReadinessControls
           id="order-1"
           invoiceId="invoice-1"
-          scope="orders"
           status="in_progress"
           collectionMethod="delivery"
         />
@@ -223,7 +223,6 @@ describe('readiness notification lifecycle', () => {
           <ReadinessControls
             id="order-1"
             invoiceId="invoice-1"
-            scope="orders"
             status={status}
           />
         </QueryClientProvider>
@@ -294,15 +293,12 @@ describe('readiness notification lifecycle', () => {
     })
     render(
       <QueryClientProvider client={client}>
-        <ReadinessControls
-          id="invoice-1"
-          invoiceId="invoice-1"
-          scope="invoices"
-          status="partially_ready"
-        />
+        <ReadinessControls id="order-1" invoiceId="invoice-1" status="ready" />
       </QueryClientProvider>,
     )
-    fireEvent.click(screen.getByRole('button', { name: 'Notify ready orders' }))
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Notify ready for pickup' }),
+    )
     await screen.findByRole('heading', {
       name: 'Some orders ready for pickup — notify customers',
     })
@@ -317,12 +313,7 @@ describe('readiness notification lifecycle', () => {
     const client = new QueryClient()
     const { rerender } = render(
       <QueryClientProvider client={client}>
-        <ReadinessControls
-          id="order-1"
-          invoiceId="invoice-1"
-          scope="orders"
-          status="ready"
-        />
+        <ReadinessControls id="order-1" invoiceId="invoice-1" status="ready" />
       </QueryClientProvider>,
     )
     expect(
@@ -333,7 +324,6 @@ describe('readiness notification lifecycle', () => {
         <ReadinessControls
           id="order-1"
           invoiceId="invoice-1"
-          scope="orders"
           status="ready"
           collectionMethod="delivery"
         />

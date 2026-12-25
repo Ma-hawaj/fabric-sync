@@ -2,12 +2,13 @@
 
 Invoices and order readiness are saved independently of notifications. Creation
 opens a preview, successful edits offer an updated-invoice resend preview, and
-invoice detail/list actions offer **Resend invoice via WhatsApp**. Marking the
+the invoice list's row menu (**Resend invoice via WhatsApp**) and the invoice
+page's menu (**Send on WhatsApp**) send it on request. Marking the
 last uncollected order ready offers the pickup preview with a filled order-ready
 card. Closing or skipping a preview does not undo the saved invoice or readiness.
 
 A pickup notice can also go out **before every order is ready** — for an urgent
-garment finished ahead of the rest. **Notify ready orders** on a partially ready
+garment finished ahead of the rest. **Notify customer** on a partially ready
 invoice (or **Notify ready for pickup** on a ready order) opens the same preview,
 but the card lists only the ready orders' customers and measurements and adds a
 **Ready Garments** field ("1 of 3"), only the
@@ -496,12 +497,14 @@ Send commits the approved recipient selection and queues one delivery per
 unique mobile. A Postgres-backed worker claims jobs across application
 instances. Notification history distinguishes queued, provider-accepted,
 delivered/read, failed, and uncertain results. Accepted does not mean delivered.
-The invoice page shows the latest invoice and pickup notification statuses;
-**View history** expands one entry per approved content version. Resending
+The invoice page's **Activity** list has one entry per approved content version,
+among the invoice's other events, newest first. It opens on the newest three
+entries and always includes a latest message that failed or is uncertain;
+**Show all** lists the rest. Resending
 unchanged content updates that entry's latest status and send count. Its
 **Delivery details** retains every approved send, with recipient results under
 each send. Earlier versions are read-only; resend is available from the latest
-invoice and pickup entries and always previews the current invoice content.
+invoice, pickup and repair entries and always previews the current invoice content.
 The server rejects older resend links and a preview superseded by another send.
 Opening, changing recipients, refreshing, or closing a preview adds no delivery
 history. The history timestamp is the latest Send approval for that version.

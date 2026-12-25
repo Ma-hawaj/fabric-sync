@@ -8,8 +8,8 @@ import {
 } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
-import { NotificationHistory } from './notification-history'
-import type { NotificationHistoryRow } from './types'
+import { InvoiceActivity } from './invoice-activity'
+import type { NotificationHistoryRow } from '@/features/notifications/types'
 
 vi.mock('@/lib/api', () => ({
   apiClient: { get: vi.fn(), post: vi.fn(), delete: vi.fn() },
@@ -41,14 +41,15 @@ function mount(rows: NotificationHistoryRow[]) {
     defaultOptions: { queries: { retry: false } },
   })
   client.setQueryData(['notifications', 'invoice-1'], rows)
+  client.setQueryData(['invoices', 'invoice-1', 'history'], [])
   return render(
     <QueryClientProvider client={client}>
-      <NotificationHistory invoiceId="invoice-1" />
+      <InvoiceActivity invoiceId="invoice-1" />
     </QueryClientProvider>,
   )
 }
 
-describe('compact notification history', () => {
+describe('WhatsApp messages in the invoice activity', () => {
   it('keeps each repair separate from the invoice pickup summary', () => {
     mount([
       row('repair-two', {
@@ -63,10 +64,10 @@ describe('compact notification history', () => {
       }),
       row('pickup', { kind: 'invoice_ready', deliveredCount: 1 }),
     ])
-    const pickup = screen.getByText('Ready for pickup').parentElement!
+    const pickup = screen.getByText('Ready for pickup notice').parentElement!
     expect(within(pickup).getByText('1 delivered')).toBeTruthy()
     expect(within(pickup).queryByText('1 failed')).toBeNull()
-    expect(screen.getAllByText('Repair ready')).toHaveLength(2)
+    expect(screen.getAllByText('Repair ready notice')).toHaveLength(2)
     expect(screen.getByText('1 failed')).toBeTruthy()
     expect(screen.getByText('1 queued')).toBeTruthy()
   })
@@ -75,7 +76,7 @@ describe('compact notification history', () => {
     vi.mocked(apiClient.delete).mockResolvedValue({})
   })
 
-  it('shows the latest invoice and pickup results and loads delivery details only on demand', async () => {
+  it('offers a resend on the latest messages only and loads delivery details only on demand', async () => {
     mount([
       row('latest-invoice', { deliveredCount: 1 }),
       row('latest-ready', { kind: 'invoice_ready', queuedCount: 1 }),
@@ -83,13 +84,9 @@ describe('compact notification history', () => {
     ])
     expect(screen.getByText('1 delivered')).toBeTruthy()
     expect(screen.getByText('1 queued')).toBeTruthy()
-    expect(screen.queryByText('Updated invoice')).toBeNull()
-    expect(screen.queryByText('1 failed')).toBeNull()
-    expect(screen.queryByText('Delivery details')).toBeNull()
-    expect(apiClient.get).not.toHaveBeenCalled()
-
-    fireEvent.click(screen.getByText('View history (3)'))
-    await screen.findByText('Updated invoice')
+    expect(
+      screen.getAllByRole('button', { name: 'Preview resend' }),
+    ).toHaveLength(2)
     expect(apiClient.get).not.toHaveBeenCalled()
     vi.mocked(apiClient.get).mockResolvedValueOnce({
       data: [row('old-invoice', { failedCount: 1 })],
@@ -115,7 +112,9 @@ describe('compact notification history', () => {
         ],
       },
     })
-    const olderEntry = screen.getByText('Updated invoice').parentElement!
+    const olderEntry = screen.getByText(
+      'Updated invoice message',
+    ).parentElement!
     fireEvent.click(within(olderEntry).getByText('Delivery details'))
     await screen.findByText('Send 1')
     expect(
@@ -134,10 +133,9 @@ describe('compact notification history', () => {
     expect(screen.queryByText(/Excluded customer/)).toBeNull()
   })
 
-  it('shows an empty summary without a history list when no send has been approved', () => {
+  it('shows no messages when no send has been approved', () => {
     mount([])
-    expect(screen.getAllByText('Not sent')).toHaveLength(2)
-    expect(screen.queryByText(/View history/)).toBeNull()
+    expect(screen.getByText('No activity recorded.')).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Preview resend' })).toBeNull()
   })
 
@@ -250,9 +248,7 @@ describe('compact notification history', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Send via WhatsApp' }))
     await screen.findByText('1 queued')
     fireEvent.click(screen.getByText('Close', { selector: 'button' }))
-    expect(screen.getByText('View history (1)')).toBeTruthy()
-    fireEvent.click(screen.getByText('View history (1)'))
-    await screen.findByText('2 sends')
+    await screen.findByText(/2 sends/)
     expect(screen.getAllByText('Delivery details')).toHaveLength(1)
     fireEvent.click(screen.getByText('Delivery details'))
     await screen.findByText('Send 2')
@@ -261,5 +257,24 @@ describe('compact notification history', () => {
     expect(
       screen.getAllByRole('button', { name: 'Preview resend' }),
     ).toHaveLength(1)
+  })
+
+  it('keeps the latest failed message in view when older activity is folded', () => {
+    const day = (n: number) => `2026-10-2${n}T10:00:00Z`
+    mount([
+      row('r3', { kind: 'invoice_ready', repairId: 'c', createdAt: day(5) }),
+      row('r2', { kind: 'invoice_ready', repairId: 'b', createdAt: day(4) }),
+      row('r1', { kind: 'invoice_ready', repairId: 'a', createdAt: day(3) }),
+      row('pickup', {
+        kind: 'invoice_ready',
+        createdAt: day(2),
+        deliveredCount: 1,
+      }),
+      row('invoice', { createdAt: day(1), failedCount: 1 }),
+    ])
+    expect(screen.getByText('1 failed')).toBeTruthy()
+    expect(screen.queryByText('1 delivered')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show all 5' }))
+    expect(screen.getByText('1 delivered')).toBeTruthy()
   })
 })

@@ -193,15 +193,14 @@ interface Props {
   collectionMethod?: string
   id: string
   invoiceId: string
-  scope: 'orders' | 'invoices'
   status: string
   readyAt?: string | null
   readyBy?: string | null
 }
+/** An order's readiness buttons: mark ready, notify the customer, reopen. */
 export function ReadinessControls({
   id,
   invoiceId,
-  scope,
   status,
   readyAt,
   readyBy,
@@ -216,11 +215,9 @@ export function ReadinessControls({
   const [reopenOpen, setReopenOpen] = useState(false)
   const [reason, setReason] = useState('')
   const [notify, setNotify] = useState(false)
-  const reopening = scope === 'orders' && status === 'ready'
+  const reopening = status === 'ready'
   const mutation = useChangeReadiness()
-  if (
-    !canAccess(user, 'POST', `/${scope}/:id/${reopening ? 'reopen' : 'ready'}`)
-  )
+  if (!canAccess(user, 'POST', `/orders/:id/${reopening ? 'reopen' : 'ready'}`))
     return null
   if (status === 'collected' || status === 'not_applicable') return null
   const notificationDialog = (
@@ -231,27 +228,18 @@ export function ReadinessControls({
       onClose={() => setNotify(false)}
     />
   )
-  if (scope === 'invoices' && status === 'ready' && !canNotify) return null
-  if (scope === 'invoices' && status === 'ready')
-    return (
-      <>
-        {notificationDialog}
-        <Button variant="outline" onClick={() => setNotify(true)}>
-          Notify ready for pickup
-        </Button>
-      </>
-    )
   // A pickup notice can go out before every order is ready (an urgent
   // garment ahead of the rest); it covers only the orders already ready.
-  const notifyEarly =
-    canNotify &&
-    ((scope === 'invoices' && status === 'partially_ready') ||
-      (scope === 'orders' && status === 'ready'))
+  const notifyEarly = canNotify && status === 'ready'
   return (
     <>
       {notificationDialog}
       <MarkReadyDialog
-        target={readyOpen ? { id, invoiceId, scope, collectionMethod } : null}
+        target={
+          readyOpen
+            ? { id, invoiceId, scope: 'orders', collectionMethod }
+            : null
+        }
         onClose={() => setReadyOpen(false)}
         onBecameReady={() => canNotify && setNotify(true)}
       />
@@ -264,17 +252,11 @@ export function ReadinessControls({
           } else setReadyOpen(true)
         }}
       >
-        {reopening
-          ? 'Reopen production'
-          : scope === 'invoices'
-            ? 'Mark remaining orders ready'
-            : `Mark ready for ${fulfilment}`}
+        {reopening ? 'Reopen production' : `Mark ready for ${fulfilment}`}
       </Button>
       {notifyEarly && (
         <Button variant="outline" onClick={() => setNotify(true)}>
-          {scope === 'invoices'
-            ? 'Notify ready orders'
-            : 'Notify ready for pickup'}
+          Notify ready for pickup
         </Button>
       )}
       {readyAt && (

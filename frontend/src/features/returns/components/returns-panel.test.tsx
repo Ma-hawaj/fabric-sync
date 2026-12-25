@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -8,6 +9,21 @@ import { typeSearchText } from '@/lib/test-events'
 import { CONTEXT, PRODUCT } from '../test-fixtures'
 import type { CreateReturnInput, ReturnContext } from '../types/returns'
 import { ReturnsPanel } from './returns-panel'
+
+/** Stands in for the invoice page, whose menu opens the dialog. */
+function Harness() {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button onClick={() => setOpen(true)}>Return & Refund</button>
+      <ReturnsPanel
+        invoiceId="invoice-1"
+        dialogOpen={open}
+        onDialogClose={() => setOpen(false)}
+      />
+    </>
+  )
+}
 
 function renderPanel(context: ReturnContext = CONTEXT) {
   const client = new QueryClient({
@@ -56,7 +72,7 @@ function renderPanel(context: ReturnContext = CONTEXT) {
   )
   render(
     <QueryClientProvider client={client}>
-      <ReturnsPanel invoiceId="invoice-1" />
+      <Harness />
     </QueryClientProvider>,
   )
   return client
@@ -254,20 +270,9 @@ describe('ReturnsPanel', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
-  it('disables returns for uncollected goods and leaves deferred refunds to payment history', () => {
-    renderPanel({
-      ...CONTEXT,
-      lines: [{ ...PRODUCT, collected: false }],
-      settlement: { ...CONTEXT.settlement, refundDue: 0 },
-    })
-    expect(
-      screen
-        .getByRole('button', { name: 'Return & Refund' })
-        .hasAttribute('disabled'),
-    ).toBe(true)
-    expect(
-      screen.queryByRole('button', { name: 'Refund Pending Credit' }),
-    ).toBeNull()
+  it('takes no space until a return is recorded', () => {
+    renderPanel()
+    expect(screen.queryByRole('region')).toBeNull()
   })
 
   it('submits the selected quantity and restock choice and refreshes affected data', async () => {
