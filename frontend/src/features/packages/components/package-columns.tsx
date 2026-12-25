@@ -105,28 +105,39 @@ export const getPackageColumns = (
       header: 'Actions',
       enablePinning: true,
       cell: ({ row }) => (
-        <PermissionGuard method="PATCH" path="/packages/:id">
-          <RowActions
-            items={[
-              {
-                label: 'Edit',
-                icon: PencilIcon,
-                render: (
-                  <Link
-                    to="/packages/$packageId/edit"
-                    params={{ packageId: row.original.id }}
-                  />
-                ),
-              },
-              {
-                label: row.original.isActive ? 'Deactivate' : 'Activate',
-                icon: PowerIcon,
-                disabled: isToggling,
-                onClick: () => onToggleActive(row.original),
-              },
-            ]}
-          />
-        </PermissionGuard>
+        <RowActions
+          groups={[
+            {
+              label: 'View & Edit',
+              items: [
+                {
+                  label: 'Edit Package',
+                  permission: { method: 'PATCH', path: '/packages/:id' },
+                  icon: PencilIcon,
+                  render: (
+                    <Link
+                      to="/packages/$packageId/edit"
+                      params={{ packageId: row.original.id }}
+                    />
+                  ),
+                },
+              ],
+            },
+            {
+              label: 'Status',
+              items: [
+                {
+                  label: row.original.isActive ? 'Deactivate' : 'Activate',
+                  permission: { method: 'PATCH', path: '/packages/:id' },
+                  icon: PowerIcon,
+                  disabled: isToggling,
+                  destructive: row.original.isActive,
+                  onClick: () => onToggleActive(row.original),
+                },
+              ],
+            },
+          ]}
+        />
       ),
     },
   ])

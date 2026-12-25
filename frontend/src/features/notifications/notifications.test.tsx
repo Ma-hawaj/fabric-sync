@@ -204,7 +204,7 @@ describe('notification attention queue', () => {
     vi.mocked(apiClient.post).mockResolvedValue({ data: undefined })
     mount([row('invoice-42')])
     fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: "Don't send" }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: "Don't Send" }))
     await waitFor(() =>
       expect(apiClient.post).toHaveBeenCalledWith(
         '/notifications/requests/request-invoice-42/dismissal',
@@ -223,7 +223,7 @@ describe('notification attention queue', () => {
       }),
     ])
     fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
-    expect(screen.queryByRole('menuitem', { name: "Don't send" })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: "Don't Send" })).toBeNull()
   })
 
   it('restores a dismissed notification from history', async () => {
@@ -239,9 +239,9 @@ describe('notification attention queue', () => {
     )
     expect(screen.getByText('Dismissed')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Actions' }))
-    expect(screen.queryByRole('menuitem', { name: "Don't send" })).toBeNull()
+    expect(screen.queryByRole('menuitem', { name: "Don't Send" })).toBeNull()
     fireEvent.click(
-      await screen.findByRole('menuitem', { name: 'Restore to queue' }),
+      await screen.findByRole('menuitem', { name: 'Restore to Queue' }),
     )
     await waitFor(() =>
       expect(apiClient.delete).toHaveBeenCalledWith(

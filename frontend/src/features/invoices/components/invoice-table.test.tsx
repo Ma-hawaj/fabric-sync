@@ -114,18 +114,8 @@ const orders = [
     productionLocation: null,
   },
 ].map((order) => ({ ...order, stages: [], currentStage: null, repairs: [] }))
-const columns = getInvoiceColumns(
-  [],
-  [],
-  [],
-  vi.fn(),
-  vi.fn(),
-  vi.fn(),
-  vi.fn(),
-  vi.fn(),
-)
-const onManageOrder = vi.fn()
-const onCollectOrder = vi.fn()
+const columns = getInvoiceColumns([], [], [], vi.fn())
+const onOrderAction = vi.fn()
 function InvoiceTable({ data = [invoice] }: { data?: Invoice[] }) {
   const table = useReactTable({
     data,
@@ -142,8 +132,7 @@ function InvoiceTable({ data = [invoice] }: { data?: Invoice[] }) {
       renderExpandedRow={(row) => (
         <InvoiceOrderBreakdown
           invoiceId={row.original.id}
-          onManageOrder={onManageOrder}
-          onCollectOrder={onCollectOrder}
+          onOrderAction={onOrderAction}
         />
       )}
     />
@@ -184,8 +173,7 @@ describe('Invoice table', () => {
     vi.mocked(apiClient.get).mockImplementation(
       apiGetMock({ '/orders': orders }),
     )
-    onManageOrder.mockClear()
-    onCollectOrder.mockClear()
+    onOrderAction.mockClear()
   })
   it('keeps one invoice row with paired, stacked customer names and phones', () => {
     renderTable()
@@ -220,12 +208,14 @@ describe('Invoice table', () => {
     ).toBeTruthy()
     expect(screen.getByRole('menuitem', { name: 'Export PDF' })).toBeTruthy()
     fireEvent.click(screen.getByRole('menuitem', { name: 'Manage Order' }))
-    expect(onManageOrder).toHaveBeenCalledWith(
+    expect(onOrderAction).toHaveBeenCalledWith(
+      'manage',
       expect.objectContaining({ id: 'a2' }),
     )
     fireEvent.click(orderRow.getByRole('button', { name: 'Actions' }))
     fireEvent.click(screen.getByRole('menuitem', { name: 'Mark Collected' }))
-    expect(onCollectOrder).toHaveBeenCalledWith(
+    expect(onOrderAction).toHaveBeenCalledWith(
+      'collect',
       expect.objectContaining({ id: 'a2' }),
     )
   })

@@ -1,9 +1,9 @@
 import { NotificationDialog } from '@/features/notifications/notification-dialog'
 import { MarkReadyDialog } from '@/features/notifications/readiness-controls'
-import type { MarkReadyTarget } from '@/features/notifications/readiness-controls'
+import { InvoiceAdjustmentDialog } from '@/features/returns/components/order-resolution-actions'
 import * as React from 'react'
 import { useState } from 'react'
-import { Link, useNavigate } from '@tanstack/react-router'
+import { Link } from '@tanstack/react-router'
 import { PlusIcon } from 'lucide-react'
 import { toast } from 'sonner'
 import { useDataTable } from '@/hooks/use-data-table'
@@ -11,12 +11,14 @@ import { Button } from '@/components/ui/button'
 import { DataTable } from '@/components/data-table/data-table'
 import { DataTableAdvancedToolbar } from '@/components/data-table/data-table-advanced-toolbar'
 import { getInvoiceColumns } from './components/invoice-columns'
+import type { InvoiceAction } from './components/invoice-columns'
 import { InvoiceOrderBreakdown } from './components/invoice-order-breakdown'
 import { CollectInvoiceDialog } from './components/collect-invoice-dialog'
 import { RecordPaymentDialog } from './components/record-payment-dialog'
-import { OrderManageDialog } from '@/features/orders/components/order-manage-dialog'
-import { CollectOrderDialog } from '@/features/orders/components/collect-order-dialog'
-import type { Order } from '@/features/orders/types/orders'
+import {
+  OrderActionDialogs,
+  useOrderActions,
+} from '@/features/orders/components/order-action-dialogs'
 import { useListParams } from '@/hooks/use-list-params'
 import { useInvoices } from './hooks/use-invoices'
 import { useMaterials } from './hooks/use-materials'
@@ -25,29 +27,40 @@ import {
   orderReceivingLocations,
   productionLocations as productionLocationOptions,
 } from '@/features/locations/lib/location-filters'
-import { downloadInvoicePdf } from './lib/print-invoice'
+import { downloadInvoicePdf, printInvoiceDocument } from './lib/print-invoice'
 import type { Invoice } from './types/invoices'
 
 /** List invoices with merchandise-sales totals, transaction totals, and till actions. */
 export function InvoicesPage() {
-  const [collectInvoice, setCollectInvoice] = useState<Invoice | null>(null)
-  const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null)
-  const [orderAction, setOrderAction] = useState<
-    | { kind: 'manage'; orderId: string }
-    | { kind: 'collect'; order: Order }
-    | null
-  >(null)
-  const navigate = useNavigate()
-  const [resendId, setResendId] = useState<string | null>(null)
-  const [readyTarget, setReadyTarget] = useState<MarkReadyTarget | null>(null)
+  // The dialog a row's menu opened, on the invoice it was opened from.
+  const [open, setOpen] = useState<{
+    action: Exclude<InvoiceAction, 'export' | 'print'>
+    invoice: Invoice
+  } | null>(null)
+  const orderActions = useOrderActions()
 
-  const exportPdf = React.useCallback((invoice: Invoice) => {
-    toast.promise(downloadInvoicePdf(invoice.id), {
-      loading: 'Preparing the invoice...',
-      success: 'Invoice PDF downloaded.',
-      error: 'Could not prepare this invoice. Please try again.',
-    })
-  }, [])
+  const onAction = React.useCallback(
+    (action: InvoiceAction, invoice: Invoice) => {
+      if (action === 'export') {
+        toast.promise(downloadInvoicePdf(invoice.id), {
+          loading: 'Preparing the invoice...',
+          success: 'Invoice PDF downloaded.',
+          error: 'Could not prepare this invoice. Please try again.',
+        })
+      } else if (action === 'print') {
+        toast.promise(printInvoiceDocument(invoice.id), {
+          loading: 'Preparing the invoice...',
+          success: 'Print dialog opened.',
+          error: 'Could not prepare this invoice. Please try again.',
+        })
+      } else setOpen({ action, invoice })
+    },
+    [],
+  )
+  const close = () => setOpen(null)
+  const invoiceFor = (action: InvoiceAction) =>
+    open?.action === action ? open.invoice : null
+  const readyInvoice = invoiceFor('ready')
 
   // The materials filter offers every material, from its own query. Deriving
   // the options from the invoices on screen would, under server-side paging,
@@ -75,29 +88,9 @@ export function InvoicesPage() {
       names.map((name) => ({ label: name, value: name })),
       receiving,
       production,
-      setCollectInvoice,
-      (invoice) =>
-        void navigate({
-          to: '/invoices/$invoiceId',
-          params: { invoiceId: invoice.id },
-        }),
-      exportPdf,
-      (invoice) =>
-        void navigate({
-          to: '/invoices/$invoiceId/edit',
-          params: { invoiceId: invoice.id },
-        }),
-      setPaymentInvoice,
-      (invoice) => setResendId(invoice.id),
-      (invoice) =>
-        setReadyTarget({
-          id: invoice.id,
-          invoiceId: invoice.id,
-          scope: 'invoices',
-          collectionMethod: invoice.collectionMethod,
-        }),
+      onAction,
     )
-  }, [materials, locations, exportPdf, navigate])
+  }, [materials, locations, onAction])
 
   const { searchParams } = useListParams({ columns })
   const {
@@ -174,20 +167,7 @@ export function InvoicesPage() {
         renderExpandedRow={(row) => (
           <InvoiceOrderBreakdown
             invoiceId={row.original.id}
-            onManageOrder={(order) =>
-              setOrderAction({ kind: 'manage', orderId: order.id })
-            }
-            onCollectOrder={(order) =>
-              setOrderAction({ kind: 'collect', order })
-            }
-            onMarkOrderReady={(order) =>
-              setReadyTarget({
-                id: order.id,
-                invoiceId: order.invoiceId,
-                scope: 'orders',
-                collectionMethod: order.collectionMethod,
-              })
-            }
+            onOrderAction={orderActions.onAction}
           />
         )}
       >
@@ -198,35 +178,42 @@ export function InvoicesPage() {
         />
       </DataTable>
 
-      {orderAction?.kind === 'manage' && (
-        <OrderManageDialog
-          orderId={orderAction.orderId}
-          onOpenChange={(open) => !open && setOrderAction(null)}
-        />
-      )}
-      {orderAction?.kind === 'collect' && (
-        <CollectOrderDialog
-          order={orderAction.order}
-          onOpenChange={(open) => !open && setOrderAction(null)}
-        />
-      )}
+      <OrderActionDialogs
+        open={orderActions.open}
+        onClose={orderActions.onClose}
+      />
       <MarkReadyDialog
-        target={readyTarget}
-        onClose={() => setReadyTarget(null)}
+        target={
+          readyInvoice && {
+            id: readyInvoice.id,
+            invoiceId: readyInvoice.id,
+            scope: 'invoices',
+            collectionMethod: readyInvoice.collectionMethod,
+          }
+        }
+        onClose={close}
       />
       <NotificationDialog
-        invoiceId={resendId}
-        kind="manual_resend"
-        onClose={() => setResendId(null)}
+        invoiceId={(invoiceFor('send') ?? invoiceFor('notify'))?.id ?? null}
+        kind={open?.action === 'notify' ? 'invoice_ready' : 'manual_resend'}
+        onClose={close}
       />
       <CollectInvoiceDialog
-        invoice={collectInvoice}
-        onOpenChange={(open) => !open && setCollectInvoice(null)}
+        invoice={invoiceFor('collect')}
+        onOpenChange={(isOpen) => !isOpen && close()}
       />
       <RecordPaymentDialog
-        invoice={paymentInvoice}
-        onOpenChange={(open) => !open && setPaymentInvoice(null)}
+        invoice={invoiceFor('payment')}
+        onOpenChange={(isOpen) => !isOpen && close()}
       />
+      {(open?.action === 'return' || open?.action === 'refund') && (
+        <InvoiceAdjustmentDialog
+          key={`${open.invoice.id}:${open.action}`}
+          invoiceId={open.invoice.id}
+          action={open.action}
+          onClose={close}
+        />
+      )}
     </div>
   )
 }

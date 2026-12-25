@@ -41,7 +41,6 @@ type Target = OrderStageEntry | null
  */
 export function useStageMove(order: Order) {
   const mutation = useMoveOrder()
-  const { data: catalog } = useOrderStages()
   const [confirming, setConfirming] = useState<OrderStageEntry | null>(null)
   const label = `ORD-${order.orderNumber}`
 
@@ -116,13 +115,18 @@ export function useStageMove(order: Order) {
     requestMove,
     confirmDialog,
     isPending: mutation.isPending,
-    targets: moveTargets(order, catalog),
   }
 }
 
 export type StageMove = ReturnType<typeof useStageMove>
 
-/** The list of stages an order can be moved to, with what each move does. */
+/** The stages an order can be moved to, given the live catalog. */
+export function useMoveTargets(order: Order) {
+  const { data: catalog } = useOrderStages()
+  return moveTargets(order, catalog)
+}
+
+/** A button opening the list of stages an order can be moved to. */
 export function MoveStageMenu({
   order,
   move,
@@ -134,55 +138,72 @@ export function MoveStageMenu({
   trigger: ReactElement
   children: ReactNode
 }) {
-  const current = nextStage(order)
-
   return (
     <DropdownMenu>
       <DropdownMenuTrigger disabled={move.isPending} render={trigger}>
         {children}
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-72">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Move ORD-{order.orderNumber} to</DropdownMenuLabel>
-          {move.targets.map((stage) => {
-            const isCurrent = stage.stageId === current?.stageId
-            const Icon = isCurrent
-              ? MapPinIcon
-              : stage.status === 'pending'
-                ? CircleIcon
-                : CheckIcon
-            return (
-              <MoveItem
-                key={stage.stageId}
-                icon={<Icon />}
-                name={stage.name}
-                detail={
-                  isCurrent
-                    ? 'The order is here now.'
-                    : stageMoveSummary(
-                        planStageMove(order, stage.stageId),
-                        order,
-                      )
-                }
-                disabled={isCurrent}
-                onClick={() => move.requestMove(stage)}
-              />
-            )
-          })}
-        </DropdownMenuGroup>
-        {current && (
-          <>
-            <DropdownMenuSeparator />
-            <MoveItem
-              icon={<CheckCheckIcon />}
-              name="All stages done"
-              detail={stageMoveSummary(planStageMove(order, null), order)}
-              onClick={() => move.requestMove(null)}
-            />
-          </>
-        )}
+        <MoveStageItems order={order} move={move} />
       </DropdownMenuContent>
     </DropdownMenu>
+  )
+}
+
+/**
+ * The stages themselves, with what each move does. Also the row menu's "Move
+ * to Stage" submenu, which mounts it (and so asks for the catalog) only when
+ * opened.
+ */
+export function MoveStageItems({
+  order,
+  move,
+}: {
+  order: Order
+  move: StageMove
+}) {
+  const current = nextStage(order)
+  const targets = useMoveTargets(order)
+
+  return (
+    <>
+      <DropdownMenuGroup>
+        <DropdownMenuLabel>Move ORD-{order.orderNumber} to</DropdownMenuLabel>
+        {targets.map((stage) => {
+          const isCurrent = stage.stageId === current?.stageId
+          const Icon = isCurrent
+            ? MapPinIcon
+            : stage.status === 'pending'
+              ? CircleIcon
+              : CheckIcon
+          return (
+            <MoveItem
+              key={stage.stageId}
+              icon={<Icon />}
+              name={stage.name}
+              detail={
+                isCurrent
+                  ? 'The order is here now.'
+                  : stageMoveSummary(planStageMove(order, stage.stageId), order)
+              }
+              disabled={isCurrent}
+              onClick={() => move.requestMove(stage)}
+            />
+          )
+        })}
+      </DropdownMenuGroup>
+      {current && (
+        <>
+          <DropdownMenuSeparator />
+          <MoveItem
+            icon={<CheckCheckIcon />}
+            name="All stages done"
+            detail={stageMoveSummary(planStageMove(order, null), order)}
+            onClick={() => move.requestMove(null)}
+          />
+        </>
+      )}
+    </>
   )
 }
 

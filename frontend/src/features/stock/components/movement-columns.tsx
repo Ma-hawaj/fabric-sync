@@ -1,11 +1,13 @@
 import { Link } from '@tanstack/react-router'
+import { ClipboardListIcon, HistoryIcon, ReceiptTextIcon } from 'lucide-react'
 import { defineColumns } from '@/lib/define-columns'
 import { Badge } from '@/components/ui/badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
+import { RowActions } from '@/components/data-table/row-actions'
 import type { Location } from '@/features/locations/types/location'
 import { cn } from '@/lib/utils'
 import { STOCK_REASON_OPTIONS, stockReasonLabel } from '../data/stock-reasons'
-import { formatChange } from '../lib/stock-history'
+import { formatChange, stockHistorySearch } from '../lib/stock-history'
 import type { StockMovement } from '../types/stock'
 
 /** What a movement points back to, in the words staff use. */
@@ -253,5 +255,62 @@ export const getMovementColumns = (locations: Location[]) =>
       ),
       enableSorting: false,
       meta: { label: 'Note' },
+    },
+    {
+      id: 'actions',
+      size: 72,
+      meta: { label: 'Actions' },
+      header: 'Actions',
+      enablePinning: true,
+      cell: ({ row }) => {
+        const movement = row.original
+        return (
+          <RowActions
+            groups={[
+              {
+                label: 'View',
+                items: [
+                  {
+                    label: 'Item History',
+                    permission: { method: 'GET', path: '/stock-movements' },
+                    icon: HistoryIcon,
+                    render: (
+                      <Link
+                        to="/stock-movements"
+                        search={stockHistorySearch({
+                          id: movement.itemId,
+                          name: movement.itemName,
+                        })}
+                      />
+                    ),
+                  },
+                  movement.invoiceId !== null && {
+                    label: 'View Invoice',
+                    permission: { method: 'GET', path: '/invoices/:id' },
+                    icon: ReceiptTextIcon,
+                    render: (
+                      <Link
+                        to="/invoices/$invoiceId"
+                        params={{ invoiceId: movement.invoiceId }}
+                      />
+                    ),
+                  },
+                  movement.stocktakeId !== null && {
+                    label: 'View Stocktake',
+                    permission: { method: 'GET', path: '/stocktakes/:id' },
+                    icon: ClipboardListIcon,
+                    render: (
+                      <Link
+                        to="/stocktakes/$stocktakeId"
+                        params={{ stocktakeId: movement.stocktakeId }}
+                      />
+                    ),
+                  },
+                ],
+              },
+            ]}
+          />
+        )
+      },
     },
   ])

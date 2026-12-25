@@ -1,11 +1,12 @@
 import * as React from 'react'
-import { useState } from 'react'
 import { useDataTable } from '@/hooks/use-data-table'
 import { DataTable } from '@/components/data-table/data-table'
 import { DataTableAdvancedToolbar } from '@/components/data-table/data-table-advanced-toolbar'
 import { getOrderColumns } from './components/order-columns'
-import { CollectOrderDialog } from './components/collect-order-dialog'
-import { OrderManageDialog } from './components/order-manage-dialog'
+import {
+  OrderActionDialogs,
+  useOrderActions,
+} from './components/order-action-dialogs'
 import { OrderQuickFilters } from './components/order-quick-filters'
 import { useAllInventory } from '@/features/inventory/hooks/use-inventory'
 import { useOrderStages } from '@/features/order-stages/hooks/use-order-stages'
@@ -14,17 +15,12 @@ import {
   orderReceivingLocations,
   productionLocations as productionLocationOptions,
 } from '@/features/locations/lib/location-filters'
-import { MarkReadyDialog } from '@/features/notifications/readiness-controls'
-import type { MarkReadyTarget } from '@/features/notifications/readiness-controls'
 import { useListParams } from '@/hooks/use-list-params'
 import { useOrders } from './hooks/use-orders'
 import { COMPLETED, NOT_STARTED } from './lib/order-tracking'
-import type { Order } from './types/orders'
 
 export function OrdersPage() {
-  const [selectedOrder, setSelectedOrder] = useState<Order | null>(null)
-  const [managedOrderId, setManagedOrderId] = useState<string | null>(null)
-  const [readyTarget, setReadyTarget] = useState<MarkReadyTarget | null>(null)
+  const { onAction, open: openAction, onClose } = useOrderActions()
 
   // The material and stage filters come from their own whole-list queries.
   // Deriving the options from the orders on screen would, under server-side
@@ -62,17 +58,9 @@ export function OrdersPage() {
       ],
       receiving,
       production,
-      setSelectedOrder,
-      (order) => setManagedOrderId(order.id),
-      (order) =>
-        setReadyTarget({
-          id: order.id,
-          invoiceId: order.invoiceId,
-          scope: 'orders',
-          collectionMethod: order.collectionMethod,
-        }),
+      onAction,
     )
-  }, [materials, stages, locations])
+  }, [materials, stages, locations, onAction])
 
   const { searchParams } = useListParams({ columns })
   const {
@@ -131,18 +119,7 @@ export function OrdersPage() {
         />
       </DataTable>
 
-      <CollectOrderDialog
-        order={selectedOrder}
-        onOpenChange={(open) => !open && setSelectedOrder(null)}
-      />
-      <OrderManageDialog
-        orderId={managedOrderId}
-        onOpenChange={(open) => !open && setManagedOrderId(null)}
-      />
-      <MarkReadyDialog
-        target={readyTarget}
-        onClose={() => setReadyTarget(null)}
-      />
+      <OrderActionDialogs open={openAction} onClose={onClose} />
     </div>
   )
 }

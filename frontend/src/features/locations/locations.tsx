@@ -10,11 +10,17 @@ import { DataTable } from '@/components/data-table/data-table'
 import { DataTableAdvancedToolbar } from '@/components/data-table/data-table-advanced-toolbar'
 import { getLocationColumns } from './components/location-columns'
 import { useLocations } from './hooks/use-locations'
+import {
+  useChangeDefaultLocation,
+  useDefaultLocationId,
+} from './hooks/use-default-location'
 import { useUpdateLocation } from './hooks/use-update-location'
 import type { Location } from './types/location'
 
 export function LocationsPage() {
   const updateLocation = useUpdateLocation()
+  const defaultLocationId = useDefaultLocationId()
+  const changeDefault = useChangeDefaultLocation()
 
   const toggleActive = React.useCallback(
     (location: Location) => {
@@ -37,8 +43,14 @@ export function LocationsPage() {
   )
 
   const columns = React.useMemo(
-    () => getLocationColumns(toggleActive, updateLocation.isPending),
-    [toggleActive, updateLocation.isPending],
+    () =>
+      getLocationColumns(
+        toggleActive,
+        updateLocation.isPending,
+        defaultLocationId,
+        changeDefault,
+      ),
+    [toggleActive, updateLocation.isPending, defaultLocationId, changeDefault],
   )
 
   const { searchParams } = useListParams({ columns })

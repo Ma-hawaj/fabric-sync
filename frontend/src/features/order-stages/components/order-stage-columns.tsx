@@ -1,6 +1,6 @@
 import { PermissionGuard } from '@/components/permission-guard'
 import { Link } from '@tanstack/react-router'
-import { PencilIcon, PowerIcon } from 'lucide-react'
+import { PencilIcon, PowerIcon, ShirtIcon } from 'lucide-react'
 import type { ColumnDef } from '@tanstack/react-table'
 import { Badge } from '@/components/ui/badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
@@ -152,28 +152,46 @@ export const getOrderStageColumns = (
     cell: ({ row }) => {
       const stage = row.original
       return (
-        <PermissionGuard method="PATCH" path="/order-stages/:id">
-          <RowActions
-            items={[
-              {
-                label: 'Edit',
-                icon: PencilIcon,
-                render: (
-                  <Link
-                    to="/order-stages/$stageId/edit"
-                    params={{ stageId: stage.id }}
-                  />
-                ),
-              },
-              {
-                label: stage.isActive ? 'Retire' : 'Restore',
-                icon: PowerIcon,
-                disabled: isToggling,
-                onClick: () => onToggleActive(stage),
-              },
-            ]}
-          />
-        </PermissionGuard>
+        <RowActions
+          groups={[
+            {
+              label: 'View & Edit',
+              items: [
+                {
+                  label: 'Edit Stage',
+                  permission: { method: 'PATCH', path: '/order-stages/:id' },
+                  icon: PencilIcon,
+                  render: (
+                    <Link
+                      to="/order-stages/$stageId/edit"
+                      params={{ stageId: stage.id }}
+                    />
+                  ),
+                },
+                {
+                  // The orders whose current stage is this one.
+                  label: 'View Orders',
+                  permission: { method: 'GET', path: '/orders' },
+                  icon: ShirtIcon,
+                  render: <Link to="/orders" search={{ stage: stage.name }} />,
+                },
+              ],
+            },
+            {
+              label: 'Status',
+              items: [
+                {
+                  label: stage.isActive ? 'Retire' : 'Restore',
+                  permission: { method: 'PATCH', path: '/order-stages/:id' },
+                  icon: PowerIcon,
+                  disabled: isToggling,
+                  destructive: stage.isActive,
+                  onClick: () => onToggleActive(stage),
+                },
+              ],
+            },
+          ]}
+        />
       )
     },
   },
