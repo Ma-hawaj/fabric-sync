@@ -210,6 +210,8 @@ describe('role policy', () => {
         '/locations',
         '/design-options',
         '/pricing',
+        '/branch-closing',
+        '/branch-closing/status',
         '/gift-cards/by-code/CODE',
         '/me/preferences',
         '/invoices/1/edit',
@@ -225,6 +227,9 @@ describe('role policy', () => {
         '/customers',
         '/invoices/1/payments',
         '/invoices/1/collect',
+        '/branch-closing/openings',
+        '/branch-closing/expenses',
+        '/branch-closing/closures',
         '/gift-cards',
         '/gift-cards/1/send',
         '/invoices/1/notifications',
@@ -293,6 +298,9 @@ describe('role policy', () => {
         '/orders/1/cancel',
         '/orders/1/reopen',
         '/orders/1/undo-collection',
+        '/branch-closing/openings/1/corrections',
+        '/branch-closing/expenses/1/void',
+        '/branch-closing/closures/1/reopen',
         '/design-options',
       ],
     ],
@@ -351,5 +359,26 @@ describe('role policy', () => {
       expect(canAccess(principal('inventory'), method, path)).toBe(true)
       expect(canAccess(principal('sales'), method, path)).toBe(false)
     }
+  })
+})
+
+describe('branch closing', () => {
+  it('leaves undoing and settings to managers', () => {
+    for (const [method, path] of [
+      ['PATCH', '/branch-closing/settings'],
+      ['POST', '/branch-closing/openings/1/corrections'],
+      ['POST', '/branch-closing/expenses/1/void'],
+      ['POST', '/branch-closing/closures/1/reopen'],
+    ]) {
+      expect(canAccess(principal('sales'), method, path)).toBe(false)
+      expect(canAccess(principal('manager'), method, path)).toBe(true)
+    }
+  })
+
+  it('shows the page to sales staff and managers only', () => {
+    expect(canVisit(principal('sales'), '/branch-closing')).toBe(true)
+    expect(canVisit(principal('manager'), '/branch-closing')).toBe(true)
+    expect(canVisit(principal('production'), '/branch-closing')).toBe(false)
+    expect(canVisit(principal('inventory'), '/branch-closing')).toBe(false)
   })
 })

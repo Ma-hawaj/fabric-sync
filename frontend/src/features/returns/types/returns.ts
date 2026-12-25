@@ -57,6 +57,8 @@ export interface ReturnContext {
     amount: number
     paymentType: string
     giftCardCode: string | null
+    /** Where the money was handed back. */
+    branchName?: string | null
     adjustmentId: string | null
     createdAt: string
     createdBy: string
@@ -73,6 +75,8 @@ export interface CreateReturnInput {
     restockLocationId?: string | null
   }[]
   refund: RefundPlan
+  /** Whose drawer a refund came out of; null means the invoice's branch. */
+  branchId?: string | null
 }
 
 export interface CreateRefundInput {
@@ -80,11 +84,15 @@ export interface CreateRefundInput {
   amount: number
   paymentType: 'cash' | 'card' | 'benefit' | 'gift_card'
   giftCardId: string | null
+  branchId?: string | null
 }
 
 export type RefundPlan =
   | { timing: 'later' }
-  | { timing: 'now'; payments: Omit<CreateRefundInput, 'reason'>[] }
+  | {
+      timing: 'now'
+      payments: Omit<CreateRefundInput, 'reason' | 'branchId'>[]
+    }
 
 export interface CancellationDetails {
   orderId: string
@@ -110,4 +118,5 @@ export interface CreateCancellationInput {
   workChargeConfirmed: boolean
   unusedMaterialConfirmed: boolean
   refund: RefundPlan
+  branchId?: string | null
 }

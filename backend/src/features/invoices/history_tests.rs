@@ -252,7 +252,7 @@ async fn history_merges_payment_events(db: PgPool) {
     let (invoice, orders, _, _) = test_support::invoice(&db, 1, false).await;
     let state = test_support::state(db.clone(), None, None).await;
     let mut tx = db.begin().await.unwrap();
-    repository::insert_payment(&mut tx, invoice, None, 40.0, Some("cash"), "till")
+    repository::insert_payment(&mut tx, invoice, None, 40.0, Some("cash"), None, "till")
         .await
         .unwrap();
     tx.commit().await.unwrap();

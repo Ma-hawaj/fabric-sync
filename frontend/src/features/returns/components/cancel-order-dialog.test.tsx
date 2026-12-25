@@ -34,7 +34,7 @@ describe('cancellation dialog', () => {
       screen.getByLabelText('Unused fabric to restore (up to 3.5 m)'),
       { target: { value: '3.5' } },
     )
-    fireEvent.click(screen.getByRole('combobox'))
+    fireEvent.click(screen.getByRole('combobox', { name: /Refund method/ }))
     fireEvent.pointerDown(screen.getByRole('option', { name: 'Cash' }), {
       pointerType: 'mouse',
     })
@@ -44,6 +44,7 @@ describe('cancellation dialog', () => {
     )
     await waitFor(() => expect(post).toHaveBeenCalledOnce())
     expect(post).toHaveBeenCalledWith('/orders/order-1/cancel', {
+      branchId: null,
       requestId: expect.any(String),
       reason: 'Travel plans changed',
       retainedCharge: 0,

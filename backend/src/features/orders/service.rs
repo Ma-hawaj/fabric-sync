@@ -217,10 +217,12 @@ fn validate_receive_amount(amount: f64, payment_type: Option<PaymentType>) -> Re
 /// Takes money against a repair's invoice through the normal payment ledger,
 /// refusing more than what is still owed.
 async fn record_repair_payment(
+    state: &AppState,
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_id: Uuid,
     amount: f64,
     payment_type: Option<PaymentType>,
+    branch_id: Option<Uuid>,
     actor: &str,
 ) -> Result<(), AppError> {
     crate::features::invoices::repository::lock_invoice(tx, invoice_id)
@@ -234,12 +236,15 @@ async fn record_repair_payment(
         balance.net_amount_paid,
     )?;
     let payment = payment_type.expect("validated").as_str();
+    let branch =
+        crate::features::branch_closing::money_branch(state, tx, invoice_id, branch_id).await?;
     crate::features::invoices::repository::insert_payment(
         tx,
         invoice_id,
         None,
         amount,
         Some(payment),
+        branch,
         actor,
     )
     .await?;
@@ -713,6 +718,7 @@ pub async fn collect_order(
     order_id: Uuid,
     amount: f64,
     payment_type: Option<PaymentType>,
+    branch_id: Option<Uuid>,
     actor: &str,
 ) -> Result<OrderListItem, AppError> {
     if amount < 0.0 {
@@ -753,6 +759,9 @@ pub async fn collect_order(
 
     if amount > 0.0 {
         let payment_type = payment_type.expect("validated: payment type is set");
+        let branch =
+            crate::features::branch_closing::money_branch(state, &mut tx, invoice_id, branch_id)
+                .await?;
         let balance = crate::features::returns::repository::settlement(&mut tx, invoice_id).await?;
         crate::features::invoices::service::validate_payment_amount(
             amount,
@@ -766,6 +775,7 @@ pub async fn collect_order(
             Some(order_id),
             amount,
             Some(payment_type.as_str()),
+            branch,
             actor,
         )
         .await?;
@@ -1193,10 +1203,12 @@ pub async fn create_repairs(
     .await?;
     if input.amount_paid > 0.0 {
         record_repair_payment(
+            state,
             &mut tx,
             invoice.invoice_id,
             input.amount_paid,
             input.payment_type,
+            None,
             actor,
         )
         .await?;
@@ -1370,6 +1382,7 @@ pub async fn receive_repair(
     repair_id: Uuid,
     amount: f64,
     payment_type: Option<PaymentType>,
+    branch_id: Option<Uuid>,
     actor: &str,
 ) -> Result<OrderListItem, AppError> {
     validate_receive_amount(amount, payment_type)?;
@@ -1398,7 +1411,16 @@ pub async fn receive_repair(
 
     // Handover money goes through the repair invoice's own ledger.
     if amount > 0.0 {
-        record_repair_payment(&mut tx, locked.invoice_id, amount, payment_type, actor).await?;
+        record_repair_payment(
+            state,
+            &mut tx,
+            locked.invoice_id,
+            amount,
+            payment_type,
+            branch_id,
+            actor,
+        )
+        .await?;
     }
 
     let received_at = repair_received_time(RepairStatus::Received, Utc::now())
@@ -2398,6 +2420,7 @@ mod repair_collection_tests {
             garment_ids[0],
             40.0,
             Some(PaymentType::Cash),
+            None,
             "pickup-cashier",
         )
         .await
@@ -2406,6 +2429,7 @@ mod repair_collection_tests {
             &state,
             invoice,
             Some(PaymentType::Card),
+            None,
             "invoice-cashier",
         )
         .await
@@ -2482,6 +2506,7 @@ mod repair_collection_tests {
             &state,
             invoice_id,
             invoices::types::RecordPaymentInput {
+                branch_id: None,
                 request_id: Uuid::new_v4(),
                 amount: 20.0,
                 payment_type: PaymentType::Cash,
@@ -2491,7 +2516,7 @@ mod repair_collection_tests {
         )
         .await
         .unwrap();
-        collect_order(&state, order_id, 0.0, None, "staff")
+        collect_order(&state, order_id, 0.0, None, None, "staff")
             .await
             .unwrap();
         // A repair is for a garment the customer already has.
@@ -2519,7 +2544,7 @@ mod repair_collection_tests {
         )
         .await
         .unwrap();
-        receive_repair(&state, order_id, repair_id, 0.0, None, "test")
+        receive_repair(&state, order_id, repair_id, 0.0, None, None, "test")
             .await
             .unwrap();
         returns::service::create_return(
@@ -2621,6 +2646,7 @@ mod repair_collection_tests {
             repair_id,
             3.5,
             Some(PaymentType::Cash),
+            None,
             "test",
         )
         .await
@@ -2660,6 +2686,7 @@ mod repair_collection_tests {
                 repair_id,
                 5.0,
                 Some(PaymentType::Card),
+                None,
                 "test"
             )
             .await,
@@ -2867,6 +2894,7 @@ mod repair_invoice_tests {
             repair_id,
             5.0,
             Some(PaymentType::Cash),
+            None,
             "test",
         )
         .await
@@ -2912,6 +2940,7 @@ mod repair_invoice_tests {
             repair_id,
             11.0,
             Some(PaymentType::Cash),
+            None,
             "test",
         )
         .await
@@ -2946,6 +2975,7 @@ mod repair_invoice_tests {
             repair_id,
             11.0,
             Some(PaymentType::Cash),
+            None,
             "test",
         )
         .await
@@ -3278,6 +3308,7 @@ mod repair_invoice_tests {
                 repair_id,
                 12.0,
                 Some(PaymentType::Cash),
+                None,
                 "test"
             )
             .await,
@@ -3289,6 +3320,7 @@ mod repair_invoice_tests {
             repair_id,
             11.0,
             Some(PaymentType::Card),
+            None,
             "test",
         )
         .await
@@ -3343,6 +3375,7 @@ mod repair_invoice_tests {
             repair_id,
             5.0,
             Some(PaymentType::Cash),
+            None,
             "test",
         )
         .await

@@ -74,7 +74,15 @@ pub async fn collect_order(
             AppError::Unauthorized("a user identity is required to record a collection".into())
         })?;
     Ok(Json(
-        service::collect_order(&state, order_id, input.amount, input.payment_type, actor).await?,
+        service::collect_order(
+            &state,
+            order_id,
+            input.amount,
+            input.payment_type,
+            input.branch_id,
+            actor,
+        )
+        .await?,
     ))
 }
 
@@ -212,6 +220,7 @@ pub async fn receive_repair(
             repair_id,
             input.amount,
             input.payment_type,
+            input.branch_id,
             actor,
         )
         .await?,

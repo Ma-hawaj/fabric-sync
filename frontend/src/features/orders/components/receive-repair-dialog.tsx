@@ -10,6 +10,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import {
+  TakenAtField,
+  useTakenAt,
+} from '@/features/branch-closing/components/taken-at-field'
+import { branchDayMessage } from '@/features/branch-closing/lib/branch-day'
 import { CURRENCY } from '@/lib/currency'
 import { useReceiveRepair } from '../hooks/use-receive-repair'
 import { parsePaidAmount, RepairPaymentFields } from './repair-payment-fields'
@@ -32,6 +37,7 @@ export function ReceiveRepairDialog({
   const receiveRepair = useReceiveRepair()
   const [amount, setAmount] = useState('')
   const [paymentType, setPaymentType] = useState<PaymentType | ''>('')
+  const takenAt = useTakenAt()
 
   // Prefill with what is still owed on the repair invoice (VAT included) —
   // staff collecting for the repair usually take exactly that, and a free
@@ -39,6 +45,7 @@ export function ReceiveRepairDialog({
   React.useEffect(() => {
     setAmount(repair && repair.balanceDue > 0 ? String(repair.balanceDue) : '')
     setPaymentType('')
+    takenAt.reset()
   }, [repair?.id])
 
   const {
@@ -62,6 +69,7 @@ export function ReceiveRepairDialog({
       repairId: repair.id,
       amount: parsedAmount,
       paymentType: needsMethod ? (paymentType as PaymentType) : null,
+      branchId: needsMethod ? takenAt.branchId : null,
     })
     toast.promise(pending, {
       loading: 'Marking repair collected...',
@@ -69,7 +77,9 @@ export function ReceiveRepairDialog({
         parsedAmount > 0
           ? 'Repair collected and payment recorded.'
           : 'Repair collected.',
-      error: 'Could not collect this repair. Please try again.',
+      error: (error) =>
+        branchDayMessage(error) ??
+        'Could not collect this repair. Please try again.',
     })
 
     try {
@@ -117,6 +127,9 @@ export function ReceiveRepairDialog({
               paymentType={paymentType}
               onPaymentTypeChange={setPaymentType}
             />
+            {needsMethod && (
+              <TakenAtField id="repair-taken-at" takenAt={takenAt} />
+            )}
 
             <p className="text-sm text-muted-foreground">
               Recorded as a payment on the repair invoice. Leave the amount

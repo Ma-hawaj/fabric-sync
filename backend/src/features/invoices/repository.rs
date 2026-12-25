@@ -845,19 +845,22 @@ pub async fn insert_payment(
     order_id: Option<Uuid>,
     amount: f64,
     payment_type: Option<&str>,
+    branch_id: Option<Uuid>,
     actor: &str,
 ) -> Result<InvoicePayment, sqlx::Error> {
     let row = sqlx::query!(
         r#"
-        INSERT INTO invoice_payments (invoice_id, order_id, amount, payment_type, recorded_by)
-        VALUES ($1, $2, $3::float8, $4, $5)
-        RETURNING id, amount::float8 AS "amount!", payment_type, paid_at, order_id, recorded_by
+        INSERT INTO invoice_payments (invoice_id, order_id, amount, payment_type, recorded_by, branch_id)
+        VALUES ($1, $2, $3::float8, $4, $5, $6)
+        RETURNING id, amount::float8 AS "amount!", payment_type, paid_at, order_id, recorded_by,
+               branch_id, (SELECT b.name FROM branch b WHERE b.id = invoice_payments.branch_id) AS "branch_name?"
         "#,
         invoice_id,
         order_id,
         amount,
         payment_type,
         actor,
+        branch_id,
     )
     .fetch_one(&mut **tx)
     .await?;
@@ -869,6 +872,8 @@ pub async fn insert_payment(
         paid_at: row.paid_at,
         order_id: row.order_id,
         recorded_by: row.recorded_by,
+        branch_id: row.branch_id,
+        branch_name: row.branch_name,
     })
 }
 
@@ -881,6 +886,7 @@ pub async fn previous_payment_request(
     let row = sqlx::query!(
         r#"
         SELECT id, amount::float8 AS "amount!", payment_type, paid_at, order_id, recorded_by,
+               branch_id, (SELECT b.name FROM branch b WHERE b.id = invoice_payments.branch_id) AS "branch_name?",
                request_hash AS "request_hash!"
         FROM invoice_payments WHERE invoice_id = $1 AND request_id = $2
         "#,
@@ -898,6 +904,8 @@ pub async fn previous_payment_request(
                 paid_at: row.paid_at,
                 order_id: row.order_id,
                 recorded_by: row.recorded_by,
+                branch_id: row.branch_id,
+                branch_name: row.branch_name,
             },
             row.request_hash,
         )
@@ -908,15 +916,17 @@ pub async fn insert_requested_payment(
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_id: Uuid,
     input: &RecordPaymentInput,
+    branch_id: Option<Uuid>,
     hash: &[u8],
     actor: &str,
 ) -> Result<InvoicePayment, sqlx::Error> {
     sqlx::query_as!(
         InvoicePayment,
         r#"
-        INSERT INTO invoice_payments (invoice_id, order_id, amount, payment_type, request_id, request_hash, recorded_by)
-        VALUES ($1, $2, $3::float8, $4, $5, $6, $7)
-        RETURNING id, amount::float8 AS "amount!", payment_type, paid_at, order_id, recorded_by
+        INSERT INTO invoice_payments (invoice_id, order_id, amount, payment_type, request_id, request_hash, recorded_by, branch_id)
+        VALUES ($1, $2, $3::float8, $4, $5, $6, $7, $8)
+        RETURNING id, amount::float8 AS "amount!", payment_type, paid_at, order_id, recorded_by,
+               branch_id, (SELECT b.name FROM branch b WHERE b.id = invoice_payments.branch_id) AS "branch_name?"
         "#,
         invoice_id,
         input.order_id,
@@ -925,6 +935,7 @@ pub async fn insert_requested_payment(
         input.request_id,
         hash,
         actor,
+        branch_id,
     )
     .fetch_one(&mut **tx)
     .await
@@ -940,6 +951,7 @@ pub async fn lock_payment(
     let row = sqlx::query!(
         r#"
         SELECT id, amount::float8 AS "amount!", payment_type, paid_at, order_id, recorded_by,
+               branch_id, (SELECT b.name FROM branch b WHERE b.id = invoice_payments.branch_id) AS "branch_name?",
                request_id
         FROM invoice_payments
         WHERE id = $1 AND invoice_id = $2
@@ -959,13 +971,15 @@ pub async fn lock_payment(
                 paid_at: row.paid_at,
                 order_id: row.order_id,
                 recorded_by: row.recorded_by,
+                branch_id: row.branch_id,
+                branch_name: row.branch_name,
             },
             row.request_id,
         )
     }))
 }
 
-/// Rewrites a payment's amount and method in place. `paid_at`, the pickup it
+/// Rewrites a payment's amount, method and branch in place. `paid_at`, the pickup it
 /// was attributed to and who took it are kept: a correction fixes what was
 /// entered, not when or by whom the money was taken.
 pub async fn update_payment(
@@ -973,18 +987,21 @@ pub async fn update_payment(
     payment_id: Uuid,
     amount: f64,
     payment_type: Option<&str>,
+    branch_id: Option<Uuid>,
 ) -> Result<InvoicePayment, sqlx::Error> {
     sqlx::query_as!(
         InvoicePayment,
         r#"
         UPDATE invoice_payments
-        SET amount = $2::float8, payment_type = $3
+        SET amount = $2::float8, payment_type = $3, branch_id = $4
         WHERE id = $1
-        RETURNING id, amount::float8 AS "amount!", payment_type, paid_at, order_id, recorded_by
+        RETURNING id, amount::float8 AS "amount!", payment_type, paid_at, order_id, recorded_by,
+               branch_id, (SELECT b.name FROM branch b WHERE b.id = invoice_payments.branch_id) AS "branch_name?"
         "#,
         payment_id,
         amount,
         payment_type,
+        branch_id,
     )
     .fetch_one(&mut **tx)
     .await
@@ -1015,13 +1032,13 @@ pub async fn insert_payment_correction(
         INSERT INTO invoice_payment_corrections (
             invoice_id, payment_id, action, amount_before, amount_after,
             payment_type_before, payment_type_after, request_id, reason, actor,
-            paid_at, order_id, recorded_by, occurred_at
+            paid_at, order_id, recorded_by, branch_id_before, branch_id_after, occurred_at
         )
         -- clock_timestamp(), not the default now(): now() is when the
         -- transaction began, before it waited for the invoice lock, so a
         -- correction that queued behind another would be dated before it.
         VALUES ($1, $2, $3, $4::float8, $5::float8, $6, $7, $8, $9, $10, $11, $12, $13,
-                clock_timestamp())
+                $14, $15, clock_timestamp())
         "#,
         invoice_id,
         before.id,
@@ -1036,6 +1053,8 @@ pub async fn insert_payment_correction(
         before.paid_at,
         before.order_id,
         before.recorded_by.as_deref(),
+        before.branch_id,
+        after.and_then(|payment| payment.branch_id),
     )
     .execute(&mut **tx)
     .await?;
@@ -1073,7 +1092,10 @@ pub async fn list_payment_corrections(
         SELECT id, payment_id, action,
                amount_before::float8 AS "amount_before!",
                amount_after::float8 AS "amount_after?",
-               payment_type_before, payment_type_after, reason, actor, occurred_at,
+               payment_type_before, payment_type_after,
+               (SELECT name FROM branch WHERE id = branch_id_before) AS "branch_before?",
+               (SELECT name FROM branch WHERE id = branch_id_after) AS "branch_after?",
+               reason, actor, occurred_at,
                paid_at, order_id, recorded_by
         FROM invoice_payment_corrections
         WHERE invoice_id = $1
@@ -1094,7 +1116,8 @@ pub async fn list_payments(
     sqlx::query_as!(
         InvoicePayment,
         r#"
-        SELECT id, amount::float8 AS "amount!", payment_type, paid_at, order_id, recorded_by
+        SELECT id, amount::float8 AS "amount!", payment_type, paid_at, order_id, recorded_by,
+               branch_id, (SELECT b.name FROM branch b WHERE b.id = invoice_payments.branch_id) AS "branch_name?"
         FROM invoice_payments
         WHERE invoice_id = $1
         ORDER BY paid_at, id
@@ -1738,7 +1761,8 @@ pub(crate) async fn fetch_invoice_edit_conn(
     let payments = sqlx::query_as!(
         InvoicePayment,
         r#"
-        SELECT id, amount::float8 AS "amount!", payment_type, paid_at, order_id, recorded_by
+        SELECT id, amount::float8 AS "amount!", payment_type, paid_at, order_id, recorded_by,
+               branch_id, (SELECT b.name FROM branch b WHERE b.id = invoice_payments.branch_id) AS "branch_name?"
         FROM invoice_payments
         WHERE invoice_id = $1
         ORDER BY paid_at, id

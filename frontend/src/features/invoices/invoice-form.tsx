@@ -2,6 +2,7 @@ import { SendGiftCardDialog } from '@/features/gift-cards/components/send-gift-c
 import { NotificationDialog } from '@/features/notifications/notification-dialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useForm } from '@tanstack/react-form'
+import { BranchDayNotice } from '@/features/branch-closing/components/branch-day-notice'
 import { useNavigate } from '@tanstack/react-router'
 import {
   BoxesIcon,
@@ -650,6 +651,13 @@ export function InvoiceForm({
                 paymentsLocked={editing}
                 redemptionDate={redemptionDate}
               >
+                {!editing && (
+                  <form.Subscribe
+                    selector={(state) => state.values.issuingBranch}
+                  >
+                    {(branchId) => <BranchDayNotice branchId={branchId} />}
+                  </form.Subscribe>
+                )}
                 <form.Subscribe
                   selector={(state) =>
                     [state.submissionAttempts, state.isValid] as const

@@ -20,6 +20,11 @@ import {
 } from '@/components/ui/select'
 import { Field, FieldError } from '@/components/ui/field'
 import { NumberField } from '@/components/form/fields'
+import {
+  TakenAtField,
+  useTakenAt,
+} from '@/features/branch-closing/components/taken-at-field'
+import { branchDayMessage } from '@/features/branch-closing/lib/branch-day'
 import { CURRENCY } from '@/lib/currency'
 import { ApiError } from '@/lib/api'
 import { useRecordPayment } from '../hooks/use-record-payment'
@@ -60,6 +65,8 @@ export function RecordPaymentDialog({
 }
 
 function paymentFailure(error: unknown): string {
+  const branchDay = branchDayMessage(error)
+  if (branchDay) return branchDay
   if (error instanceof ApiError && error.status === 409) {
     return 'This payment may already be recorded. Refresh the payment history before trying again.'
   }
@@ -78,6 +85,7 @@ function RecordPaymentSession({
   // an unchanged, idempotent retry when the current balance is already zero.
   const [invoice] = useState(liveInvoice)
   const recordPayment = useRecordPayment()
+  const takenAt = useTakenAt()
 
   const form = useForm({
     defaultValues: {
@@ -94,6 +102,7 @@ function RecordPaymentSession({
         invoiceId: invoice.id,
         amount: value.amount,
         paymentType: value.paymentType,
+        branchId: takenAt.branchId,
       })
       toast.promise(pending, {
         loading: 'Recording payment...',
@@ -196,6 +205,8 @@ function RecordPaymentSession({
                 </Field>
               )}
             </form.Field>
+
+            <TakenAtField id="payment-taken-at" takenAt={takenAt} />
 
             <p className="text-sm text-muted-foreground">
               Collects money without collecting any order — the garments stay

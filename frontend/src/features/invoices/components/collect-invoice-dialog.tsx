@@ -18,6 +18,11 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import {
+  TakenAtField,
+  useTakenAt,
+} from '@/features/branch-closing/components/taken-at-field'
+import { branchDayMessage } from '@/features/branch-closing/lib/branch-day'
 import { CURRENCY } from '@/lib/currency'
 import { useCollectInvoice } from '../hooks/use-collect-invoice'
 import type { Invoice, PaymentType } from '../types/invoices'
@@ -45,9 +50,11 @@ export function CollectInvoiceDialog({
 }: CollectInvoiceDialogProps) {
   const collectInvoice = useCollectInvoice()
   const [paymentType, setPaymentType] = useState<PaymentType | ''>('')
+  const takenAt = useTakenAt()
 
   React.useEffect(() => {
     setPaymentType('')
+    takenAt.reset()
   }, [invoice?.id])
 
   // No money changes hands when nothing is left to pay — the method picker
@@ -62,13 +69,16 @@ export function CollectInvoiceDialog({
     const pending = collectInvoice.mutateAsync({
       invoiceId: invoice.id,
       paymentType: needsPayment ? (paymentType as PaymentType) : null,
+      branchId: needsPayment ? takenAt.branchId : null,
     })
     toast.promise(pending, {
       loading: 'Marking invoice collected...',
       success: needsPayment
         ? 'Invoice marked collected and settled.'
         : 'Invoice marked collected.',
-      error: 'Could not update this invoice. Please try again.',
+      error: (error) =>
+        branchDayMessage(error) ??
+        'Could not update this invoice. Please try again.',
     })
 
     try {
@@ -163,6 +173,9 @@ export function CollectInvoiceDialog({
                   </SelectContent>
                 </Select>
               </div>
+            )}
+            {needsPayment && (
+              <TakenAtField id="invoice-taken-at" takenAt={takenAt} />
             )}
 
             <DialogFooter>

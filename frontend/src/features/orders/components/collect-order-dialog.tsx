@@ -20,6 +20,11 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Field, FieldError } from '@/components/ui/field'
+import {
+  TakenAtField,
+  useTakenAt,
+} from '@/features/branch-closing/components/taken-at-field'
+import { branchDayMessage } from '@/features/branch-closing/lib/branch-day'
 import { CURRENCY } from '@/lib/currency'
 import { useCollectOrder } from '../hooks/use-collect-order'
 import type { Order, PaymentType } from '../types/orders'
@@ -48,6 +53,7 @@ export function CollectOrderDialog({
   const collectOrder = useCollectOrder()
   const [amount, setAmount] = useState('')
   const [paymentType, setPaymentType] = useState<PaymentType | ''>('')
+  const takenAt = useTakenAt()
 
   // Prefill this pickup with the whole remaining balance — staff collecting
   // the last order usually settle everything, and a partial pickup just edits
@@ -59,6 +65,7 @@ export function CollectOrderDialog({
         : '',
     )
     setPaymentType('')
+    takenAt.reset()
   }, [order?.id])
 
   const parsedAmount = amount === '' ? 0 : Number(amount)
@@ -82,6 +89,7 @@ export function CollectOrderDialog({
       orderId: order.id,
       amount: parsedAmount,
       paymentType: needsMethod ? (paymentType as PaymentType) : null,
+      branchId: needsMethod ? takenAt.branchId : null,
     })
     toast.promise(pending, {
       loading: 'Marking order collected...',
@@ -89,7 +97,9 @@ export function CollectOrderDialog({
         parsedAmount > 0
           ? 'Order marked collected and payment recorded.'
           : 'Order marked collected.',
-      error: 'Could not update this order. Please try again.',
+      error: (error) =>
+        branchDayMessage(error) ??
+        'Could not update this order. Please try again.',
     })
 
     try {
@@ -185,6 +195,9 @@ export function CollectOrderDialog({
                   </SelectContent>
                 </Select>
               </div>
+            )}
+            {needsMethod && (
+              <TakenAtField id="pickup-taken-at" takenAt={takenAt} />
             )}
 
             <p className="text-sm text-muted-foreground">

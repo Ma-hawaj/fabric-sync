@@ -6,6 +6,8 @@ interface CollectInvoiceInput {
   invoiceId: string
   /** Omitted when nothing is left to pay — collecting a paid invoice takes no money. */
   paymentType: PaymentType | null
+  /** Whose drawer it went into; null means the invoice's branch. */
+  branchId: string | null
 }
 
 interface CollectedInvoice {
@@ -20,10 +22,11 @@ interface CollectedInvoice {
 async function collectInvoice({
   invoiceId,
   paymentType,
+  branchId,
 }: CollectInvoiceInput): Promise<CollectedInvoice> {
   const { data } = await apiClient.post<CollectedInvoice>(
     `/invoices/${invoiceId}/collect`,
-    { paymentType },
+    { paymentType, branchId },
   )
   return data
 }

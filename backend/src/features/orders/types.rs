@@ -349,6 +349,9 @@ pub struct CollectOrderInput {
     pub amount: f64,
     #[serde(default)]
     pub payment_type: Option<PaymentType>,
+    /// Whose drawer the money goes through. Omitted, the invoice's own branch.
+    #[serde(default)]
+    pub branch_id: Option<Uuid>,
 }
 
 /// Only the production location is editable on an order; everything else is
@@ -466,6 +469,9 @@ pub struct ReceiveRepairInput {
     pub amount: f64,
     #[serde(default)]
     pub payment_type: Option<PaymentType>,
+    /// Whose drawer the money goes through. Omitted, the invoice's own branch.
+    #[serde(default)]
+    pub branch_id: Option<Uuid>,
 }
 
 /// Body for `PUT /orders/:id/repairs/:repairId/measurement` — records the

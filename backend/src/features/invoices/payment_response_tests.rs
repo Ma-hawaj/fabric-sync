@@ -20,6 +20,7 @@ async fn record_payment_returns_exact_stored_cents(db: PgPool) {
             &state,
             invoice_id,
             RecordPaymentInput {
+                branch_id: None,
                 request_id: Uuid::new_v4(),
                 amount: submitted,
                 payment_type: PaymentType::Cash,
@@ -63,6 +64,7 @@ async fn collect_invoice_returns_exact_stored_cents(db: PgPool) {
         &state,
         invoice_id,
         RecordPaymentInput {
+            branch_id: None,
             request_id: Uuid::new_v4(),
             amount: 0.1,
             payment_type: PaymentType::Cash,
@@ -73,9 +75,10 @@ async fn collect_invoice_returns_exact_stored_cents(db: PgPool) {
     .await
     .unwrap();
 
-    let result = service::collect_invoice(&state, invoice_id, Some(PaymentType::Card), "staff")
-        .await
-        .unwrap();
+    let result =
+        service::collect_invoice(&state, invoice_id, Some(PaymentType::Card), None, "staff")
+            .await
+            .unwrap();
     let detail = service::get_invoice(&state, invoice_id).await.unwrap();
     assert_eq!(result.amount_paid, 0.3);
     assert_eq!(result.amount_paid, detail.totals.amount_paid);

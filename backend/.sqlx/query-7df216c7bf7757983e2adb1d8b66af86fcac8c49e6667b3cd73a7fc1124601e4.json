@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH span AS (\n            SELECT MIN(business_date) AS first_day,\n                   MIN(business_date)::timestamp AT TIME ZONE $2 AS starts,\n                   $3::date::timestamp AT TIME ZONE $2 AS ends\n            FROM branch_cash_openings WHERE branch_id = $1\n        ), days AS (\n            SELECT business_date AS day FROM branch_cash_openings WHERE branch_id = $1\n            UNION SELECT business_date FROM branch_expenses\n                  WHERE branch_id = $1 AND voided_at IS NULL\n            UNION SELECT (invoice_date AT TIME ZONE $2)::date FROM invoices, span\n                  WHERE COALESCE(issuing_branch_id, branch_id) = $1\n                    AND invoice_date >= starts AND invoice_date < ends\n            UNION SELECT (paid_at AT TIME ZONE $2)::date FROM invoice_payments, span\n                  WHERE branch_id = $1 AND paid_at >= starts AND paid_at < ends\n            UNION SELECT (created_at AT TIME ZONE $2)::date FROM invoice_refunds, span\n                  WHERE branch_id = $1 AND created_at >= starts AND created_at < ends\n        )\n        SELECT day AS \"day!\" FROM days, span\n        WHERE day >= first_day AND day < $3\n          AND NOT EXISTS (SELECT 1 FROM branch_day_closures c\n                          WHERE c.branch_id = $1 AND c.business_date = day\n                            AND c.reopened_at IS NULL)\n        ORDER BY day DESC\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "day!",
+        "type_info": "Date"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Date"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7df216c7bf7757983e2adb1d8b66af86fcac8c49e6667b3cd73a7fc1124601e4"
+}

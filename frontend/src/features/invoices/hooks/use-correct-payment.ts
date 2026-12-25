@@ -19,6 +19,8 @@ export interface CorrectPaymentInput {
   amount: number
   /** Omitted to keep the recorded method (one imported without a method). */
   paymentType?: PaymentType
+  /** Omitted to keep the recorded branch. */
+  branchId?: string
   reason: string
 }
 
@@ -39,7 +41,7 @@ function useInvalidatePayments() {
     ])
 }
 
-/** A manager's correction of a recorded payment's amount or method. */
+/** A manager's correction of a recorded payment's amount, method or branch. */
 export function useCorrectPayment() {
   const invalidate = useInvalidatePayments()
   return useMutation({

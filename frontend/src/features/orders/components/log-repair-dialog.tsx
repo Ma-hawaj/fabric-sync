@@ -8,6 +8,7 @@ import {
 import { SegmentedOptions } from '@/components/form/segmented-options'
 import { MEASUREMENT_TYPES } from '@/features/customers/types/measurement-form'
 import { toast } from 'sonner'
+import { branchDayMessage } from '@/features/branch-closing/lib/branch-day'
 import {
   Dialog,
   DialogContent,
@@ -196,7 +197,9 @@ export function LogRepairDialog({
     toast.promise(pending, {
       loading: 'Logging repair...',
       success: 'Repair logged.',
-      error: 'Could not log this repair. Please try again.',
+      error: (error) =>
+        branchDayMessage(error) ??
+        'Could not log this repair. Please try again.',
     })
 
     let created

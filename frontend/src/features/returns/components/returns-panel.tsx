@@ -2,6 +2,10 @@ import { PermissionGuard } from '@/components/permission-guard'
 import { useState } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { toast } from 'sonner'
+import {
+  TakenAtField,
+  useTakenAt,
+} from '@/features/branch-closing/components/taken-at-field'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -183,6 +187,7 @@ function RefundDialog({
 }) {
   const [context] = useState(liveContext)
   const mutation = useCreateRefund(invoiceId)
+  const refundedAt = useTakenAt()
   const options = [
     ...(['cash', 'benefit', 'card'] as const)
       .filter(() => context.settlement.netAmountPaid > 0)
@@ -211,6 +216,7 @@ function RefundDialog({
           ? 'gift_card'
           : (value.destination as CreateRefundInput['paymentType']),
         giftCardId: gift ? value.destination.slice(10) : null,
+        branchId: gift ? null : refundedAt.branchId,
       })
       toast.promise(pending, {
         loading: 'Recording refund...',
@@ -283,6 +289,21 @@ function RefundDialog({
                 {money(refundLimit(context, destination))}
               </p>
             )}
+          </form.Subscribe>
+          <form.Subscribe
+            selector={(state) =>
+              state.values.destination.startsWith('gift_card:')
+            }
+          >
+            {(gift) =>
+              !gift && (
+                <TakenAtField
+                  id="refund-taken-at"
+                  takenAt={refundedAt}
+                  label="Refunded at"
+                />
+              )
+            }
           </form.Subscribe>
           <NumberField
             form={form}

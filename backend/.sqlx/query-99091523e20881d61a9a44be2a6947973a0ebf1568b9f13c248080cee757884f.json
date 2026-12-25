@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT b.name, b.require_opening,\n               EXISTS(SELECT 1 FROM branch_cash_openings o\n                      WHERE o.branch_id = b.id AND o.business_date = $2) AS \"opening_recorded!\",\n               EXISTS(SELECT 1 FROM branch_day_closures c\n                      WHERE c.branch_id = b.id AND c.business_date = $2\n                        AND c.reopened_at IS NULL) AS \"closed!\"\n        FROM branch b WHERE b.id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 1,
+        "name": "require_opening",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 2,
+        "name": "opening_recorded!",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 3,
+        "name": "closed!",
+        "type_info": "Bool"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "99091523e20881d61a9a44be2a6947973a0ebf1568b9f13c248080cee757884f"
+}

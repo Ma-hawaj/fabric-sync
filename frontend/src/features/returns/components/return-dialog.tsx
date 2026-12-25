@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { toast } from 'sonner'
+import { useTakenAt } from '@/features/branch-closing/components/taken-at-field'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -46,6 +47,7 @@ export function ReturnDialog({
       (line) => !orderId || line.lineId === orderId,
     ),
   )
+  const refundedAt = useTakenAt()
   const form = useForm({
     defaultValues: createReturnForm(context.lines, orderId),
     validators: { onSubmit: returnSchema(context) },
@@ -69,6 +71,7 @@ export function ReturnDialog({
         reason: value.reason.trim(),
         lines: selected,
         refund: buildRefundPlan(context, due, value),
+        branchId: refundedAt.branchId,
       })
       toast.promise(pending, {
         loading: 'Recording return and refund...',
@@ -241,6 +244,7 @@ export function ReturnDialog({
                       form={form}
                       context={context}
                       due={summary.refundDue}
+                      refundedAt={refundedAt}
                     />
                   </>
                 )

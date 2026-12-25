@@ -279,7 +279,17 @@ pub async fn create_return(
             }
         }
     }
-    apply_refund_plan(&mut tx, invoice_id, id, &input.reason, &input.refund, actor).await?;
+    apply_refund_plan(
+        state,
+        &mut tx,
+        invoice_id,
+        id,
+        &input.reason,
+        &input.refund,
+        input.branch_id,
+        actor,
+    )
+    .await?;
     tx.commit().await?;
     tracing::info!(%invoice_id, return_id = %id, amount = total, actor, "return recorded");
     Ok(RecordedAdjustment { id })
@@ -320,7 +330,11 @@ pub async fn create_refund(
         balance.net_amount_paid
     };
     validate_refund(input.amount, balance.refund_due, available)?;
-    let id = repository::insert_refund(&mut tx, invoice_id, &input, &hash, actor, None).await?;
+    let branch =
+        crate::features::branch_closing::money_branch(state, &mut tx, invoice_id, input.branch_id)
+            .await?;
+    let id =
+        repository::insert_refund(&mut tx, invoice_id, &input, branch, &hash, actor, None).await?;
     if let Some(card_id) = input.gift_card_id {
         // Atomic increment locks the card, so concurrent spending/returns on
         // other invoices cannot lose a restored balance.
@@ -334,12 +348,15 @@ pub async fn create_refund(
 /// Refund exactly the credit owed after this adjustment, or explicitly leave
 /// it pending. All tender caps are checked against the ledger after each row,
 /// including the shared external-payment cap across Cash, Benefit and Card.
+#[allow(clippy::too_many_arguments)]
 async fn apply_refund_plan(
+    state: &AppState,
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_id: Uuid,
     adjustment_id: Uuid,
     reason: &str,
     plan: &RefundPlan,
+    branch_id: Option<Uuid>,
     actor: &str,
 ) -> Result<(), AppError> {
     let RefundPlan::Now { payments } = plan else {
@@ -347,6 +364,11 @@ async fn apply_refund_plan(
     };
     let balance = repository::settlement(tx, invoice_id).await?;
     validate_refund_total(payments, balance.refund_due)?;
+    if payments.is_empty() {
+        return Ok(());
+    }
+    let branch =
+        crate::features::branch_closing::money_branch(state, tx, invoice_id, branch_id).await?;
     for tender in payments {
         if matches!(tender.payment_type, RefundMethod::GiftCard) != tender.gift_card_id.is_some() {
             return Err(bad_request(
@@ -371,10 +393,19 @@ async fn apply_refund_plan(
             amount: tender.amount,
             payment_type: tender.payment_type.clone(),
             gift_card_id: tender.gift_card_id,
+            branch_id: None,
         };
         let hash = request_hash("invoice.refund.v1", invoice_id, &input);
-        repository::insert_refund(tx, invoice_id, &input, &hash, actor, Some(adjustment_id))
-            .await?;
+        repository::insert_refund(
+            tx,
+            invoice_id,
+            &input,
+            branch,
+            &hash,
+            actor,
+            Some(adjustment_id),
+        )
+        .await?;
         if let Some(card_id) = tender.gift_card_id {
             invoices::refund_gift_card(tx, card_id, tender.amount).await?;
         }
@@ -528,7 +559,17 @@ pub async fn cancel_order(
         )
         .await?;
     }
-    apply_refund_plan(&mut tx, invoice_id, id, &input.reason, &input.refund, actor).await?;
+    apply_refund_plan(
+        state,
+        &mut tx,
+        invoice_id,
+        id,
+        &input.reason,
+        &input.refund,
+        input.branch_id,
+        actor,
+    )
+    .await?;
     if was_ready != "ready" && repository::readiness_status(&mut tx, invoice_id).await? == "ready" {
         repository::advance_readiness_generation(&mut tx, invoice_id).await?;
     }
@@ -687,6 +728,7 @@ mod tests {
                 stock_branch_id: Some(Uuid::new_v4()),
             },
             CreateCancellationInput {
+                branch_id: None,
                 request_id: Uuid::new_v4(),
                 reason: "Customer cancelled".into(),
                 retained_charge: 0.0,

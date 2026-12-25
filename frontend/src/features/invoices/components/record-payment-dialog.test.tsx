@@ -50,7 +50,7 @@ function setup() {
 }
 
 function chooseCash() {
-  fireEvent.click(screen.getByRole('combobox'))
+  fireEvent.click(screen.getByRole('combobox', { name: 'Payment Method' }))
   fireEvent.pointerDown(screen.getByRole('option', { name: 'Cash' }), {
     pointerType: 'mouse',
   })
@@ -90,6 +90,7 @@ describe('Record Payment retry behavior', () => {
     expect(post.mock.calls[0][1]).toMatchObject({
       amount: 50,
       paymentType: 'cash',
+      branchId: null,
       requestId: expect.any(String),
     })
   })

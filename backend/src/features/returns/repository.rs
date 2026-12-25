@@ -121,8 +121,10 @@ pub async fn refunds(
         RefundRecord,
         r#"
         SELECT r.id, r.reason, r.amount::float8 AS "amount!", r.payment_type,
-               g.code AS "gift_card_code?", r.created_at, r.created_by, r.adjustment_id
+               g.code AS "gift_card_code?", b.name AS "branch_name?",
+               r.created_at, r.created_by, r.adjustment_id
         FROM invoice_refunds r LEFT JOIN gift_cards g ON g.id = r.gift_card_id
+        LEFT JOIN branch b ON b.id = r.branch_id
         WHERE r.invoice_id = $1 ORDER BY r.created_at, r.id
         "#,
         invoice_id,
@@ -245,14 +247,15 @@ pub async fn insert_refund(
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_id: Uuid,
     input: &CreateRefundInput,
+    branch_id: Option<Uuid>,
     hash: &[u8],
     actor: &str,
     adjustment_id: Option<Uuid>,
 ) -> Result<Uuid, sqlx::Error> {
     sqlx::query_scalar!(
         r#"
-        INSERT INTO invoice_refunds (invoice_id, request_id, request_hash, reason, amount, payment_type, gift_card_id, created_by, adjustment_id)
-        VALUES ($1, $2, $3, $4, $5::float8, $6, $7, $8, $9) RETURNING id
+        INSERT INTO invoice_refunds (invoice_id, request_id, request_hash, reason, amount, payment_type, gift_card_id, created_by, adjustment_id, branch_id)
+        VALUES ($1, $2, $3, $4, $5::float8, $6, $7, $8, $9, $10) RETURNING id
         "#,
         invoice_id,
         input.request_id,
@@ -263,6 +266,7 @@ pub async fn insert_refund(
         input.gift_card_id,
         actor,
         adjustment_id,
+        branch_id,
     )
     .fetch_one(&mut **tx)
     .await
