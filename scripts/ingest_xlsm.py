@@ -91,10 +91,12 @@ Mapping decisions worth knowing:
   * Cutter/Tailor/Finishing names become order_stage_assignments on the
     cutting/stitching/finishing stages (assignee_id is the name string — there is
     no user directory key for legacy staff, matching the schema's TEXT-not-FK
-    choice). For done / pending-payment receipts every active production stage
-    is also marked done in order_stage_progress so the checklist reflects a
-    completed garment; collected_at/delivery-date timing is used when present.
-    For other statuses, order_stage_progress is left empty because the workbook
+    choice). For done / ready / pending-payment receipts every active production
+    stage is also marked done in order_stage_progress so the checklist reflects
+    a completed garment; collected_at/delivery-date timing is used when present.
+    For other statuses a filled staff column means that stage happened: every
+    active stage up to the deepest filled one is marked done (earlier stages
+    without a name included), stamped with the invoice date since the workbook
     records who worked, not when each stage completed. In particular the
     sheet's Delivery Date is the customer receiving date, not the date the
     garment moved branches, so it feeds orders.collected_at (and the invoice
@@ -517,6 +519,32 @@ def parse_measurement_numbers(value: object) -> list[int]:
         else:
             numbers.append(int(match.group(3)))
     return numbers
+
+
+# Workbook staff columns and the production stage each one records.
+STAGE_COLUMNS = (
+    ("cutting", "cutting_by"),
+    ("stitching", "tailor_by"),
+    ("finishing", "finishing_by"),
+)
+
+
+def stages_to_complete(active_stages, invoice: dict, finished: bool) -> list[tuple[str, bool]]:
+    """Return the (stage_id, requires_delivery) pairs to mark done for one order.
+
+    A finished receipt completes every active stage. Otherwise the deepest
+    stage whose staff column holds a name marks how far the garment got, and
+    every active stage up to it is done (a garment being stitched was cut, even
+    when nobody wrote down who cut it); stages after it stay pending.
+    """
+    if finished:
+        return [(stage_id, delivery) for stage_id, delivery, _ in active_stages]
+    filled = {stage for stage, attr in STAGE_COLUMNS if invoice.get(attr)}
+    deepest = max(
+        (i for i, (_, _, name) in enumerate(active_stages) if name in filled),
+        default=-1,
+    )
+    return [(stage_id, delivery) for stage_id, delivery, _ in active_stages[:deepest + 1]]
 
 
 def split_price(total: Decimal, count: int) -> list[Decimal]:
@@ -1111,10 +1139,10 @@ def load_db_state(conn) -> dict:
         cur.execute("SELECT name, id FROM order_stages")
         stages = {str(name): str(id_) for name, id_ in cur.fetchall()}
         cur.execute(
-            "SELECT id, requires_delivery FROM order_stages "
+            "SELECT id, requires_delivery, name FROM order_stages "
             "WHERE is_active ORDER BY sort_order, name"
         )
-        active_stages = [(str(row[0]), bool(row[1])) for row in cur.fetchall()]
+        active_stages = [(str(row[0]), bool(row[1]), str(row[2])) for row in cur.fetchall()]
         cur.execute(
             """
             SELECT id, customer_id, measurement_date,
@@ -1486,9 +1514,12 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
         require_branch(conn, production_branch_id, "produces_orders")
     legacy_numbers, reserved_max = legacy_customer_numbers(workbook, report)
     with conn.cursor() as cur:
-        # The app locks sale invoices (by id) before measurement counters,
-        # repair rows and the repair number counter. Taking them all first
-        # makes a booking made during an import wait instead of deadlocking.
+        # The app takes the customer number counter first in any transaction
+        # that may create a customer, then locks sale invoices (by id) before
+        # measurement counters, repair rows and the repair number counter.
+        # Taking them all first, in that order, makes a booking made during an
+        # import wait instead of deadlocking.
+        cur.execute("SELECT 1 FROM customer_number_counter FOR UPDATE")
         cur.execute(
             "SELECT id FROM invoices WHERE kind = 'sale' ORDER BY id FOR UPDATE"
         )
@@ -1533,20 +1564,9 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
                 cur.execute("UPDATE customers SET name=%s WHERE id=%s", (name, customer_id))
                 report.count("customer names updated from measurement sheet")
         # Move above all workbook numbers before automatic inserts. Never
-        # rewind a sequence already advanced by an earlier import/app write.
+        # rewind a counter already advanced by an earlier import/app write.
         cur.execute(
-            """
-            WITH bounds AS (
-                SELECT GREATEST(
-                    COALESCE(MAX(customer_number), 0),
-                    COALESCE(pg_sequence_last_value(
-                        pg_get_serial_sequence('customers', 'customer_number')::regclass
-                    ), 0), %s
-                ) AS high FROM customers
-            )
-            SELECT setval(pg_get_serial_sequence('customers', 'customer_number'),
-                          GREATEST(high, 1), high > 0) FROM bounds
-            """,
+            "UPDATE customer_number_counter SET last_number = GREATEST(last_number, %s)",
             (reserved_max,),
         )
         cur.execute("SELECT customer_number FROM customers")
@@ -1559,15 +1579,19 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
                 number = None
             if number is None:
                 cur.execute(
-                    "INSERT INTO customers (name, mobile_no) VALUES (%s, %s) "
+                    # NOT EXISTS rather than ON CONFLICT alone: the numbering
+                    # trigger fires before a conflict is found, so a skipped
+                    # row would still use up a number.
+                    "INSERT INTO customers (name, mobile_no) SELECT %s, %s "
+                    "WHERE NOT EXISTS (SELECT 1 FROM customers WHERE name=%s AND mobile_no=%s) "
                     "ON CONFLICT (name, mobile_no) DO NOTHING",
-                    (name, phone),
+                    (name, phone, name, phone),
                 )
                 report.count("customers assigned automatic numbers")
             else:
                 cur.execute(
                     "INSERT INTO customers (name, mobile_no, customer_number) "
-                    "OVERRIDING SYSTEM VALUE VALUES (%s, %s, %s) "
+                    "VALUES (%s, %s, %s) "
                     "ON CONFLICT (name, mobile_no) DO NOTHING",
                     (name, phone, number),
                 )
@@ -1629,8 +1653,6 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
 
         # ---- invoices + orders ----------------------------------------------
         stage_ids = state["stages"]
-        made_stages = {("cutting", "cutting_by"), ("stitching", "tailor_by"),
-                       ("finishing", "finishing_by")}
 
         # Orders resolve through receipts, so this also serves repairs on a
         # re-run: number -> receipt(s) -> orders, all without a stored key.
@@ -1917,7 +1939,7 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
                 report.count("orders created")
 
                 # Staff assignment on the cutting/stitching/finishing stages.
-                for stage_name, attr in made_stages:
+                for stage_name, attr in STAGE_COLUMNS:
                     stage_id = stage_ids.get(stage_name)
                     person = inv[attr]
                     if stage_id and person:
@@ -1930,43 +1952,51 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
                             """,
                             (order_id, stage_id, person, person),
                         )
-                if is_done or is_ready or is_not_pay:
-                    for stage_id, requires_delivery in state.get("active_stages", []):
-                        cur.execute(
-                            """
-                            INSERT INTO order_stage_progress
-                                (order_id, stage_id, status, completed_at, location_id)
-                            SELECT %s, %s, 'done', COALESCE(%s, now()),
-                                   CASE WHEN %s THEN %s::uuid ELSE NULL END
-                            WHERE NOT EXISTS (
-                                SELECT 1 FROM order_stage_progress p
-                                WHERE p.order_id = %s AND p.stage_id = %s
-                            )
-                            """,
-                            (
-                                order_id, stage_id, collected_at, requires_delivery, str(branch_id),
-                                order_id, stage_id,
-                            ),
+                finished = is_done or is_ready or is_not_pay
+                completed = stages_to_complete(state.get("active_stages", []), inv, finished)
+                # The workbook has no stage dates: a finished garment uses its
+                # collection timing, an in-progress one its invoice date.
+                completed_at = collected_at if finished else dt.datetime.combine(
+                    inv["invoice_date"], dt.time(), tzinfo=dt.timezone.utc
+                )
+                if completed and not finished:
+                    report.count("orders in progress with stages from staff columns")
+                for stage_id, requires_delivery in completed:
+                    cur.execute(
+                        """
+                        INSERT INTO order_stage_progress
+                            (order_id, stage_id, status, completed_at, location_id)
+                        SELECT %s, %s, 'done', COALESCE(%s, now()),
+                               CASE WHEN %s THEN %s::uuid ELSE NULL END
+                        WHERE NOT EXISTS (
+                            SELECT 1 FROM order_stage_progress p
+                            WHERE p.order_id = %s AND p.stage_id = %s
                         )
-                    if is_ready:
-                        ready_at = collected_at or dt.datetime.combine(
-                            inv["invoice_date"], dt.time(), tzinfo=dt.timezone.utc
-                        )
-                        cur.execute(
-                            """
-                            UPDATE orders
-                            SET status = 'ready',
-                                ready_at = %s,
-                                ready_location_id = %s,
-                                readiness_version = readiness_version + 1
-                            WHERE id = %s
-                            """,
-                            (ready_at, str(branch_id), order_id),
-                        )
+                        """,
+                        (
+                            order_id, stage_id, completed_at, requires_delivery, str(branch_id),
+                            order_id, stage_id,
+                        ),
+                    )
+                if is_ready:
+                    ready_at = collected_at or dt.datetime.combine(
+                        inv["invoice_date"], dt.time(), tzinfo=dt.timezone.utc
+                    )
+                    cur.execute(
+                        """
+                        UPDATE orders
+                        SET status = 'ready',
+                            ready_at = %s,
+                            ready_location_id = %s,
+                            readiness_version = readiness_version + 1
+                        WHERE id = %s
+                        """,
+                        (ready_at, str(branch_id), order_id),
+                    )
                 # The sheet's Delivery Date is the receiving date, not a stage
                 # completion date (see module docstring): it already feeds
-                # collected_at above. Done/pending-payment receipts also mark
-                # the full production checklist complete.
+                # collected_at above. Finished receipts mark the full production
+                # checklist complete; others, the stages their staff columns reach.
                 steps += 1
         report.count("invoices+orders roundtrips", steps)
         advance_measurement_dates(cur, state, report)

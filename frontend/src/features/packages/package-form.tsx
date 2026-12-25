@@ -10,6 +10,7 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field'
 import { useMaterials } from '@/features/invoices/hooks/use-materials'
 import { productOptionLabel } from '@/features/products/types/product'
 import type { Product } from '@/features/products/types/product'
+import type { ProductFamily } from '@/features/products/types/product-family'
 import { ApiError } from '@/lib/api'
 import { CURRENCY } from '@/lib/currency'
 import { usePackage } from './hooks/use-package'
@@ -218,35 +219,75 @@ function PackageForm({ existing }: { existing?: Package }) {
                     key={line.key}
                     className="grid grid-cols-[minmax(0,1fr)_6rem_auto] items-end gap-3"
                   >
-                    <form.Field name={`products[${index}].productId`}>
-                      {(field) => (
-                        <Field
-                          data-invalid={field.state.meta.errors.length > 0}
-                        >
-                          <FieldLabel htmlFor={field.name}>Product</FieldLabel>
-                          <AsyncCombobox<Product>
-                            id={field.name}
-                            endpoint="/products"
-                            queryKey="package-product"
-                            searchField="name"
-                            toOption={(product) => ({
-                              value: product.id,
-                              label: productOptionLabel(product),
-                            })}
-                            getValueLabel={(id) =>
-                              existing?.products.find(
-                                (item) => item.productId === id,
-                              )?.name ?? null
-                            }
-                            value={field.state.value || null}
-                            onValueChange={(id) => field.handleChange(id ?? '')}
-                            placeholder="Search product by name..."
-                            emptyMessage="No products found."
-                          />
-                          <FieldError errors={field.state.meta.errors} />
-                        </Field>
-                      )}
-                    </form.Field>
+                    {line.kind === 'family' ? (
+                      <form.Field name={`products[${index}].familyId`}>
+                        {(field) => (
+                          <Field
+                            data-invalid={field.state.meta.errors.length > 0}
+                          >
+                            <FieldLabel htmlFor={field.name}>
+                              Any size of
+                            </FieldLabel>
+                            <AsyncCombobox<ProductFamily>
+                              id={field.name}
+                              endpoint="/product-families"
+                              queryKey="package-product-family"
+                              searchField="name"
+                              toOption={(family) => ({
+                                value: family.id,
+                                label: family.name,
+                              })}
+                              getValueLabel={(id) =>
+                                existing?.products.find(
+                                  (item) => item.familyId === id,
+                                )?.name ?? null
+                              }
+                              value={field.state.value || null}
+                              onValueChange={(id) =>
+                                field.handleChange(id ?? '')
+                              }
+                              placeholder="Search product family..."
+                              emptyMessage="No families found."
+                            />
+                            <FieldError errors={field.state.meta.errors} />
+                          </Field>
+                        )}
+                      </form.Field>
+                    ) : (
+                      <form.Field name={`products[${index}].productId`}>
+                        {(field) => (
+                          <Field
+                            data-invalid={field.state.meta.errors.length > 0}
+                          >
+                            <FieldLabel htmlFor={field.name}>
+                              Product
+                            </FieldLabel>
+                            <AsyncCombobox<Product>
+                              id={field.name}
+                              endpoint="/products"
+                              queryKey="package-product"
+                              searchField="name"
+                              toOption={(product) => ({
+                                value: product.id,
+                                label: productOptionLabel(product),
+                              })}
+                              getValueLabel={(id) =>
+                                existing?.products.find(
+                                  (item) => item.productId === id,
+                                )?.name ?? null
+                              }
+                              value={field.state.value || null}
+                              onValueChange={(id) =>
+                                field.handleChange(id ?? '')
+                              }
+                              placeholder="Search product by name..."
+                              emptyMessage="No products found."
+                            />
+                            <FieldError errors={field.state.meta.errors} />
+                          </Field>
+                        )}
+                      </form.Field>
+                    )}
                     <NumberField
                       form={form}
                       name={`products[${index}].quantity`}
@@ -264,18 +305,38 @@ function PackageForm({ existing }: { existing?: Package }) {
                     </Button>
                   </div>
                 ))}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  type="button"
-                  className="w-full border-dashed"
-                  onClick={() =>
-                    productsField.pushValue(createEmptyPackageProduct())
-                  }
-                >
-                  <PlusIcon className="h-3.5 w-3.5" />
-                  Add a Product
-                </Button>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    className="w-full border-dashed"
+                    onClick={() =>
+                      productsField.pushValue(createEmptyPackageProduct())
+                    }
+                  >
+                    <PlusIcon className="h-3.5 w-3.5" />
+                    Add a Product
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    type="button"
+                    className="w-full border-dashed"
+                    onClick={() =>
+                      productsField.pushValue(
+                        createEmptyPackageProduct('family'),
+                      )
+                    }
+                  >
+                    <PlusIcon className="h-3.5 w-3.5" />
+                    Add Any Size of a Product
+                  </Button>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  &ldquo;Any size&rdquo; lets staff pick the size, per piece,
+                  when the package is sold.
+                </p>
               </div>
             )}
           </form.Field>

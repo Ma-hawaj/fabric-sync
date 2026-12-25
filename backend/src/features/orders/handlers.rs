@@ -1,5 +1,6 @@
 use axum::{
     extract::{Path, State},
+    http::StatusCode,
     response::Html,
     Extension, Json,
 };
@@ -15,8 +16,8 @@ use crate::{
 use super::{
     document, repair_document, service,
     types::{
-        AssignStageInput, CollectOrderInput, CreateRepairsInput, CreatedRepairs, OrderDetail,
-        OrderListItem, ReceiveRepairInput, RepairListItem, RepairMeasurementFixInput,
+        AssignStageInput, CollectOrderInput, CreateRepairsInput, CreatedRepairs, MoveToStageInput,
+        OrderDetail, OrderListItem, ReceiveRepairInput, RepairListItem, RepairMeasurementFixInput,
         SetStageInput, UpdateOrderInput, UpdateRepairInput,
     },
 };
@@ -97,6 +98,16 @@ pub async fn set_stage(
     ))
 }
 
+/// Moves an order straight to a stage, however many steps away it is.
+pub async fn move_to_stage(
+    State(state): State<AppState>,
+    Extension(_user): Extension<AuthenticatedUser>,
+    Path(order_id): Path<Uuid>,
+    Json(input): Json<MoveToStageInput>,
+) -> Result<Json<OrderListItem>, AppError> {
+    Ok(Json(service::move_to_stage(&state, order_id, input).await?))
+}
+
 pub async fn set_assignee(
     State(state): State<AppState>,
     Extension(_user): Extension<AuthenticatedUser>,
@@ -164,6 +175,19 @@ pub async fn reopen(
     )
     .await?;
     Ok(Json(service::get_order(&state, order_id).await?.order))
+}
+
+/// Answers with no body: the undo is already committed, so a failed read of the
+/// order must not report it as failed.
+pub async fn undo_collection(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Path(order_id): Path<Uuid>,
+    Json(input): Json<super::readiness::ReopenInput>,
+) -> Result<StatusCode, AppError> {
+    let actor = staff_actor(&user)?;
+    super::readiness::undo_collection(state.db(), order_id, actor, &input.reason).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn list_all_repairs(

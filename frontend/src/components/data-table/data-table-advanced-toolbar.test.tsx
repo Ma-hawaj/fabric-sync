@@ -6,6 +6,7 @@ import { DataTableAdvancedToolbar } from './data-table-advanced-toolbar'
 import { useListParams } from '@/hooks/use-list-params'
 import { useDataTable } from '@/hooks/use-data-table'
 import { defineColumns } from '@/lib/define-columns'
+import { searchColumn } from '@/lib/search-column'
 
 interface Record {
   title: string
@@ -123,5 +124,51 @@ describe('advanced toolbar configuration', () => {
     expect(
       screen.queryByRole('combobox', { name: /Quick .* filter/ }),
     ).toBeNull()
+  })
+})
+
+const searchedColumns = defineColumns<Record>()([
+  searchColumn<Record>('Number, mobile or name…'),
+  {
+    accessorKey: 'mobileNo',
+    enableColumnFilter: true,
+    meta: { label: 'Contact', variant: 'text' },
+  },
+])
+
+function SearchHarness() {
+  const { table } = useDataTable({
+    data,
+    columns: searchedColumns,
+    enableAdvancedFilter: true,
+    initialState: { columnVisibility: { search: false } },
+  })
+  const { searchParams } = useListParams({ columns: searchedColumns })
+  return (
+    <>
+      <DataTableAdvancedToolbar table={table} defaultSearchColumnId="search" />
+      <output data-testid="request">
+        {searchParams.get('filters') ?? '[]'}
+      </output>
+    </>
+  )
+}
+
+describe('search everything column', () => {
+  it('is the default search field and sends its query as a search rule', async () => {
+    render(<SearchHarness />, {
+      wrapper: withNuqsTestingAdapter({
+        hasMemory: true,
+        resetUrlUpdateQueueOnMount: false,
+      }),
+    })
+    const input = screen.getByRole('textbox', { name: 'Search All fields' })
+    expect(input.getAttribute('placeholder')).toBe('Number, mobile or name…')
+    fireEvent.change(input, { target: { value: 'INV-12' } })
+    await waitFor(() =>
+      expect(JSON.parse(screen.getByTestId('request').textContent)).toEqual([
+        { id: 'search', value: 'INV-12', operator: 'iLike', variant: 'text' },
+      ]),
+    )
   })
 })

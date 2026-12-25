@@ -7,7 +7,9 @@ import {
   clampLateDays,
   daysSince,
   latePreset,
+  lateRepairsRequest,
   ordersHref,
+  repairsHref,
   stageBuckets,
 } from './production-dashboard'
 
@@ -45,6 +47,12 @@ describe('stage buckets', () => {
         value: ['Cutting'],
         variant: 'multiSelect',
         operator: 'inArray',
+      },
+      {
+        id: 'hasActiveRepair',
+        value: 'false',
+        variant: 'boolean',
+        operator: 'eq',
       },
       {
         id: 'status',
@@ -87,12 +95,49 @@ describe('urgent and late orders', () => {
     expect(latePreset(10).sort).toEqual([{ id: 'invoiceDate', desc: false }])
   })
 
+  it('leaves garments back for a repair out of every order figure', () => {
+    const presets = [
+      ...stageBuckets(stages).map((bucket) => bucket.preset),
+      URGENT_PRESET,
+      latePreset(10),
+    ]
+    for (const preset of presets) {
+      expect(preset.rules(today)).toContainEqual({
+        id: 'hasActiveRepair',
+        value: 'false',
+        variant: 'boolean',
+        operator: 'eq',
+      })
+    }
+  })
+
+  it('times a repair from the day it was booked in, with its own cut-off', () => {
+    const request = lateRepairsRequest(3, today)
+    expect(
+      request.filters.map(({ id, value, operator }) => [id, value, operator]),
+    ).toEqual([
+      ['reportedOn', '2026-12-10', 'lt'],
+      ['status', ['open', 'in_progress'], 'inArray'],
+    ])
+    expect(request.sort).toEqual([{ id: 'reportedOn', desc: false }])
+  })
+
+  it('links to the Repairs page with repairs in the workshop, oldest first', () => {
+    const search = new URLSearchParams(repairsHref().split('?')[1])
+    expect(repairsHref().startsWith('/repairs?')).toBe(true)
+    expect(search.get('status')).toBe('open,in_progress')
+    expect(JSON.parse(search.get('sort')!)).toEqual([
+      { id: 'reportedOn', desc: false },
+    ])
+  })
+
   it('keeps a days value from the URL in range', () => {
     expect(clampLateDays(null)).toBe(10)
     expect(clampLateDays(0)).toBe(1)
     expect(clampLateDays(7)).toBe(7)
     expect(clampLateDays(5000)).toBe(365)
     expect(clampLateDays(Number.NaN)).toBe(10)
+    expect(clampLateDays(null, 3)).toBe(3)
   })
 
   it('counts calendar days since an order was placed', () => {
@@ -116,6 +161,7 @@ describe('orders links', () => {
     }[]
     expect(filters.map((filter) => filter.id)).toEqual([
       'isUrgent',
+      'hasActiveRepair',
       'status',
       'outcome',
     ])

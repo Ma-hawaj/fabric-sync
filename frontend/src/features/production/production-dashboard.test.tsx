@@ -63,6 +63,18 @@ const stageCounts: Record<string, number> = {
 }
 
 let stagesFail = false
+let lastRepairRules: Rule[] = []
+const repair = {
+  id: 'repair-1',
+  orderId: 'order-9',
+  orderNumber: 77,
+  customerId: 'customer-9',
+  customerName: 'Hamad Saleh',
+  material: 'Toyobo White',
+  reason: 'Shorten sleeves',
+  reportedOn: '2026-12-01',
+  status: 'in_progress',
+}
 let lateDelay: Promise<void> | null = null
 
 vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
@@ -72,6 +84,11 @@ vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
     return Promise.resolve({ data: listResponse(stages) })
   }
   const rules = JSON.parse(searchParams.get('filters') ?? '[]') as Rule[]
+  if (pathname === '/repairs') {
+    lastRepairRules = rules
+    const rows = rules.some((rule) => rule.id === 'reportedOn') ? [repair] : []
+    return { data: { ...listResponse(rows), total: rows.length } }
+  }
   if (lateDelay && rules.some((rule) => rule.id === 'invoiceDate')) {
     await lateDelay
   }
@@ -136,7 +153,7 @@ describe('production dashboard', () => {
     expect(within(urgent).getByText('Ali Hassan')).toBeTruthy()
 
     const late = screen
-      .getByRole('heading', { name: /waiting too long/i })
+      .getByRole('heading', { name: /^waiting too long/i })
       .closest('section')!
     expect(within(late).getByText(/more than 14 days ago/)).toBeTruthy()
     expect(
@@ -164,7 +181,7 @@ describe('production dashboard', () => {
   it("doesn't present the previous cut-off's rows as the new one's", async () => {
     renderPage('?lateDays=3')
     const late = screen
-      .getByRole('heading', { name: /waiting too long/i })
+      .getByRole('heading', { name: /^waiting too long/i })
       .closest('section')!
     await waitFor(() => expect(late.textContent).toMatch(/more than 3 days/))
 
@@ -184,5 +201,29 @@ describe('production dashboard', () => {
     expect(
       await within(late).findByText('Nothing older than 30 days is waiting.'),
     ).toBeTruthy()
+  })
+
+  it('lists late repairs timed from when they were booked in, and keeps them out of the order lists', async () => {
+    renderPage('?repairDays=5')
+    const repairs = screen
+      .getByRole('heading', { name: /repairs waiting too long/i })
+      .closest('section')!
+    expect(await within(repairs).findByText('ORD-77')).toBeTruthy()
+    expect(within(repairs).getByText('Shorten sleeves')).toBeTruthy()
+    expect(within(repairs).getByText('In progress')).toBeTruthy()
+    expect(within(repairs).getByText(/more than 5 days ago/)).toBeTruthy()
+    expect(lastRepairRules.map((rule) => rule.id)).toEqual([
+      'reportedOn',
+      'status',
+    ])
+
+    const orderRequests = vi
+      .mocked(apiClient.get)
+      .mock.calls.map(([url]) => decodeURIComponent(url))
+      .filter((url) => url.startsWith('/orders?'))
+    expect(orderRequests.length).toBeGreaterThan(0)
+    for (const url of orderRequests) {
+      expect(url).toContain('"id":"hasActiveRepair","value":"false"')
+    }
   })
 })

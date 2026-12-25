@@ -103,6 +103,35 @@ describe('invoice material payload', () => {
     ]
     expect(invoicePayload(values).giftCards[0].expiresOn).toBeNull()
   })
+  it('saves an order in several materials as consecutive orders of one design group', () => {
+    const values = createEmptyInvoiceForm()
+    const lead = { ...createEmptyOrder(), collar: 'round', materialId: 'white' }
+    values.customers = [
+      {
+        ...createEmptyCustomer(),
+        orders: [
+          lead,
+          { ...createEmptyOrder(), materialId: 'navy' },
+          {
+            ...createEmptyOrder(),
+            collar: 'round',
+            materialId: 'grey',
+            linkedToKey: lead.key,
+          },
+        ],
+      },
+    ]
+    const orders = invoicePayload(values).customers[0].orders
+    expect(
+      orders.map(({ materialId, designGroup }) => [materialId, designGroup]),
+    ).toEqual([
+      ['white', lead.key],
+      ['grey', lead.key],
+      ['navy', null],
+    ])
+    expect(orders[0]).not.toHaveProperty('linkedToKey')
+  })
+
   it('sends only the details belonging to each material source', () => {
     const values = createEmptyInvoiceForm()
     values.customers = [
@@ -174,4 +203,36 @@ it('sends direct material sales without customer or order payloads', () => {
       unitPrice: 11,
     },
   ])
+})
+
+describe('invoice buyer payload', () => {
+  it('sends a new buyer to be created with the invoice', () => {
+    const values = createEmptyInvoiceForm()
+    values.customers = []
+    values.customerId = 'stale'
+    values.buyerMode = 'new'
+    values.newBuyer = { name: ' Ali ', mobileNo: ' 33221100 ', address: '' }
+    expect(invoicePayload(values)).toMatchObject({
+      customerId: null,
+      newCustomer: { name: 'Ali', mobileNo: '33221100', address: null },
+    })
+  })
+
+  it('never creates a hidden buyer behind a customer block', () => {
+    const values = createEmptyInvoiceForm()
+    values.buyerMode = 'new'
+    values.newBuyer = { name: 'Ali', mobileNo: '33221100', address: '' }
+    const payload = invoicePayload(values)
+    expect(payload).not.toHaveProperty('newCustomer')
+    expect(payload.customerId).toBeNull()
+  })
+
+  it('sends a picked buyer by id', () => {
+    const values = createEmptyInvoiceForm()
+    values.customers = []
+    values.customerId = 'cust-1'
+    const payload = invoicePayload(values)
+    expect(payload.customerId).toBe('cust-1')
+    expect(payload).not.toHaveProperty('newCustomer')
+  })
 })

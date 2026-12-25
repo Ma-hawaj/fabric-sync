@@ -13,13 +13,9 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import { FieldError } from '@/components/ui/field'
-import { AsyncCombobox } from '@/components/form/async-combobox'
 import { ApiError } from '@/lib/api'
 import type { Customer } from '@/features/customers/types/customers'
 import type { Location } from '@/features/locations/types/location'
-import { STOCK_FILTERS } from '@/features/locations/lib/location-filters'
 import { useInvoiceLocationDefault } from './hooks/use-invoice-location-default'
 import { useDesignOptions } from '@/features/design-options/hooks/use-design-options'
 import { designDefaultsFromOptions } from './lib/design-slots'
@@ -148,11 +144,10 @@ export function InvoiceForm({
       pickedProductsRef.current.set(product.id, product)
     }
   }, [])
-  // The picked "Sold From" branch's name feeds each product line's
-  // availability text, which needs a named location the way the old whole-list
-  // lookup provided it.
-  const [soldFromBranchName, setSoldFromBranchName] = useState(
-    seeds?.soldFromBranchName ?? '',
+  // Names of the locations products are sold from, so a line that starts at
+  // another line's location can label it.
+  const productLocationNamesRef = useRef(
+    new Map<string, string>(seeds?.locationLabels),
   )
   // Gift card expiry is checked against the sale date, not the promised
   // target: on create the sale is today, on edit it is the stored invoice
@@ -172,6 +167,12 @@ export function InvoiceForm({
   const issuingDefault = useInvoiceLocationDefault('issuing')
   const receivingDefault = useInvoiceLocationDefault('receiving')
   const stockDefault = useInvoiceLocationDefault('stock')
+  const rememberProductLocation = (location: Location) => {
+    productLocationNamesRef.current.set(location.id, location.name)
+  }
+  const productLocationLabel = (id: string) =>
+    productLocationNamesRef.current.get(id) ??
+    (id === stockDefault?.id ? stockDefault.name : null)
 
   const schema = editing ? invoiceFormSchema : invoiceCreateFormSchema
   const form = useForm({
@@ -292,13 +293,7 @@ export function InvoiceForm({
         receivingDefault.id as never,
       )
     }
-    if (stockDefault && form.state.values.productBranch === '') {
-      form.setFieldValue('productBranch' as never, stockDefault.id as never)
-      // The availability text under each product line reads this state, not
-      // the picker — keep it in step with the pre-select above.
-      setSoldFromBranchName(stockDefault.name)
-    }
-  }, [issuingDefault, receivingDefault, stockDefault, form, editing])
+  }, [issuingDefault, receivingDefault, form, editing])
 
   useEffect(() => {
     if (!validationTarget) return
@@ -454,10 +449,8 @@ export function InvoiceForm({
                                   )?.name) || `Customer ${customerIndex + 1}`
                             )
                           }}
-                          locationLabelForId={(id) =>
-                            seeds?.locationLabels.get(id) ??
-                            (id === stockDefault?.id ? stockDefault.name : null)
-                          }
+                          onLocationPicked={rememberProductLocation}
+                          locationLabelForId={productLocationLabel}
                           onRemove={() => {
                             form.setFieldValue(
                               'customers',
@@ -519,67 +512,24 @@ export function InvoiceForm({
                         <ShoppingBagIcon className="size-4" />
                         Products
                       </h2>
-                      <form.Field name="productBranch">
-                        {(field) => (
-                          <div className="space-y-2">
-                            <Label htmlFor={field.name}>Sold From</Label>
-                            <AsyncCombobox<Location>
-                              id={field.name}
-                              endpoint="/locations"
-                              queryKey="invoice-sold-from"
-                              searchField="name"
-                              filters={STOCK_FILTERS}
-                              toOption={(location) => ({
-                                value: location.id,
-                                label: location.name,
-                              })}
-                              getValueLabel={(id) =>
-                                seeds?.locationLabels.get(id) ??
-                                (id === stockDefault?.id
-                                  ? stockDefault.name
-                                  : null)
-                              }
-                              value={field.state.value}
-                              onValueChange={(value) =>
-                                field.handleChange(value ?? '')
-                              }
-                              onSelectRow={(location) =>
-                                setSoldFromBranchName(location?.name ?? '')
-                              }
-                              placeholder="Search location..."
-                              emptyMessage="No locations found."
-                            />
-                            <FieldError errors={field.state.meta.errors} />
-                          </div>
-                        )}
-                      </form.Field>
-                      <form.Subscribe
-                        selector={(state) => state.values.productBranch}
-                      >
-                        {(productBranch) => (
-                          <div className="space-y-3">
-                            {productsField.state.value.map((line, index) => (
-                              <ProductBlock
-                                key={line.key}
-                                form={form as never}
-                                lineIndex={index}
-                                onProductPicked={rememberProduct}
-                                initialProductForId={(id) =>
-                                  seeds?.products.get(id) ?? null
-                                }
-                                productLabelForId={(id) =>
-                                  seeds?.productLabels.get(id) ?? null
-                                }
-                                branchId={productBranch}
-                                branchName={soldFromBranchName}
-                                onRemove={() =>
-                                  productsField.removeValue(index)
-                                }
-                              />
-                            ))}
-                          </div>
-                        )}
-                      </form.Subscribe>
+                      {productsField.state.value.map((line, index) => (
+                        <ProductBlock
+                          key={line.key}
+                          form={form as never}
+                          lineIndex={index}
+                          onProductPicked={rememberProduct}
+                          initialProductForId={(id) =>
+                            seeds?.products.get(id) ?? null
+                          }
+                          productLabelForId={(id) =>
+                            seeds?.productLabels.get(id) ?? null
+                          }
+                          stockDefault={stockDefault}
+                          onLocationPicked={rememberProductLocation}
+                          locationLabelForId={productLocationLabel}
+                          onRemove={() => productsField.removeValue(index)}
+                        />
+                      ))}
                     </section>
                   )
                 }
@@ -657,7 +607,14 @@ export function InvoiceForm({
                   variant="outline"
                   type="button"
                   onClick={() =>
-                    form.pushFieldValue('products', createEmptyProductLine())
+                    form.pushFieldValue(
+                      'products',
+                      // Most sales come off one shelf, so start where the
+                      // previous line is sold from.
+                      createEmptyProductLine(
+                        form.state.values.products.at(-1)?.branchId,
+                      ),
+                    )
                   }
                 >
                   <PlusIcon className="size-4" />

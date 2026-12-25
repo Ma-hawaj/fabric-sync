@@ -475,6 +475,89 @@ async fn all_customers_default_to_unique_mobiles_and_nothing_sends_before_approv
 }
 
 #[sqlx::test]
+async fn an_invoice_can_be_sent_to_a_number_that_is_not_the_customers(pool: PgPool) {
+    let (invoice, _, _, _) = test_support::invoice(&pool, 1, false).await;
+    let opted_out: Uuid = sqlx::query_scalar(
+        "INSERT INTO customers(name,mobile_no,whatsapp_notifications_enabled) \
+         VALUES('Opted Out','33991122',FALSE) RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE invoices SET customer_id=$2 WHERE id=$1")
+        .bind(invoice)
+        .bind(opted_out)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (url, mock) = mock_server().await;
+    let state = test_support::state(pool.clone(), Some(url.clone()), Some(url)).await;
+    let draft = service::prepare(&state, invoice, prepare("invoice_created"), "staff")
+        .await
+        .unwrap();
+    let customer_mobile = draft.recipients[0].normalized_mobile.clone();
+    let add = |version: Uuid, mobile: &str| {
+        service::add_recipient(
+            &state,
+            draft.id,
+            AddRecipientInput {
+                preview_version: version,
+                mobile: mobile.into(),
+            },
+        )
+    };
+    for refused in ["123", "+973 3399 1122"] {
+        assert!(matches!(
+            add(draft.preview_version, refused).await,
+            Err(AppError::BadRequest(_))
+        ));
+    }
+    let added = add(draft.preview_version, "3344 5566").await.unwrap();
+    assert_ne!(added.preview_version, draft.preview_version);
+    let other = added
+        .recipients
+        .iter()
+        .find(|r| r.normalized_mobile == "+97333445566")
+        .unwrap();
+    assert!(other.selected && other.customers.as_array().unwrap().is_empty());
+    assert!(matches!(
+        add(draft.preview_version, "33445577").await,
+        Err(AppError::Conflict(_))
+    ));
+    // A number already on the preview is selected, not listed twice.
+    let again = add(added.preview_version, "+97333445566").await.unwrap();
+    assert_eq!(again.recipients.len(), 2);
+
+    let approved = service::approve(
+        &state,
+        draft.id,
+        SendInput {
+            preview_version: again.preview_version,
+            selected_mobiles: vec!["+97333445566".into()],
+        },
+        "staff",
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(matches!(
+        add(approved.preview_version, "33445577").await,
+        Err(AppError::Conflict(_))
+    ));
+    worker::tick(&state).await.unwrap();
+    worker::tick(&state).await.unwrap();
+    let messages = mock.messages.lock().unwrap().clone();
+    assert_eq!(messages.len(), 1);
+    assert_eq!(messages[0]["to"], "97333445566");
+    let customers: Vec<String> = sqlx::query_scalar("SELECT mobile_no FROM customers")
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+    assert!(!customers.iter().any(|mobile| mobile.contains("33445566")));
+    assert_ne!(customer_mobile, "+97333445566");
+}
+
+#[sqlx::test]
 async fn selection_changes_version_and_stale_content_cannot_be_approved(pool: PgPool) {
     let (invoice, _, _, _) = test_support::invoice(&pool, 1, false).await;
     let (url, mock) = mock_server().await;
@@ -691,6 +774,105 @@ async fn reopened_ready_orders_and_opted_out_destinations_are_not_sent(pool: PgP
         .unwrap();
     assert!(updated.recipients.is_empty());
     assert_eq!(updated.snapshot.exclusions.len(), 1);
+}
+
+#[sqlx::test]
+async fn a_pickup_notice_can_go_out_early_for_only_the_ready_orders(pool: PgPool) {
+    let (invoice, orders, _, pickup) = test_support::invoice(&pool, 2, false).await;
+    // The second garment belongs to someone else, whose order is not ready.
+    let other: Uuid = sqlx::query_scalar(
+        "INSERT INTO customers(name,mobile_no) VALUES('Second Customer','33445566') RETURNING id",
+    )
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let measurement: Uuid =
+        sqlx::query_scalar("INSERT INTO measurements(customer_id) VALUES($1) RETURNING id")
+            .bind(other)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    sqlx::query("UPDATE orders SET measurement_id=$1 WHERE id=$2")
+        .bind(measurement)
+        .bind(orders[1])
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (url, mock) = mock_server().await;
+    let state = test_support::state(pool.clone(), Some(url.clone()), Some(url)).await;
+
+    // Nothing ready yet: there is nothing to tell anyone.
+    assert!(matches!(
+        service::prepare(&state, invoice, prepare("invoice_ready"), "staff").await,
+        Err(AppError::Conflict(_))
+    ));
+
+    test_support::finish_stages(&pool, orders[0], pickup).await;
+    let result =
+        crate::features::orders::readiness::confirm(&pool, invoice, Some(orders[0]), "staff", true)
+            .await
+            .unwrap();
+    assert!(!result.became_ready);
+    assert_eq!(result.readiness.readiness_status, "partially_ready");
+
+    let source = service::source(&state, invoice, "invoice_ready", None)
+        .await
+        .unwrap();
+    let card = source.card.unwrap();
+    assert_eq!(card.customer, "First Customer");
+    assert_eq!(card.ready.as_deref(), Some("1 of 2"));
+    let early = service::prepare(&state, invoice, prepare("invoice_ready"), "staff")
+        .await
+        .unwrap();
+    let partial = early.snapshot.partial_readiness.as_ref().unwrap();
+    assert_eq!(
+        (partial.ready_order_count, partial.pending_order_count),
+        (1, 1)
+    );
+    let mobiles: Vec<_> = early
+        .recipients
+        .iter()
+        .map(|r| r.normalized_mobile.as_str())
+        .collect();
+    assert_eq!(mobiles, ["+97333112233"]);
+    service::approve(&state, early.id, send(&early), "staff", true)
+        .await
+        .unwrap();
+    worker::tick(&state).await.unwrap();
+    assert_eq!(mock.messages.lock().unwrap().len(), 1);
+    // The early send stays on the attention list like any approved send.
+    let attention =
+        crate::features::notifications::attention::list(&pool, &crate::list::ListParams::default())
+            .await
+            .unwrap();
+    assert!(attention
+        .data
+        .iter()
+        .any(|row| row.kind == "invoice_ready" && row.eligible));
+
+    // The rest becoming ready still asks for the full notice, to everyone.
+    test_support::finish_stages(&pool, orders[1], pickup).await;
+    let result =
+        crate::features::orders::readiness::confirm(&pool, invoice, Some(orders[1]), "staff", true)
+            .await
+            .unwrap();
+    assert!(result.became_ready);
+    let full = service::prepare(&state, invoice, prepare("invoice_ready"), "staff")
+        .await
+        .unwrap();
+    assert_ne!(full.id, early.id);
+    assert!(full.snapshot.partial_readiness.is_none());
+    assert!(service::source(&state, invoice, "invoice_ready", None)
+        .await
+        .unwrap()
+        .card
+        .unwrap()
+        .ready
+        .is_none());
+    assert_eq!(full.recipients.len(), 2);
+    service::approve(&state, full.id, send(&full), "staff", true)
+        .await
+        .unwrap();
 }
 
 #[sqlx::test]

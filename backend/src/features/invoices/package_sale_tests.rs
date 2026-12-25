@@ -259,3 +259,94 @@ async fn a_package_without_a_range_takes_any_fabric(db: PgPool) {
 
     assert_eq!(created.total_price, 35.0);
 }
+
+/// A colour without its own price sells at its family's, and qualifies by it.
+#[sqlx::test]
+async fn a_colour_qualifies_by_its_family_price(db: PgPool) {
+    let shop = shop(&db).await;
+    let state = test_support::state(db.clone(), None, None).await;
+    let family = id(&db, "INSERT INTO material_families(name,junior_price,normal_price,large_price) VALUES('Zabrjad',30,40,50) RETURNING id").await;
+    sqlx::query("UPDATE materials SET family_id=$2,junior_price=NULL,normal_price=NULL,large_price=NULL WHERE id=$1")
+        .bind(shop.fabric)
+        .bind(family)
+        .execute(&db)
+        .await
+        .unwrap();
+    let sell = || {
+        service::create_invoice(
+            &state,
+            serde_json::from_value(payload(&shop)).unwrap(),
+            "staff",
+        )
+    };
+
+    assert_eq!(sell().await.unwrap().total_price, 35.0);
+
+    // Repricing the family out of the range takes its colours with it.
+    sqlx::query("UPDATE material_families SET normal_price=45 WHERE id=$1")
+        .bind(family)
+        .execute(&db)
+        .await
+        .unwrap();
+    assert!(matches!(sell().await, Err(AppError::BadRequest(_))));
+}
+
+/// An edit can put a saved standalone order in a package thobe's place, which
+/// leaves the package at its price and the displaced thobe at list price.
+#[sqlx::test]
+async fn an_edit_swaps_a_standalone_order_into_a_package(db: PgPool) {
+    let shop = shop(&db).await;
+    let state = test_support::state(db.clone(), None, None).await;
+    let mut input = payload(&shop);
+    let mut standalone = input["customers"][0]["orders"][0].clone();
+    standalone.as_object_mut().unwrap().remove("packageKey");
+    input["customers"][0]["orders"]
+        .as_array_mut()
+        .unwrap()
+        .push(standalone);
+    let created = service::create_invoice(
+        &state,
+        serde_json::from_value(input.clone()).unwrap(),
+        "staff",
+    )
+    .await
+    .unwrap();
+    assert_eq!(created.total_price, 75.0);
+    let saved = service::get_invoice_for_edit(&state, created.id)
+        .await
+        .unwrap();
+    let orders = &saved.customers[0].orders;
+    let find = |packaged: bool| {
+        orders
+            .iter()
+            .find(|order| order.package_key.is_some() == packaged)
+            .unwrap()
+            .original_order_id
+    };
+
+    let mut edit = input;
+    edit["packages"][0]["originalPackageId"] = json!(saved.packages[0].original_package_id);
+    edit["customers"][0]["orders"][0]["originalOrderId"] = json!(find(false));
+    edit["customers"][0]["orders"][1]["originalOrderId"] = json!(find(true));
+    let updated = service::update_invoice(
+        &state,
+        created.id,
+        serde_json::from_value(edit).unwrap(),
+        "staff",
+        true,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(updated.total_price, 75.0);
+    let after = service::get_invoice_for_edit(&state, created.id)
+        .await
+        .unwrap();
+    let mut prices: Vec<_> = after.customers[0]
+        .orders
+        .iter()
+        .map(|order| (order.package_key.is_some(), order.price))
+        .collect();
+    prices.sort_by_key(|(packaged, _)| *packaged);
+    assert_eq!(prices, vec![(false, 40.0), (true, 20.0)]);
+}

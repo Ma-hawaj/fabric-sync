@@ -20,9 +20,14 @@ pub fn router() -> Router<AppState> {
         // be handed later.
         .route("/orders/:id/document", get(handlers::order_document))
         .route("/orders/:id/collect", post(handlers::collect_order))
+        .route(
+            "/orders/:id/undo-collection",
+            post(handlers::undo_collection),
+        )
         .route("/orders/:id/ready", post(handlers::mark_ready))
         .route("/orders/:id/reopen", post(handlers::reopen))
         .route("/orders/:id/stages/:stageId", post(handlers::set_stage))
+        .route("/orders/:id/current-stage", put(handlers::move_to_stage))
         .route(
             "/orders/:id/stages/:stageId/assignee",
             put(handlers::set_assignee),

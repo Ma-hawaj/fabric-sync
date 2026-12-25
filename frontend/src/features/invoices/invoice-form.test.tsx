@@ -15,7 +15,8 @@ import {
   createEmptyPayment,
 } from './types/invoice-form'
 import type { InvoiceFormValues } from './types/invoice-form'
-import { apiGetMock } from '@/lib/list-fixtures'
+import { apiGetMock, listResponse } from '@/lib/list-fixtures'
+import { recentOrdersSearch } from './hooks/use-recent-order-designs'
 
 // Hoisted by vitest above these imports at transform time.
 vi.mock('@tanstack/react-router', () => ({
@@ -62,6 +63,53 @@ function clientForForm() {
       '/products': [],
     }),
   )
+  return client
+}
+
+function designOption(category: string, slug: string, isActive = true) {
+  return {
+    id: `${category}-${slug}`,
+    category,
+    slug,
+    label: slug,
+    cost: 0,
+    sortOrder: 1,
+    isActive,
+    isDefault: false,
+    hasImage: false,
+    imageUrl: '',
+  }
+}
+
+/** Opens an order's list of the customer's past designs (a popover). */
+async function openPastDesigns(
+  order: ReturnType<typeof within>,
+  title: 'Last design' | 'Recent designs',
+) {
+  fireEvent.click(order.getByRole('button', { name: new RegExp(`^${title}`) }))
+  return within(await screen.findByRole('dialog', { name: title }))
+}
+
+/** Opens an order card's editor, if it is collapsed. */
+function expandOrder(region: HTMLElement) {
+  const toggle = region.querySelector('[aria-controls$=".editor"]')
+  if (toggle?.getAttribute('aria-expanded') === 'false') fireEvent.click(toggle)
+  return within(region)
+}
+
+function seedDesignOptions(
+  client: QueryClient,
+  options: ReturnType<typeof designOption>[],
+) {
+  client.setQueryData(['design-options', ''], listResponse(options))
+}
+
+function clientWithCollars() {
+  const client = clientForForm()
+  seedDesignOptions(client, [
+    designOption('neck', 'round'),
+    designOption('neck', 'square'),
+  ])
   return client
 }
 
@@ -149,6 +197,23 @@ describe('InvoiceFormPage validation (zod + TanStack Form)', () => {
     expect(save).not.toHaveBeenCalled()
   })
 
+  it('saves without a payment once a full discount is added after a failed save', async () => {
+    const values = validInvoice()
+    values.payments = [createEmptyPayment()]
+    const save = renderInvoice(values)
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await screen.findByText('Enter an amount greater than 0.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add discount' }))
+    // More than the sale, in the default flat unit, is capped at the sale.
+    fireEvent.change(screen.getByLabelText('Discount'), {
+      target: { value: '100000' },
+    })
+    expect(await screen.findByText(/no payment needed/i)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+  })
+
   it('automatically selects the sole eligible location for each invoice role', async () => {
     const client = clientForForm()
     apiGet.mockImplementation(
@@ -187,7 +252,6 @@ describe('InvoiceFormPage validation (zod + TanStack Form)', () => {
         expect.objectContaining({
           issuingBranch: 'only-location',
           receivingBranch: 'only-location',
-          productBranch: 'only-location',
           customers: [
             expect.objectContaining({
               orders: [
@@ -440,6 +504,378 @@ describe('Invoice workspace', () => {
     expect(
       screen.getByRole('region', { name: 'Gift cards for sale' }),
     ).toBeTruthy()
+  })
+
+  it('adds another material that saves as its own order with the same designs', async () => {
+    const values = validInvoice()
+    values.customers[0].orders[0].collar = 'round'
+    const client = clientWithCollars()
+    // The shop's one workshop, which a new order is made at by default.
+    apiGet.mockImplementation(
+      apiGetMock({
+        '/customers': [],
+        '/locations': [
+          {
+            id: 'workshop',
+            name: 'Workshop',
+            isActive: true,
+            receivesOrders: false,
+            holdsStock: true,
+            producesOrders: true,
+          },
+        ],
+        '/materials': [],
+        '/products': [],
+      }),
+    )
+    const save = renderInvoice(values, client)
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Add another material to order 1' }),
+    )
+    const material = within(
+      screen.getByRole('region', { name: 'Order 1, material 2' }),
+    )
+    // Its designs come from order 1, so it offers no pickers of its own…
+    expect(material.getByText(/Same designs as order 1/)).toBeTruthy()
+    expect(material.queryByRole('button', { name: 'Choose Collar' })).toBeNull()
+    // …but it needs a fabric of its own before the invoice can be saved.
+    fireEvent.click(material.getByRole('radio', { name: 'Customer' }))
+    fireEvent.change(material.getByLabelText('Customer fabric description'), {
+      target: { value: 'Grey wool' },
+    })
+    // Made at the workshop by default, like any new order.
+    await waitFor(() =>
+      expect(material.getByDisplayValue('Workshop')).toBeTruthy(),
+    )
+    expect(
+      screen.getByText(/— Order 1 · Material 2/, { selector: 'span' }),
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    const orders = (save.mock.calls[0][0] as InvoiceFormValues).customers[0]
+      .orders
+    expect(orders).toHaveLength(2)
+    expect(orders[0]).toMatchObject({
+      collar: 'round',
+      customerMaterialDescription: 'White linen',
+    })
+    expect(orders[1]).toMatchObject({
+      collar: 'round',
+      customerMaterialDescription: 'Grey wool',
+      materialAmount: 3.5,
+      productionLocationId: 'workshop',
+    })
+  })
+
+  it("keeps another material's designs in step with its order", async () => {
+    const values = validInvoice()
+    const lead = values.customers[0].orders[0]
+    lead.collar = 'round'
+    values.customers[0].orders.push({
+      ...lead,
+      key: 'material-2',
+      linkedToKey: lead.key,
+      collar: 'square',
+      customerMaterialDescription: 'Grey wool',
+    })
+    const save = renderInvoice(values, clientWithCollars())
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(
+      (save.mock.calls[0][0] as InvoiceFormValues).customers[0].orders[1]
+        .collar,
+    ).toBe('round')
+  })
+
+  it("lets an order take another order's designs, and give them back", async () => {
+    const values = validInvoice()
+    const first = values.customers[0].orders[0]
+    first.collar = 'round'
+    values.customers[0].orders.push({
+      ...first,
+      key: 'second',
+      collar: 'square',
+      customerMaterialDescription: 'Grey wool',
+    })
+    const save = renderInvoice(values, clientWithCollars())
+    const second = expandOrder(screen.getByRole('region', { name: 'Order 2' }))
+    fireEvent.click(second.getByRole('button', { name: 'Same design as…' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Order 1/ }))
+    const material = expandOrder(
+      await screen.findByRole('region', { name: 'Order 1, material 2' }),
+    )
+    expect(material.getByText(/Same designs as order 1/)).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(
+      (save.mock.calls[0][0] as InvoiceFormValues).customers[0].orders[1],
+    ).toMatchObject({ collar: 'round', linkedToKey: first.key })
+
+    fireEvent.click(
+      material.getByRole('button', { name: 'Use its own designs' }),
+    )
+    const own = within(await screen.findByRole('region', { name: 'Order 2' }))
+    // It keeps the designs it had, now as its own to change.
+    expect(
+      own.getByRole('button', { name: 'Choose Collar' }).textContent,
+    ).toContain('round')
+    expect(own.queryByText(/Same designs as order 1/)).toBeNull()
+  })
+
+  it('saves an order that used its own designs again unlinked, with the designs it had', async () => {
+    const values = validInvoice()
+    const first = values.customers[0].orders[0]
+    first.collar = 'round'
+    values.customers[0].orders.push({
+      ...first,
+      key: 'second',
+      collar: 'square',
+      customerMaterialDescription: 'Grey wool',
+    })
+    const save = renderInvoice(values, clientWithCollars())
+    const second = expandOrder(screen.getByRole('region', { name: 'Order 2' }))
+    fireEvent.click(second.getByRole('button', { name: 'Same design as…' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Order 1/ }))
+    const material = expandOrder(
+      await screen.findByRole('region', { name: 'Order 1, material 2' }),
+    )
+    fireEvent.click(
+      material.getByRole('button', { name: 'Use its own designs' }),
+    )
+    await screen.findByRole('region', { name: 'Order 2' })
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    const unlinked = (save.mock.calls[0][0] as InvoiceFormValues).customers[0]
+      .orders[1]
+    expect(unlinked.collar).toBe('round')
+    expect(unlinked.linkedToKey).toBeUndefined()
+  })
+
+  it('keeps an order’s card, and what was picked on it, when it joins another order’s design', async () => {
+    const values = validInvoice()
+    values.customers[0].orders.push({
+      ...values.customers[0].orders[0],
+      key: 'second',
+      customerMaterialDescription: 'Grey wool',
+    })
+    renderInvoice(values, clientWithCollars())
+    const card = screen.getByRole('region', { name: 'Order 2' })
+    const second = expandOrder(card)
+    fireEvent.click(second.getByRole('button', { name: 'Add a note' }))
+    const note = second.getByLabelText('More Details')
+    expect(document.activeElement).toBe(note)
+    fireEvent.click(second.getByRole('button', { name: 'Same design as…' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /Order 1/ }))
+    // The same element, renamed: it moved rather than being rebuilt.
+    await waitFor(() =>
+      expect(card.getAttribute('aria-label')).toBe('Order 1, material 2'),
+    )
+    expect(card.isConnected).toBe(true)
+    expect(within(card).getByLabelText('More Details')).toBe(note)
+  })
+
+  it('keeps the other materials together when their order is removed', () => {
+    const values = validInvoice()
+    const lead = values.customers[0].orders[0]
+    values.customers[0].orders.push(
+      { ...lead, key: 'm2', linkedToKey: lead.key },
+      { ...lead, key: 'm3', linkedToKey: lead.key },
+    )
+    renderInvoice(values)
+    fireEvent.click(screen.getByRole('button', { name: 'Remove order 1' }))
+    expect(screen.getByRole('region', { name: 'Order 1' })).toBeTruthy()
+    expect(
+      screen.getByRole('region', { name: 'Order 1, material 2' }),
+    ).toBeTruthy()
+    expect(
+      screen.queryByRole('region', { name: 'Order 1, material 3' }),
+    ).toBeNull()
+  })
+
+  it("fills an order's designs from the customer's last order", async () => {
+    const client = clientForForm()
+    seedDesignOptions(client, [
+      designOption('thob_type', 'saudi'),
+      designOption('neck', 'round'),
+      designOption('sleeve', 'cuff', false),
+    ])
+    client.setQueryData(
+      ['orders', recentOrdersSearch('customer-1')],
+      listResponse([
+        {
+          orderNumber: 41,
+          invoiceDate: '2026-03-02',
+          thobeType: 'saudi',
+          collar: 'round',
+          sleeve: 'cuff',
+          fPocket: null,
+          sPocket: null,
+          patti: null,
+          emd: null,
+        },
+      ]),
+    )
+    const save = renderInvoice(validInvoice(), client)
+    const order = within(screen.getByRole('region', { name: 'Order 1' }))
+    // Hidden until wanted.
+    expect(screen.queryByText(/Thob Type saudi/)).toBeNull()
+    let past = await openPastDesigns(order, 'Last design')
+    const caption = past.getByText(/Thob Type saudi/).textContent
+    expect(caption).toContain('Thob Type saudi · Collar round · Sleeve cuff')
+    expect(caption).toContain(
+      'Sleeve cuff isn’t in the design catalog and won’t be copied',
+    )
+    fireEvent.click(
+      past.getByRole('button', { name: 'Use the designs of ORD-41' }),
+    )
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Last design' })).toBeNull(),
+    )
+    past = await openPastDesigns(order, 'Last design')
+    expect(
+      past
+        .getByRole('button', { name: 'Designs of ORD-41 chosen' })
+        .hasAttribute('disabled'),
+    ).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(
+      (save.mock.calls[0][0] as InvoiceFormValues).customers[0].orders[0],
+    ).toMatchObject({
+      thobeType: 'saudi',
+      collar: 'round',
+      // Retired since: the draft keeps its own choice.
+      sleeve: '',
+      fPocket: '',
+      emd: '',
+    })
+  })
+
+  it("offers the customer's last three different designs to choose from", async () => {
+    const client = clientForForm()
+    seedDesignOptions(client, [
+      designOption('thob_type', 'saudi'),
+      designOption('neck', 'round'),
+      designOption('neck', 'square'),
+      designOption('neck', 'band'),
+    ])
+    const past = (orderNumber: number, collar: string) => ({
+      orderNumber,
+      invoiceDate: '2026-03-02',
+      thobeType: 'saudi',
+      collar,
+      sleeve: null,
+      fPocket: null,
+      sPocket: null,
+      patti: null,
+      emd: null,
+    })
+    client.setQueryData(
+      ['orders', recentOrdersSearch('customer-1')],
+      listResponse([
+        past(44, 'round'),
+        past(43, 'round'),
+        past(42, 'square'),
+        past(41, 'band'),
+        past(40, 'round'),
+      ]),
+    )
+    const save = renderInvoice(validInvoice(), client)
+    const order = within(screen.getByRole('region', { name: 'Order 1' }))
+    let recent = await openPastDesigns(order, 'Recent designs')
+    expect(
+      recent
+        .getAllByRole('button')
+        .map((button) => button.getAttribute('aria-label')),
+    ).toEqual([
+      'Use the designs of ORD-44',
+      'Use the designs of ORD-42',
+      'Use the designs of ORD-41',
+    ])
+    fireEvent.click(
+      recent.getByRole('button', { name: 'Use the designs of ORD-42' }),
+    )
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Recent designs' }),
+      ).toBeNull(),
+    )
+    recent = await openPastDesigns(order, 'Recent designs')
+    expect(
+      recent.getByRole('button', { name: 'Designs of ORD-42 chosen' }),
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
+    await waitFor(() => expect(save).toHaveBeenCalledOnce())
+    expect(
+      (save.mock.calls[0][0] as InvoiceFormValues).customers[0].orders[0],
+    ).toMatchObject({ thobeType: 'saudi', collar: 'square' })
+  })
+
+  it('copies nothing while the design catalog could not be loaded', async () => {
+    const client = clientForForm()
+    client.removeQueries({ queryKey: ['design-options'] })
+    const lookup = apiGet.getMockImplementation()
+    apiGet.mockImplementation((url: string, ...rest: unknown[]) =>
+      url.startsWith('/design-options')
+        ? Promise.reject(new Error('catalog down'))
+        : lookup?.(url, ...rest),
+    )
+    client.setQueryData(
+      ['orders', recentOrdersSearch('customer-1')],
+      listResponse([
+        {
+          orderNumber: 41,
+          invoiceDate: '2026-03-02',
+          thobeType: 'saudi',
+          collar: 'round',
+          sleeve: null,
+          fPocket: null,
+          sPocket: null,
+          patti: null,
+          emd: null,
+        },
+      ]),
+    )
+    renderInvoice(validInvoice(), client)
+    const order = within(screen.getByRole('region', { name: 'Order 1' }))
+    await waitFor(() =>
+      expect(client.getQueryState(['design-options', ''])?.status).toBe(
+        'error',
+      ),
+    )
+    const past = await openPastDesigns(order, 'Last design')
+    const caption = past.getByText(/Thob Type saudi/).textContent
+    expect(caption).not.toContain('design catalog')
+    expect(past.queryByRole('button', { name: /designs of ORD/i })).toBeNull()
+  })
+
+  it('offers no copy when none of the last order’s designs are in the catalog', async () => {
+    const client = clientForForm()
+    seedDesignOptions(client, [designOption('thob_type', 'saudi')])
+    // An imported order keeps the free text it was written with.
+    client.setQueryData(
+      ['orders', recentOrdersSearch('customer-1')],
+      listResponse([
+        {
+          orderNumber: 7,
+          invoiceDate: '2024-11-20',
+          thobeType: 'Kuwaiti',
+          collar: 'Round neck',
+          sleeve: null,
+          fPocket: null,
+          sPocket: null,
+          patti: null,
+          emd: null,
+        },
+      ]),
+    )
+    renderInvoice(validInvoice(), client)
+    const order = within(screen.getByRole('region', { name: 'Order 1' }))
+    const past = await openPastDesigns(order, 'Last design')
+    expect(past.getByText(/Thob Type Kuwaiti/).textContent).toContain(
+      'None of these are in the design catalog.',
+    )
+    expect(past.queryByRole('button', { name: /designs of ORD/i })).toBeNull()
   })
 
   it('duplicates a saved order as a new line, opens only its editor, and preserves both lines on save', async () => {

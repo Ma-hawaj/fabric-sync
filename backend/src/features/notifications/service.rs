@@ -62,12 +62,17 @@ pub(crate) async fn source(
             "Pickup notifications are only available for pickup invoices.".into(),
         ));
     }
-    if kind == "invoice_ready" && detail.readiness.readiness_status != "ready" {
+    // A pickup notice normally waits for every order, but staff may send one
+    // as soon as some are ready (an urgent garment ahead of the rest). That
+    // notice covers only the ready orders; the full one is still requested
+    // automatically once the remaining orders are marked ready.
+    let partial = kind == "invoice_ready" && detail.readiness.readiness_status == "partially_ready";
+    if kind == "invoice_ready" && detail.readiness.readiness_status != "ready" && !partial {
         return Err(AppError::Conflict(
-            "This invoice is not ready for pickup. Refresh its orders first.".into(),
+            "No orders on this invoice are ready for pickup. Refresh its orders first.".into(),
         ));
     }
-    let customers = repository::customers(state.db(), invoice_id).await?;
+    let customers = repository::customers(state.db(), invoice_id, partial).await?;
     let config = state.notifications();
     let (recipients, exclusions) = phone::destinations(customers.clone(), &config.default_region);
     let html = invoices::document::render_snapshot(state, &detail).await?;
@@ -97,7 +102,7 @@ pub(crate) async fn source(
         None
     };
     let card = if artwork.is_some() {
-        let entries = repository::ready_card_customers(state.db(), invoice_id).await?;
+        let entries = repository::ready_card_customers(state.db(), invoice_id, partial).await?;
         let date = crate::document::format_date(
             &detail.date.with_timezone(&state.timezone()?).date_naive(),
         );
@@ -111,6 +116,14 @@ pub(crate) async fn source(
             balance.clone(),
             date,
         ))
+        .map(|card| {
+            if partial {
+                let ready = detail.readiness.ready_order_count;
+                card.partial(ready, ready + detail.readiness.pending_order_count)
+            } else {
+                card
+            }
+        })
     } else {
         None
     };
@@ -133,6 +146,10 @@ pub(crate) async fn source(
             repair_id: None,
             invoice_number: Some(detail.invoice_number),
             invoice_kind: Some(detail.kind.clone()),
+            partial_readiness: partial.then(|| PartialReadiness {
+                ready_order_count: detail.readiness.ready_order_count,
+                pending_order_count: detail.readiness.pending_order_count,
+            }),
             source_hash,
             revision,
             body,
@@ -201,6 +218,7 @@ async fn repair_source(
             repair_id: Some(repair_id),
             invoice_number: Some(repair.invoice_number),
             invoice_kind: None,
+            partial_readiness: None,
             source_hash,
             revision,
             body,
@@ -560,6 +578,44 @@ pub async fn approve(
     } else {
         repository::refresh_version(&mut tx, id).await?;
     }
+    tx.commit().await?;
+    get(state, id).await
+}
+
+/// Add a number that belongs to none of the invoice's customers to an unsent
+/// preview. It applies to this preview only and is never saved on a customer.
+pub async fn add_recipient(
+    state: &AppState,
+    id: Uuid,
+    input: AddRecipientInput,
+) -> Result<Notification, AppError> {
+    let notification = repository::get(state.db(), id).await?;
+    let mobile = phone::normalize(&input.mobile, &state.notifications().default_region)
+        .ok_or_else(|| AppError::BadRequest("Enter a valid phone number.".into()))?;
+    // Typing an opted-out customer's number must not get around the opt-out.
+    if notification
+        .snapshot
+        .exclusions
+        .iter()
+        .any(|excluded| excluded.mobile == mobile)
+    {
+        return Err(AppError::BadRequest(
+            "WhatsApp invoice updates are disabled for this mobile.".into(),
+        ));
+    }
+    let mut tx = state.db().begin().await?;
+    let revision = repository::lock_invoice(&mut tx, notification.invoice_id()?).await?;
+    let (status, version) = repository::lock_notification(&mut tx, id).await?;
+    if status != "draft"
+        || version != input.preview_version
+        || revision != notification.snapshot.revision
+    {
+        return Err(AppError::Conflict(
+            "The invoice or preview changed. Refresh before adding a number.".into(),
+        ));
+    }
+    repository::add_recipient(&mut tx, id, &mobile).await?;
+    repository::refresh_version(&mut tx, id).await?;
     tx.commit().await?;
     get(state, id).await
 }

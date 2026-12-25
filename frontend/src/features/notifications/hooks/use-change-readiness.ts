@@ -9,7 +9,11 @@ type ChangeReadinessInput = {
       action: 'ready'
       body: { confirmedAtPickupBranch: boolean }
     }
-  | { scope: 'orders'; action: 'reopen'; body: { reason: string } }
+  | {
+      scope: 'orders'
+      action: 'reopen' | 'undo-collection'
+      body: { reason: string }
+    }
 )
 
 async function changeReadiness({

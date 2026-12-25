@@ -4,7 +4,10 @@ export type NumberInput = number | ''
 
 export interface PackageProductDraft {
   key: string
+  /** An exact product, or any variant of a family chosen at the sale. */
+  kind: 'product' | 'family'
   productId: string
+  familyId: string
   quantity: NumberInput
 }
 
@@ -21,8 +24,16 @@ export interface PackageFormValues {
   isActive: boolean
 }
 
-export function createEmptyPackageProduct(): PackageProductDraft {
-  return { key: crypto.randomUUID(), productId: '', quantity: 1 }
+export function createEmptyPackageProduct(
+  kind: PackageProductDraft['kind'] = 'product',
+): PackageProductDraft {
+  return {
+    key: crypto.randomUUID(),
+    kind,
+    productId: '',
+    familyId: '',
+    quantity: 1,
+  }
 }
 
 export function createEmptyPackageForm(): PackageFormValues {
@@ -51,7 +62,9 @@ export function packageToFormValues(item: Package): PackageFormValues {
     maxFabricPrice: item.maxFabricPrice ?? '',
     products: item.products.map((line) => ({
       key: crypto.randomUUID(),
-      productId: line.productId,
+      kind: line.familyId ? ('family' as const) : ('product' as const),
+      productId: line.productId ?? '',
+      familyId: line.familyId ?? '',
       quantity: line.quantity,
     })),
     isActive: item.isActive,

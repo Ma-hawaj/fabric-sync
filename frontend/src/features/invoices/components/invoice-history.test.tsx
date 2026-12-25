@@ -45,6 +45,15 @@ const entries: InvoiceHistoryEntry[] = [
     paymentTypeBefore: 'cash',
     paymentTypeAfter: 'card',
   },
+  {
+    kind: 'uncollection',
+    id: 'undo-1',
+    orderId: 'order-1',
+    orderNumber: 7,
+    at: '2026-11-05T12:00:00Z',
+    actor: 'staff-1',
+    reason: 'Wrong order picked',
+  },
 ]
 
 const users: User[] = [
@@ -75,6 +84,12 @@ describe('InvoiceHistory', () => {
     expect(screen.getByText('Invoice created')).toBeTruthy()
     expect(screen.getByText('Payment')).toBeTruthy()
     expect(screen.getAllByText('Aisha').length).toBeGreaterThan(0)
+  })
+
+  it('shows an undone collection with its reason', () => {
+    setup()
+    expect(screen.getByText('Collection undone')).toBeTruthy()
+    expect(screen.getByText('Reason: Wrong order picked')).toBeTruthy()
   })
 
   it('expands an edit to show the field-level diff', () => {

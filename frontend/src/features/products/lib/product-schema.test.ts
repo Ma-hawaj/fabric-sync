@@ -51,6 +51,16 @@ describe('productFormSchema', () => {
     expect(error?.path).toEqual(['unitPrice'])
   })
 
+  it('ignores a hidden price on a size that follows its family', () => {
+    // Typed, then the family price chosen: the field is hidden, not cleared.
+    const following = values({ familyId: 'f1', ownPrice: false, unitPrice: -1 })
+    expect(firstError(following)).toBeNull()
+    // With its own price again, the same value is refused.
+    const own = firstError({ ...following, ownPrice: true })
+    expect(own?.message).toMatch(/0 or more/i)
+    expect(own?.path).toEqual(['unitPrice'])
+  })
+
   it('requires a location on a stock row', () => {
     const error = firstError(values({ entries: [entry('', 5)] }))
     expect(error?.message).toMatch(/pick a location/i)

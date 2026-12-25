@@ -127,6 +127,34 @@ describe('saving the customer WhatsApp preference', () => {
     await waitFor(() => expect(navigate).toHaveBeenCalled())
   })
 
+  it('sends a chosen customer number for a new customer', async () => {
+    mount()
+    fireEvent.change(
+      screen.getByRole('textbox', { name: 'Customer Number (optional)' }),
+      { target: { value: 'C-6216' } },
+    )
+    fireEvent.change(screen.getByRole('textbox', { name: 'Full Name' }), {
+      target: { value: 'Ahmed' },
+    })
+    fireEvent.change(screen.getByRole('textbox', { name: 'Phone' }), {
+      target: { value: '+97333112233' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith(
+        '/customers',
+        expect.objectContaining({ customerNumber: 6216, name: 'Ahmed' }),
+      ),
+    )
+  })
+
+  it('does not offer the customer number when editing', () => {
+    mount(customer)
+    expect(
+      screen.queryByRole('textbox', { name: 'Customer Number (optional)' }),
+    ).toBeNull()
+  })
+
   it('defaults new customers to enabled and includes an explicit opt-out in the create request', async () => {
     mount()
     const checkbox = screen.getByRole('checkbox', { name: preferenceLabel })
@@ -142,6 +170,7 @@ describe('saving the customer WhatsApp preference', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await waitFor(() =>
       expect(apiClient.post).toHaveBeenCalledWith('/customers', {
+        customerNumber: null,
         name: 'Ahmed',
         mobileNo: '+97333112233',
         whatsappNotificationsEnabled: false,

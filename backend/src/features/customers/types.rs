@@ -157,6 +157,10 @@ pub struct CreateMeasurementInput {
 pub struct CreateCustomerInput {
     pub name: String,
     pub mobile_no: String,
+    /// A number chosen by staff (e.g. the one on a customer's old card).
+    /// Omitted, the next free number is assigned. Fixed once saved.
+    #[serde(default)]
+    pub customer_number: Option<i64>,
     #[serde(default = "default_whatsapp_notifications_enabled")]
     pub whatsapp_notifications_enabled: bool,
     pub address: Option<String>,

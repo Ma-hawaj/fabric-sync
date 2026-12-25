@@ -9,7 +9,7 @@ export interface AsyncComboboxOption {
   label: string
   /** Shown in the list but can't be chosen, e.g. a product out of stock. */
   disabled?: boolean
-  /** A short note beside a disabled option saying why, e.g. "Out of stock". */
+  /** A short note beside the option, e.g. "Out of stock" or "3 available". */
   hint?: string
 }
 

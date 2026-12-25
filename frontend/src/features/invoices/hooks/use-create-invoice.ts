@@ -29,6 +29,11 @@ export function useCreateInvoice() {
       // customer afresh instead of pre-filling from the pre-save snapshot
       // while a background refetch is still in flight.
       void queryClient.removeQueries({ queryKey: ['invoice-customer'] })
+      // The buyer picker on an invoice without orders has its own key, so a
+      // customer this save created shows up in its next search.
+      void queryClient.invalidateQueries({
+        queryKey: ['invoice-summary-customer'],
+      })
       void queryClient.invalidateQueries({ queryKey: ['invoices'] })
       void queryClient.invalidateQueries({ queryKey: ['orders'] })
       // A sale can draw down product stock, issue new cards, and spend the

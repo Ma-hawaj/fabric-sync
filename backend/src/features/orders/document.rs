@@ -16,7 +16,10 @@ use crate::{
     config::InvoiceBranding,
     document::{format_amount, format_date, format_datetime, format_measurement, CURRENCY},
     error::AppError,
-    features::design_options::{service as design_catalog, types::DesignAsset as CatalogAsset},
+    features::{
+        customers::types::Measurement,
+        design_options::{service as design_catalog, types::DesignAsset as CatalogAsset},
+    },
     state::AppState,
 };
 
@@ -201,6 +204,14 @@ struct ProductionRow<'a> {
     design_note: Option<String>,
     /// Fabric to cut, in meters, already formatted (`3.5`, `4`).
     material_meters: String,
+    /// On a later material of one design (`design_group`): the order number
+    /// whose designs it shares, printed in place of a designs strip of its own.
+    same_designs_as: Option<i64>,
+    /// Whether this compact row is followed by its designs strip. A group
+    /// prints one strip, after its last material — or none when it starts
+    /// with the sheet's main row, whose designs are already beside the
+    /// diagram.
+    show_designs: bool,
 }
 
 /// Meters with at most two decimals and no trailing zeros.
@@ -235,6 +246,8 @@ fn production_sheets<'a>(
             designs: order_designs(&detail.order, catalog),
             design_note: design_note(&detail.order),
             material_meters: format_meters(detail.order.material_amount),
+            same_designs_as: None,
+            show_designs: true,
         };
         // Different snapshots must never share a diagram, even for the same
         // customer. Preserve the order-number ordering supplied by the query.
@@ -248,12 +261,54 @@ fn production_sheets<'a>(
                 order: detail,
                 invoice_date_time: format_datetime(&detail.order.invoice_date, timezone),
                 balance_due: format_amount(detail.order.invoice_balance_due),
-                thob_values: formatted_measurement(detail),
+                thob_values: formatted_measurement(&detail.measurement),
                 rows: vec![row],
             });
         }
     }
+    for sheet in &mut sheets {
+        sheet.rows = share_group_designs(std::mem::take(&mut sheet.rows));
+    }
     sheets
+}
+
+/// One design cut from several materials prints its designs once: the
+/// group's rows are moved together (after its first, keeping the order-number
+/// order otherwise), every later material names the first one's order, and
+/// only the group's last row carries the designs strip.
+fn share_group_designs(rows: Vec<ProductionRow<'_>>) -> Vec<ProductionRow<'_>> {
+    let mut grouped: Vec<ProductionRow<'_>> = Vec::with_capacity(rows.len());
+    for mut row in rows {
+        let group = row.order.design_group;
+        let last_of_group = group.and_then(|group| {
+            grouped
+                .iter()
+                .rposition(|earlier| earlier.order.design_group == Some(group))
+        });
+        match last_of_group {
+            Some(at) => {
+                let first = grouped
+                    .iter()
+                    .find(|earlier| earlier.order.design_group == group)
+                    .map(|earlier| earlier.order.order_number);
+                row.same_designs_as = first;
+                grouped.insert(at + 1, row);
+            }
+            None => grouped.push(row),
+        }
+    }
+    let primary_group = grouped.first().and_then(|row| row.order.design_group);
+    let groups: Vec<Option<uuid::Uuid>> =
+        grouped.iter().map(|row| row.order.design_group).collect();
+    for (index, row) in grouped.iter_mut().enumerate() {
+        let group = groups[index];
+        row.show_designs = match group {
+            None => true,
+            Some(_) if group == primary_group => false,
+            Some(_) => groups.get(index + 1) != Some(&group),
+        };
+    }
+    grouped
 }
 
 pub async fn render_order_document(
@@ -290,6 +345,13 @@ fn render_document(
         company => minijinja::Value::from_serialize(branding),
         currency => CURRENCY,
         target_date => target_date.as_ref().map(format_date),
+        ..thobe_drawing()
+    })?)
+}
+
+/// The thobe drawing's fixed geometry, as `thob-sheet.html` reads it.
+pub(super) fn thobe_drawing() -> minijinja::Value {
+    context! {
         thob_viewbox => THOB_VIEWBOX,
         thob_slots => minijinja::Value::from_serialize(thobe_slots()),
         thob_front_paths => minijinja::Value::from_serialize(thobe_front_paths()),
@@ -298,7 +360,12 @@ fn render_document(
         thob_back_ellipses => minijinja::Value::from_serialize(thobe_back_ellipses()),
         thob_dims => minijinja::Value::from_serialize(thobe_dims()),
         thob_arrows => minijinja::Value::from_serialize(thobe_arrows()),
-    })?)
+    }
+}
+
+/// Whether the drawing has a slot for this measurement field.
+pub(super) fn has_thobe_slot(field: &str) -> bool {
+    thobe_slots().iter().any(|slot| slot.key == field)
 }
 
 fn push_number(values: &mut BTreeMap<String, String>, key: &str, value: Option<f64>) {
@@ -319,8 +386,7 @@ fn push_text(values: &mut BTreeMap<String, String>, key: &str, value: &Option<St
 /// Every recorded measurement as a display string, keyed by its camelCase
 /// field name (the same keys the sheet slots use in the template). Only fields
 /// the snapshot actually captured appear.
-fn formatted_measurement(detail: &OrderDetail) -> BTreeMap<String, String> {
-    let m = &detail.measurement;
+pub(super) fn formatted_measurement(m: &Measurement) -> BTreeMap<String, String> {
     let mut values = BTreeMap::new();
 
     push_number(&mut values, "frontHeight", m.front_height);
@@ -732,6 +798,70 @@ mod tests {
     }
 
     #[test]
+    fn one_design_in_several_materials_prints_its_designs_once() {
+        let group = |n: u128| Some(uuid::Uuid::from_u128(n));
+        let detail = |number: i64, design_group: Option<uuid::Uuid>| {
+            let mut order = services_order();
+            order.id = uuid::Uuid::from_u128(number as u128);
+            order.order_number = number;
+            order.design_group = design_group;
+            order.collar = Some("3".into());
+            OrderDetail {
+                order,
+                invoice_number: 7,
+                measurement: tests_support::measurement(),
+            }
+        };
+        // ORD-2, 4 and 5 are one design in three materials; ORD-3 stands alone.
+        let details = vec![
+            detail(1, None),
+            detail(2, group(0xb)),
+            detail(3, None),
+            detail(4, group(0xb)),
+            detail(5, group(0xb)),
+        ];
+        let sheets = production_sheets(&details, &empty_catalog(), chrono_tz::UTC);
+        let rows: Vec<_> = sheets[0]
+            .rows
+            .iter()
+            .map(|row| {
+                (
+                    row.order.order_number,
+                    row.same_designs_as,
+                    row.show_designs,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            vec![
+                (1, None, true),
+                (2, None, false),
+                (4, Some(2), false),
+                (5, Some(2), true),
+                (3, None, true),
+            ]
+        );
+        let html = render_document(
+            &details,
+            &branding(),
+            &empty_catalog(),
+            chrono_tz::UTC,
+            None,
+        )
+        .unwrap();
+        // One strip for the group and one for ORD-3; ORD-1's sit by the diagram.
+        assert_eq!(html.matches("class=\"compact-designs\"").count(), 2);
+        assert_eq!(html.matches("Same designs as ORD-2").count(), 2);
+
+        // A group led by the sheet's main row prints no strip at all.
+        let led = vec![detail(1, group(0xa)), detail(2, group(0xa))];
+        let sheets = production_sheets(&led, &empty_catalog(), chrono_tz::UTC);
+        assert_eq!(sheets[0].rows[1].same_designs_as, Some(1));
+        assert!(!sheets[0].rows[1].show_designs);
+    }
+
+    #[test]
     fn the_default_template_compiles() {
         let env = environment(&branding()).unwrap();
         assert!(env.get_template(TEMPLATE_NAME).is_ok());
@@ -795,7 +925,7 @@ mod tests {
             measurement,
         };
 
-        let values = formatted_measurement(&detail);
+        let values = formatted_measurement(&detail.measurement);
         assert_eq!(values["frontHeight"], "120");
         assert_eq!(values["chest"], "50");
         assert_eq!(values["sleeveLength"], "60");
@@ -825,6 +955,21 @@ mod tests {
         assert!(html.contains("Urgent"));
     }
 
+    /// A diagram value as the template prints it: fraction glyphs are
+    /// wrapped so they can be drawn larger than the digits.
+    fn printed(value: &str) -> String {
+        value
+            .chars()
+            .map(|ch| {
+                if "½¼¾⅛⅜⅝⅞⅓⅔".contains(ch) {
+                    format!(r#"<tspan class="thob-frac">{ch}</tspan>"#)
+                } else {
+                    ch.to_string()
+                }
+            })
+            .collect()
+    }
+
     fn test_render(detail: &OrderDetail, branding: &InvoiceBranding) -> String {
         render_document(
             std::slice::from_ref(detail),
@@ -834,6 +979,26 @@ mod tests {
             Some(chrono::NaiveDate::from_ymd_opt(2026, 8, 6).unwrap()),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn the_sheet_names_the_collection_branch_or_delivery() {
+        let mut order = services_order();
+        order.receiving_location = Some("Riffa <Main>".into());
+        let mut detail = OrderDetail {
+            order,
+            invoice_number: 7,
+            measurement: tests_support::measurement(),
+        };
+        let html = test_render(&detail, &branding());
+        assert!(html
+            .contains(r#"<span>Collect at</span><strong dir="auto">Riffa &lt;Main&gt;</strong>"#));
+
+        detail.order.collection_method = "delivery".into();
+        detail.order.receiving_location = None;
+        let html = test_render(&detail, &branding());
+        assert!(html.contains(r#"<span class="collection"><span>Delivery</span></span>"#));
+        assert!(!html.contains("Collect at"));
     }
 
     #[test]
@@ -855,7 +1020,7 @@ mod tests {
 
         for value in ["38 ½", "6 ⅛", "3 ¾", "7.13", "0", "No &lt;16x14&gt;"] {
             assert!(
-                diagram.contains(&format!(">{value}</text>")),
+                diagram.contains(&format!(">{}</text>", printed(value))),
                 "diagram: {value}"
             );
         }
@@ -902,7 +1067,7 @@ mod tests {
         assert!(html.contains(">120</text>"));
         assert!(html.contains(">124</text>"));
         assert!(html.contains(">60</text>"));
-        assert!(html.contains(">38 ½</text>"));
+        assert!(html.contains(&format!(">{}</text>", printed("38 ½"))));
         assert!(html.contains("No 16x14"));
         // No units ride the slots.
         assert!(!html.contains("inch"));
@@ -1355,7 +1520,7 @@ mod tests {
 }
 
 #[cfg(test)]
-fn services_order() -> crate::features::orders::types::OrderListItem {
+pub(super) fn services_order() -> crate::features::orders::types::OrderListItem {
     use crate::features::orders::types::OrderListItem;
     OrderListItem {
         outcome: "active".into(),
@@ -1396,6 +1561,7 @@ fn services_order() -> crate::features::orders::types::OrderListItem {
         patti: None,
         emd: None,
         more_details: None,
+        design_group: None,
         production_location_id: None,
         production_location: None,
         production_location_inferred: false,

@@ -4,6 +4,8 @@ import { COMPLETED, NOT_STARTED } from '@/features/orders/lib/order-tracking'
 import { checklistOrder } from '@/features/orders/lib/stage-colors'
 import { presetFilters, presetSort } from '@/lib/table-presets'
 import type { OrderPreset } from '@/features/orders/lib/order-presets'
+import type { RepairListItem } from '@/features/orders/types/orders'
+import type { ExtendedColumnFilter } from '@/types/data-table'
 
 /**
  * The production dashboard's numbers and lists. Each one is an ordinary
@@ -23,10 +25,21 @@ export const DEFAULT_LATE_DAYS = 10
 
 type PresetRule = ReturnType<OrderPreset['rules']>[number]
 
-/** `extra` narrowed to active orders not yet marked ready. */
+/**
+ * `extra` narrowed to active orders not yet marked ready that aren't back for
+ * a repair. A garment in for rework belongs to the repairs workflow and is
+ * timed from when the repair was booked in (see `lateRepairsRequest`), not from
+ * when it was first ordered, so it is left out of every order figure here.
+ */
 function rulesWith(...extra: PresetRule[]): PresetRule[] {
   return [
     ...extra,
+    {
+      id: 'hasActiveRepair',
+      value: 'false',
+      variant: 'boolean',
+      operator: 'eq',
+    },
     {
       id: 'status',
       value: ['pending'],
@@ -156,9 +169,66 @@ export function latePreset(days: number): OrderPreset {
 }
 
 /** A `days` value from the URL, kept to something sensible. */
-export function clampLateDays(days: number | null | undefined): number {
-  if (days == null || !Number.isFinite(days)) return DEFAULT_LATE_DAYS
+export function clampLateDays(
+  days: number | null | undefined,
+  fallback: number = DEFAULT_LATE_DAYS,
+): number {
+  if (days == null || !Number.isFinite(days)) return fallback
   return Math.min(365, Math.max(1, Math.round(days)))
+}
+
+/** Choices offered for the "repairs older than N days" list. */
+export const REPAIR_DAY_OPTIONS = [1, 2, 3, 5, 7, 10, 14] as const
+export const DEFAULT_REPAIR_DAYS = 3
+
+/** Repair statuses where the garment is still with the workshop. */
+export const REPAIR_IN_WORKSHOP = ['open', 'in_progress'] as const
+
+/**
+ * Repairs booked in more than `days` days ago and not yet done, oldest first.
+ * A repair is timed from `reportedOn` — the day it came back — which is its own
+ * start, unrelated to when the garment was first ordered. Same strict
+ * "more than" cut-off as `latePreset`.
+ */
+export function lateRepairsRequest(
+  days: number,
+  today: Date,
+): {
+  filters: ExtendedColumnFilter<RepairListItem>[]
+  sort: { id: string; desc: boolean }[]
+} {
+  return {
+    filters: [
+      {
+        id: 'reportedOn',
+        value: serializeFilterDate(addDays(today, -days)),
+        variant: 'dateRange',
+        operator: 'lt',
+        filterId: 'reportedOn',
+      },
+      {
+        id: 'status',
+        value: [...REPAIR_IN_WORKSHOP],
+        variant: 'multiSelect',
+        operator: 'inArray',
+        filterId: 'status',
+      },
+    ],
+    sort: [{ id: 'reportedOn', desc: false }],
+  }
+}
+
+/**
+ * The Repairs page showing repairs still in the workshop, oldest first. Its
+ * toolbar filters one URL key per column and the Reported column isn't one of
+ * them, so the link can't carry the cut-off: the oldest — the late ones — are
+ * at the top instead.
+ */
+export function repairsHref(): string {
+  const search = new URLSearchParams()
+  search.set('status', REPAIR_IN_WORKSHOP.join(','))
+  search.set(SORT_KEY, JSON.stringify([{ id: 'reportedOn', desc: false }]))
+  return `/repairs?${search.toString()}`
 }
 
 /**

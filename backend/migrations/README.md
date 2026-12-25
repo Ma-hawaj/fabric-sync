@@ -37,6 +37,12 @@ SQLx applies the files in version order:
     part of the baseline: a sold package is an `invoice_packages` row that its
     orders and product lines point back to.
 
+    Product families (`product_families`) group the sizes or colours of a retail
+    product: each variant is a `products` row with `family_id`, and its nullable
+    `unit_price` overrides the family's. A package item names either a product
+    or a family (`package_products.family_id`); the variant chosen at the sale
+    keeps `invoice_items.package_family_id` so an edit can swap it.
+
     The invoice audit trails are part of the baseline too:
     `invoice_edit_events` records invoice creation and each edit (actor,
     timestamp, before/after totals and a field-level JSON diff), and
@@ -77,6 +83,15 @@ SQLx applies the files in version order:
    per-invoice and per-stocktake lookups, and the partial unique index that
    allows one open stocktake per location.
 
+Later changes are ordinary migrations on top of the baseline:
+
+5. `0005_order_design_groups.sql` adds `orders.design_group`, which ties the
+   orders of one garment design cut from several materials (an opaque UUID
+   label with no table; NULL for an order on its own).
+6. `0006_collection_undos.sql` adds `order_collection_undos`, the record of each
+   collection a manager reversed: when it had been collected, who undid it, when
+   and why. It is a new migration, so databases already on the baseline pick it up.
+
 The core schema also holds the stock ledger: `stock_movements` (one
 append-only table for materials and products: signed change, resulting balance,
 reason, source references, actor and note) and a per-location `reorder_level`
@@ -95,9 +110,14 @@ assigned to the stage; a stage with no rows can't be assigned.
 
 The core schema defines readable customer IDs (`C-6216`) and permanent
 per-customer measurement IDs (`C-6216-001`) alongside their UUID keys.
-Customer numbers use an identity sequence; the workbook importer preserves each
-customer's highest legacy Measurement No and advances the sequence beyond the
-workbook's range. A measurement counter and insert trigger serialize concurrent
+Customer numbers are assigned by a `BEFORE INSERT` trigger from a counter row
+(`customer_number_counter`), like invoice numbers, so they are gapless: an insert
+that rolls back returns its number, where a sequence would have skipped it. A
+second trigger refuses changes to a saved number. Staff may choose a number
+when creating a customer (`POST /customers` with `customerNumber`); it must be
+free (409 otherwise), and a number above the counter moves the counter up to it. The workbook
+importer preserves each customer's highest legacy Measurement No and advances
+the counter beyond the workbook's range. A measurement counter and insert trigger serialize concurrent
 saves and retain used numbers after deletion. Imports and app-created snapshots
 use the same allocation trigger.
 

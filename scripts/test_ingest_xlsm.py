@@ -23,6 +23,7 @@ from ingest_xlsm import (
     measurement_signature, measurement_values_signature, MEASUREMENT_MATCH_COLS,
     consolidate_existing_measurements, norm_payment_type, parse_measurement,
     perform_insert, read_workbook, report_measurement_consolidation,
+    stages_to_complete,
 )
 
 
@@ -114,6 +115,36 @@ class InvoiceInsertTests(unittest.TestCase):
                 self.assertEqual(params[-3:],
                                  (Decimal("0.10"), Decimal(net), Decimal(vat)))
                 self.assertEqual(sum(params[-2:]), params[2])
+
+
+class StageProgressTests(unittest.TestCase):
+    STAGES = [
+        ("s-order", False, "order cutting"),
+        ("s-cut", False, "cutting"),
+        ("s-stitch", False, "stitching"),
+        ("s-finish", False, "finishing"),
+        ("s-iron", False, "ironing"),
+    ]
+
+    def ids(self, invoice, finished=False):
+        return [stage_id for stage_id, _ in stages_to_complete(self.STAGES, invoice, finished)]
+
+    def test_no_staff_names_leaves_an_in_progress_order_unstarted(self):
+        self.assertEqual(self.ids({"cutting_by": None, "tailor_by": "", "finishing_by": None}), [])
+
+    def test_deepest_filled_column_completes_every_earlier_stage(self):
+        self.assertEqual(self.ids({"cutting_by": "Ali"}), ["s-order", "s-cut"])
+        self.assertEqual(self.ids({"tailor_by": "Raju"}), ["s-order", "s-cut", "s-stitch"])
+        self.assertEqual(self.ids({"cutting_by": "Ali", "finishing_by": "Sam"}),
+                         ["s-order", "s-cut", "s-stitch", "s-finish"])
+
+    def test_finished_receipt_completes_every_stage(self):
+        self.assertEqual(self.ids({}, finished=True), [s[0] for s in self.STAGES])
+
+    def test_retired_stage_column_is_ignored(self):
+        stages = [s for s in self.STAGES if s[2] != "stitching"]
+        done = stages_to_complete(stages, {"tailor_by": "Raju"}, False)
+        self.assertEqual(done, [])
 
 
 class PaymentTypeTests(unittest.TestCase):
