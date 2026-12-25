@@ -10,6 +10,8 @@ interface RecordPaymentInput {
   paymentType: PaymentType
   /** Attributes the payment to a pickup when taken at one. */
   orderId?: string | null
+  /** Whose drawer it went into; null means the invoice's branch. */
+  branchId?: string | null
 }
 
 interface RecordedPayment {
@@ -26,11 +28,12 @@ async function recordPayment({
   amount,
   paymentType,
   orderId,
+  branchId,
   requestId,
 }: RecordPaymentInput & { requestId: string }): Promise<RecordedPayment> {
   const { data } = await apiClient.post<RecordedPayment>(
     `/invoices/${invoiceId}/payments`,
-    { requestId, amount, paymentType, orderId: orderId ?? null },
+    { requestId, amount, paymentType, orderId: orderId ?? null, branchId },
   )
   return data
 }

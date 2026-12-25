@@ -59,6 +59,13 @@ function openUserMenu() {
 }
 
 describe('sidebar account settings', () => {
+  it('links to branch closing', () => {
+    openUserMenu()
+    expect(
+      screen.getByRole('link', { name: 'Branch Closing' }).getAttribute('href'),
+    ).toBe('/branch-closing')
+  })
+
   it('links to outstanding notifications with their attention count', () => {
     openUserMenu()
     expect(

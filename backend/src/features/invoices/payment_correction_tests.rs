@@ -12,6 +12,7 @@ async fn pay(state: &crate::state::AppState, invoice: Uuid, amount: f64, request
         state,
         invoice,
         RecordPaymentInput {
+            branch_id: None,
             request_id: request,
             amount,
             payment_type: PaymentType::Cash,
@@ -27,6 +28,7 @@ async fn pay(state: &crate::state::AppState, invoice: Uuid, amount: f64, request
 
 fn correction(amount: Option<f64>, payment_type: Option<PaymentType>) -> CorrectPaymentInput {
     CorrectPaymentInput {
+        branch_id: None,
         amount,
         payment_type,
         reason: "Entered the wrong amount".into(),
@@ -106,6 +108,7 @@ async fn a_correction_needs_a_reason_and_a_change(db: PgPool) {
         invoice,
         payment,
         CorrectPaymentInput {
+            branch_id: None,
             amount: Some(40.0),
             payment_type: None,
             reason: "   ".into(),
@@ -180,6 +183,7 @@ async fn removing_a_payment_restores_the_balance_and_blocks_a_replay(db: PgPool)
         &state,
         invoice,
         RecordPaymentInput {
+            branch_id: None,
             request_id: request,
             amount: 30.0,
             payment_type: PaymentType::Cash,

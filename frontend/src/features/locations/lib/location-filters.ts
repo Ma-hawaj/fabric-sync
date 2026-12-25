@@ -14,6 +14,7 @@ export const LOCATION_QUERY_KEYS = [
   'stock-entry-locations',
   'return-restock-locations',
   'repair-branch',
+  'taken-at-branch',
 ] as const
 
 // The single place the capability rules live. GET /locations returns every
@@ -59,6 +60,11 @@ export function orderReceivingLocations(locations: Location[]): Location[] {
   return locations.filter(
     (location) => location.isActive && location.receivesOrders,
   )
+}
+
+/** Branches that take money, retired ones included: their past days stay readable. */
+export function closingLocations(locations: Location[]): Location[] {
+  return locations.filter((location) => location.receivesOrders)
 }
 
 /** Only an active location that receives orders may issue invoices. */

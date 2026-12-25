@@ -9,7 +9,7 @@ pub(crate) mod repository;
 mod routes;
 #[cfg(test)]
 mod search_tests;
-mod service;
+pub(crate) mod service;
 pub(crate) mod types;
 
 pub use routes::router;

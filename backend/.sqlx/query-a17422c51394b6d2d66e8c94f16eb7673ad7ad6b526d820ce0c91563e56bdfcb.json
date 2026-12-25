@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO branch_cash_openings\n            (branch_id, business_date, amount, notes, supersedes_id, recorded_by)\n        VALUES ($1, $2, $3::float8, $4, $5, $6)\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date",
+        "Float8",
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a17422c51394b6d2d66e8c94f16eb7673ad7ad6b526d820ce0c91563e56bdfcb"
+}

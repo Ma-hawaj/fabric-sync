@@ -486,6 +486,7 @@ async fn collected_return_and_deferred_refund_invalidate_previews_atomically(poo
         &state,
         invoice,
         CreateRefundInput {
+            branch_id: None,
             request_id: Uuid::new_v4(),
             reason: "Pay deferred refund".into(),
             amount: 100.0,

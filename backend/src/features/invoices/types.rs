@@ -506,6 +506,9 @@ pub struct InvoicePayment {
     pub paid_at: DateTime<Utc>,
     pub order_id: Option<Uuid>,
     pub recorded_by: Option<String>,
+    /// The branch that took the money, which may not be the invoice's.
+    pub branch_id: Option<Uuid>,
+    pub branch_name: Option<String>,
 }
 
 /// Shape of `GET /invoices/:id/edit`: the invoice as input values rather than
@@ -574,6 +577,9 @@ pub struct InvoiceListCustomer {
 pub struct CollectInvoiceInput {
     #[serde(default)]
     pub payment_type: Option<PaymentType>,
+    /// Whose drawer the money goes through. Omitted, the invoice's own branch.
+    #[serde(default)]
+    pub branch_id: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -602,6 +608,10 @@ pub struct RecordPaymentInput {
     pub payment_type: PaymentType,
     #[serde(default)]
     pub order_id: Option<Uuid>,
+    /// Whose drawer the money goes through. Omitted, the invoice's own branch.
+    /// Left out of the request hash when absent, so older retries still match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_id: Option<Uuid>,
 }
 
 /// The invoice's money state after a payment landed. Returned alongside the
@@ -621,8 +631,8 @@ pub struct RecordedPayment {
     pub summary: PaymentSummary,
 }
 
-/// A manager's correction to a recorded payment: a new amount, a new method,
-/// or both. The reason is required and kept in the payment's audit trail.
+/// A manager's correction to a recorded payment: a new amount, method or
+/// branch, or several of them. The reason is required and kept in the payment's audit trail.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CorrectPaymentInput {
@@ -630,6 +640,8 @@ pub struct CorrectPaymentInput {
     pub amount: Option<f64>,
     #[serde(default)]
     pub payment_type: Option<PaymentType>,
+    #[serde(default)]
+    pub branch_id: Option<Uuid>,
     pub reason: String,
 }
 
@@ -660,6 +672,8 @@ pub struct PaymentCorrectionRecord {
     pub amount_after: Option<f64>,
     pub payment_type_before: Option<String>,
     pub payment_type_after: Option<String>,
+    pub branch_before: Option<String>,
+    pub branch_after: Option<String>,
     pub reason: String,
     pub actor: String,
     pub occurred_at: DateTime<Utc>,

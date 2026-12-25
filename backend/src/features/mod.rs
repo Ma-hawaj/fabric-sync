@@ -1,3 +1,4 @@
+pub mod branch_closing;
 pub mod customers;
 pub mod design_options;
 pub mod gift_cards;

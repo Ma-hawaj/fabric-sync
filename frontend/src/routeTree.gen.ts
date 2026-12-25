@@ -15,6 +15,7 @@ import { Route as AuthenticatedUsersRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedStockMovementsRouteImport } from './routes/_authenticated/stock-movements'
 import { Route as AuthenticatedProductionRouteImport } from './routes/_authenticated/production'
 import { Route as AuthenticatedNotificationsRouteImport } from './routes/_authenticated/notifications'
+import { Route as AuthenticatedBranchClosingRouteImport } from './routes/_authenticated/branch-closing'
 import { Route as AuthenticatedStocktakesRouteRouteImport } from './routes/_authenticated/stocktakes/route'
 import { Route as AuthenticatedProductsRouteRouteImport } from './routes/_authenticated/products/route'
 import { Route as AuthenticatedPackagesRouteRouteImport } from './routes/_authenticated/packages/route'
@@ -92,6 +93,12 @@ const AuthenticatedNotificationsRoute =
   AuthenticatedNotificationsRouteImport.update({
     id: '/notifications',
     path: '/notifications',
+    getParentRoute: () => AuthenticatedRoute,
+  } as any)
+const AuthenticatedBranchClosingRoute =
+  AuthenticatedBranchClosingRouteImport.update({
+    id: '/branch-closing',
+    path: '/branch-closing',
     getParentRoute: () => AuthenticatedRoute,
   } as any)
 const AuthenticatedStocktakesRouteRoute =
@@ -390,6 +397,7 @@ export interface FileRoutesByFullPath {
   '/packages': typeof AuthenticatedPackagesRouteRouteWithChildren
   '/products': typeof AuthenticatedProductsRouteRouteWithChildren
   '/stocktakes': typeof AuthenticatedStocktakesRouteRouteWithChildren
+  '/branch-closing': typeof AuthenticatedBranchClosingRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/production': typeof AuthenticatedProductionRoute
   '/stock-movements': typeof AuthenticatedStockMovementsRoute
@@ -433,6 +441,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/branch-closing': typeof AuthenticatedBranchClosingRoute
   '/notifications': typeof AuthenticatedNotificationsRoute
   '/production': typeof AuthenticatedProductionRoute
   '/stock-movements': typeof AuthenticatedStockMovementsRoute
@@ -488,6 +497,7 @@ export interface FileRoutesById {
   '/_authenticated/packages': typeof AuthenticatedPackagesRouteRouteWithChildren
   '/_authenticated/products': typeof AuthenticatedProductsRouteRouteWithChildren
   '/_authenticated/stocktakes': typeof AuthenticatedStocktakesRouteRouteWithChildren
+  '/_authenticated/branch-closing': typeof AuthenticatedBranchClosingRoute
   '/_authenticated/notifications': typeof AuthenticatedNotificationsRoute
   '/_authenticated/production': typeof AuthenticatedProductionRoute
   '/_authenticated/stock-movements': typeof AuthenticatedStockMovementsRoute
@@ -544,6 +554,7 @@ export interface FileRouteTypes {
     | '/packages'
     | '/products'
     | '/stocktakes'
+    | '/branch-closing'
     | '/notifications'
     | '/production'
     | '/stock-movements'
@@ -587,6 +598,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/branch-closing'
     | '/notifications'
     | '/production'
     | '/stock-movements'
@@ -641,6 +653,7 @@ export interface FileRouteTypes {
     | '/_authenticated/packages'
     | '/_authenticated/products'
     | '/_authenticated/stocktakes'
+    | '/_authenticated/branch-closing'
     | '/_authenticated/notifications'
     | '/_authenticated/production'
     | '/_authenticated/stock-movements'
@@ -730,6 +743,13 @@ declare module '@tanstack/react-router' {
       path: '/notifications'
       fullPath: '/notifications'
       preLoaderRoute: typeof AuthenticatedNotificationsRouteImport
+      parentRoute: typeof AuthenticatedRoute
+    }
+    '/_authenticated/branch-closing': {
+      id: '/_authenticated/branch-closing'
+      path: '/branch-closing'
+      fullPath: '/branch-closing'
+      preLoaderRoute: typeof AuthenticatedBranchClosingRouteImport
       parentRoute: typeof AuthenticatedRoute
     }
     '/_authenticated/stocktakes': {
@@ -1303,6 +1323,7 @@ interface AuthenticatedRouteChildren {
   AuthenticatedPackagesRouteRoute: typeof AuthenticatedPackagesRouteRouteWithChildren
   AuthenticatedProductsRouteRoute: typeof AuthenticatedProductsRouteRouteWithChildren
   AuthenticatedStocktakesRouteRoute: typeof AuthenticatedStocktakesRouteRouteWithChildren
+  AuthenticatedBranchClosingRoute: typeof AuthenticatedBranchClosingRoute
   AuthenticatedNotificationsRoute: typeof AuthenticatedNotificationsRoute
   AuthenticatedProductionRoute: typeof AuthenticatedProductionRoute
   AuthenticatedStockMovementsRoute: typeof AuthenticatedStockMovementsRoute
@@ -1329,6 +1350,7 @@ const AuthenticatedRouteChildren: AuthenticatedRouteChildren = {
   AuthenticatedProductsRouteRoute: AuthenticatedProductsRouteRouteWithChildren,
   AuthenticatedStocktakesRouteRoute:
     AuthenticatedStocktakesRouteRouteWithChildren,
+  AuthenticatedBranchClosingRoute: AuthenticatedBranchClosingRoute,
   AuthenticatedNotificationsRoute: AuthenticatedNotificationsRoute,
   AuthenticatedProductionRoute: AuthenticatedProductionRoute,
   AuthenticatedStockMovementsRoute: AuthenticatedStockMovementsRoute,

@@ -8,16 +8,20 @@ interface CollectOrderInput {
   amount: number
   /** Required whenever the amount is greater than zero. */
   paymentType: PaymentType | null
+  /** Whose drawer it went into; null means the invoice's branch. */
+  branchId: string | null
 }
 
 async function collectOrder({
   orderId,
   amount,
   paymentType,
+  branchId,
 }: CollectOrderInput): Promise<Order> {
   const { data } = await apiClient.post<Order>(`/orders/${orderId}/collect`, {
     amount,
     paymentType,
+    branchId,
   })
   return data
 }

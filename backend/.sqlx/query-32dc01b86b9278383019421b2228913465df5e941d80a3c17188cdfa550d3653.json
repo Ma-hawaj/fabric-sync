@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE branch_expenses\n        SET voided_at = clock_timestamp(), voided_by = $3, void_reason = $2\n        WHERE id = $1 AND voided_at IS NULL\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "32dc01b86b9278383019421b2228913465df5e941d80a3c17188cdfa550d3653"
+}

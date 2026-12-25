@@ -226,13 +226,14 @@ describe('ReturnsPanel', () => {
       ).toBeTruthy(),
     )
     expect(post).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('combobox'))
+    fireEvent.click(screen.getByRole('combobox', { name: /Refund method/ }))
     fireEvent.click(screen.getByRole('option', { name: 'Benefit' }))
     fireEvent.click(
       screen.getByRole('button', { name: 'Confirm Return & Refund' }),
     )
     await waitFor(() => expect(post).toHaveBeenCalledOnce())
     expect(post).toHaveBeenCalledWith('/invoices/invoice-1/returns', {
+      branchId: null,
       requestId: expect.any(String),
       reason: 'Wrong size',
       lines: [
@@ -288,6 +289,7 @@ describe('ReturnsPanel', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm Return' }))
     await waitFor(() => expect(post).toHaveBeenCalledOnce())
     expect(post).toHaveBeenCalledWith('/invoices/invoice-1/returns', {
+      branchId: null,
       requestId: expect.any(String),
       reason: 'Wrong size',
       lines: [

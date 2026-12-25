@@ -4,7 +4,11 @@ import {
   createCorrectPaymentForm,
 } from './correct-payment-schema'
 
-const payment = { amount: 50, paymentType: 'cash' as const }
+const payment = {
+  amount: 50,
+  paymentType: 'cash' as const,
+  branchId: 'branch-1',
+}
 
 function issues(
   mode: 'edit' | 'remove',
@@ -23,6 +27,7 @@ describe('correctPaymentSchema', () => {
     expect(createCorrectPaymentForm(payment)).toEqual({
       amount: 50,
       paymentType: 'cash',
+      branchId: 'branch-1',
       reason: '',
     })
   })
@@ -39,7 +44,9 @@ describe('correctPaymentSchema', () => {
 
   it('requires the correction to change something', () => {
     const [issue] = issues('edit', { reason: 'Typo' })
-    expect(issue.message).toMatch(/change the amount or the method/i)
+    expect(issue.message).toMatch(
+      /change the amount, the method or the branch/i,
+    )
     expect(issue.path).toEqual(['amount'])
     expect(issues('edit', { reason: 'Typo', paymentType: 'card' })).toEqual([])
   })
@@ -60,6 +67,12 @@ describe('correctPaymentSchema', () => {
       })
     expect(parse({ amount: 40 }).success).toBe(true)
     expect(parse({}).success).toBe(false)
+  })
+
+  it('accepts moving a payment to the branch that took it', () => {
+    expect(
+      issues('edit', { branchId: 'branch-2', reason: 'Paid at Riffa' }),
+    ).toEqual([])
   })
 
   it('refuses clearing a known method', () => {

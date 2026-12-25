@@ -7,6 +7,8 @@ interface ReceiveRepairInput {
   repairId: string
   amount: number
   paymentType: PaymentType | null
+  /** Whose drawer it went into; null means the invoice's branch. */
+  branchId: string | null
 }
 
 async function receiveRepair({
@@ -14,10 +16,11 @@ async function receiveRepair({
   repairId,
   amount,
   paymentType,
+  branchId,
 }: ReceiveRepairInput): Promise<Order> {
   const { data } = await apiClient.post<Order>(
     `/orders/${orderId}/repairs/${repairId}/receive`,
-    { amount, paymentType },
+    { amount, paymentType, branchId },
   )
   return data
 }

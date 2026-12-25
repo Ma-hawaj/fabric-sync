@@ -97,6 +97,8 @@ pub enum InvoiceHistoryEntry {
         amount_after: Option<f64>,
         payment_type_before: Option<String>,
         payment_type_after: Option<String>,
+        branch_before: Option<String>,
+        branch_after: Option<String>,
     },
 }
 
@@ -1257,6 +1259,8 @@ pub fn correction_entry(record: super::types::PaymentCorrectionRecord) -> Invoic
         amount_after: record.amount_after,
         payment_type_before: record.payment_type_before,
         payment_type_after: record.payment_type_after,
+        branch_before: record.branch_before,
+        branch_after: record.branch_after,
     }
 }
 
@@ -1702,6 +1706,8 @@ mod tests {
             paid_at: at,
             order_id: None,
             recorded_by: Some("cashier".into()),
+            branch_id: None,
+            branch_name: None,
         }
     }
 
@@ -1719,6 +1725,8 @@ mod tests {
             amount_after: after.map(|a| a.0),
             payment_type_before: Some(before.1.into()),
             payment_type_after: after.map(|a| a.1.into()),
+            branch_before: None,
+            branch_after: None,
             reason: "typo".into(),
             actor: "manager".into(),
             occurred_at: paid_at + chrono::Duration::hours(1),

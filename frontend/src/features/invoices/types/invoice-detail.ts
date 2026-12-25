@@ -85,6 +85,9 @@ export interface InvoicePayment {
   paidAt: string
   /** The pickup this was taken at, when it was taken at one. */
   orderId: string | null
+  /** The branch whose drawer it went into. */
+  branchId?: string | null
+  branchName?: string | null
 }
 
 /** Shape of GET /invoices/:id. */

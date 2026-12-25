@@ -1,0 +1,84 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT e.id AS \"id!\", e.invoice_id AS \"invoice_id!\",\n               i.invoice_number, i.kind AS invoice_kind,\n               e.occurred_at AS \"occurred_at!\", e.kind AS \"kind!\", e.method AS \"method?\",\n               (e.amount * 100)::bigint AS \"amount_cents!\",\n               (CASE WHEN e.kind = 'sale' THEN i.taxable_amount ELSE 0 END * 100)::bigint\n                   AS \"taxable_cents!\",\n               (CASE WHEN e.kind = 'sale' THEN i.vat_amount ELSE 0 END * 100)::bigint\n                   AS \"vat_cents!\",\n               (CASE WHEN e.kind = 'sale' THEN COALESCE((\n                    SELECT SUM(line_total) FROM invoice_items\n                    WHERE invoice_id = i.id AND kind = 'gift_card'), 0) ELSE 0 END * 100)::bigint\n                   AS \"gift_sales_cents!\"\n        FROM (\n            SELECT id, id AS invoice_id, invoice_date AS occurred_at, 'sale' AS kind,\n                   NULL::text AS method, total_price AS amount,\n                   COALESCE(issuing_branch_id, branch_id) AS branch_id\n            FROM invoices WHERE invoice_date >= $2 AND invoice_date < $3\n            UNION ALL\n            SELECT r.id, r.invoice_id, r.created_at, 'credit', NULL, r.amount,\n                   COALESCE(i.issuing_branch_id, i.branch_id)\n            FROM invoice_returns r JOIN invoices i ON i.id = r.invoice_id\n            WHERE r.created_at >= $2 AND r.created_at < $3\n            UNION ALL\n            SELECT g.id, g.invoice_id, g.redeemed_at, 'gift_card_redemption', 'gift_card', g.amount,\n                   COALESCE(i.issuing_branch_id, i.branch_id)\n            FROM gift_card_redemptions g JOIN invoices i ON i.id = g.invoice_id\n            WHERE g.redeemed_at >= $2 AND g.redeemed_at < $3\n            UNION ALL\n            SELECT id, invoice_id, paid_at, 'payment', payment_type, amount, branch_id\n            FROM invoice_payments WHERE branch_id = $1 AND paid_at >= $2 AND paid_at < $3\n            UNION ALL\n            SELECT id, invoice_id, created_at, 'refund', payment_type, amount, branch_id\n            FROM invoice_refunds WHERE branch_id = $1 AND created_at >= $2 AND created_at < $3\n        ) e\n        JOIN invoices i ON i.id = e.invoice_id\n        WHERE e.branch_id = $1\n        ORDER BY e.occurred_at, e.kind, e.id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "invoice_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 2,
+        "name": "invoice_number",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 3,
+        "name": "invoice_kind",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 4,
+        "name": "occurred_at!",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "kind!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "method?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "amount_cents!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 8,
+        "name": "taxable_cents!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 9,
+        "name": "vat_cents!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 10,
+        "name": "gift_sales_cents!",
+        "type_info": "Int8"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      false,
+      false,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "06960c7a51f34cd99ff27ba8a2012b54811e5dc6b58acb555a6d8832bea933c8"
+}

@@ -91,6 +91,10 @@ Later changes are ordinary migrations on top of the baseline:
 6. `0006_collection_undos.sql` adds `order_collection_undos`, the record of each
    collection a manager reversed: when it had been collected, who undid it, when
    and why. It is a new migration, so databases already on the baseline pick it up.
+7. `0007_branch_closing.sql` adds the branch on payments, refunds and payment
+   corrections (earlier rows take their invoice's; a trigger fills it for writers
+   that name none), `branch.require_opening`, and the opening cash, expense and
+   closing tables. See `docs/branch-closing.md`.
 
 The core schema also holds the stock ledger: `stock_movements` (one
 append-only table for materials and products: signed change, resulting balance,

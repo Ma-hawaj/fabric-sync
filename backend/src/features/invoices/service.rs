@@ -254,7 +254,15 @@ pub async fn record_payment(
             balance.net_gift_card_redeemed,
             balance.net_amount_paid,
         )?;
-        repository::insert_requested_payment(&mut tx, invoice_id, &input, &hash, actor).await?
+        let branch = crate::features::branch_closing::money_branch(
+            state,
+            &mut tx,
+            invoice_id,
+            input.branch_id,
+        )
+        .await?;
+        repository::insert_requested_payment(&mut tx, invoice_id, &input, branch, &hash, actor)
+            .await?
     };
 
     // Use persisted cents for both first writes and replays. The original
@@ -335,7 +343,7 @@ async fn balance_after_correction(
     })
 }
 
-/// A manager's correction of a recorded payment's amount and/or method. The
+/// A manager's correction of a recorded payment's amount, method or branch. The
 /// row is updated in place and its previous values go to the audit trail.
 pub async fn correct_payment(
     state: &AppState,
@@ -360,14 +368,27 @@ pub async fn correct_payment(
         .payment_type
         .map(|kind| kind.as_str().to_string())
         .or_else(|| before.payment_type.clone());
-    if (amount - before.amount).abs() < 1e-9 && payment_type == before.payment_type {
+    if let Some(branch) = input.branch_id {
+        validate_money_branch(&mut tx, invoice_id, branch).await?;
+    }
+    let branch_id = input.branch_id.or(before.branch_id);
+    if (amount - before.amount).abs() < 1e-9
+        && payment_type == before.payment_type
+        && branch_id == before.branch_id
+    {
         return Err(AppError::BadRequest(
             "the correction does not change the payment".into(),
         ));
     }
 
-    let after =
-        repository::update_payment(&mut tx, payment_id, amount, payment_type.as_deref()).await?;
+    let after = repository::update_payment(
+        &mut tx,
+        payment_id,
+        amount,
+        payment_type.as_deref(),
+        branch_id,
+    )
+    .await?;
     let summary = balance_after_correction(&mut tx, invoice_id).await?;
     repository::insert_payment_correction(
         &mut tx,
@@ -434,6 +455,7 @@ pub async fn collect_invoice(
     state: &AppState,
     invoice_id: Uuid,
     payment_type: Option<PaymentType>,
+    branch_id: Option<Uuid>,
     actor: &str,
 ) -> Result<CollectedInvoice, AppError> {
     let mut tx = state.db().begin().await?;
@@ -455,12 +477,16 @@ pub async fn collect_invoice(
         let payment_type = payment_type.ok_or_else(|| {
             AppError::BadRequest("settling this invoice needs a paymentType".to_string())
         })?;
+        let branch =
+            crate::features::branch_closing::money_branch(state, &mut tx, invoice_id, branch_id)
+                .await?;
         repository::insert_payment(
             &mut tx,
             invoice_id,
             None,
             summary.balance_due,
             Some(payment_type.as_str()),
+            branch,
             actor,
         )
         .await?;
@@ -976,6 +1002,22 @@ async fn validate_invoice_locations(
         }
     }
     Ok(())
+}
+
+/// A payment or refund can be handled at any active branch that serves
+/// customers, or at the invoice's own even after that one has retired.
+pub(crate) async fn validate_money_branch(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    branch_id: Uuid,
+) -> Result<(), AppError> {
+    if repository::invoice_location_usable(tx, branch_id, false, Some(invoice_id)).await? {
+        Ok(())
+    } else {
+        Err(AppError::BadRequest(
+            "choose an active branch that receives orders for this payment".into(),
+        ))
+    }
 }
 
 fn normalize_fulfilment(input: &mut CreateInvoiceInput) {
@@ -2855,6 +2897,11 @@ pub async fn create_invoice(
     resolve_new_buyer(&mut tx, &mut input).await?;
     normalize_fulfilment(&mut input);
     validate_invoice_locations(&mut tx, &input, None).await?;
+    // An advance is taken where the invoice is issued.
+    let issuing_branch = input.issuing_branch_id.or(input.branch_id);
+    if let Some(branch) = issuing_branch {
+        crate::features::branch_closing::ensure_open(state, &mut tx, branch).await?;
+    }
     resolve_order_prices(
         &mut tx,
         &mut input,
@@ -2893,6 +2940,7 @@ pub async fn create_invoice(
             None,
             payment.amount,
             Some(payment.payment_type.as_str()),
+            issuing_branch,
             actor,
         )
         .await?;
@@ -3044,6 +3092,9 @@ pub async fn create_repair_invoice(
         .iter()
         .map(|line| validate_repair_charge(line.charge))
         .collect::<Result<Vec<_>, _>>()?;
+    if let Some(branch) = input.issuing_branch_id.or(input.branch_id) {
+        crate::features::branch_closing::ensure_open(state, tx, branch).await?;
+    }
     let vat_rate = state.vat_rate()?;
     let totals = breakdown(
         charges.iter().sum(),

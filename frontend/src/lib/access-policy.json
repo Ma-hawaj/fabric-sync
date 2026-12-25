@@ -603,5 +603,50 @@
     "method": "PUT",
     "path": "/users/:id/stages",
     "roles": ["manager"]
+  },
+  {
+    "method": "GET",
+    "path": "/branch-closing",
+    "roles": ["sales"]
+  },
+  {
+    "method": "GET",
+    "path": "/branch-closing/status",
+    "roles": ["sales"]
+  },
+  {
+    "method": "PATCH",
+    "path": "/branch-closing/settings",
+    "roles": ["manager"]
+  },
+  {
+    "method": "POST",
+    "path": "/branch-closing/openings",
+    "roles": ["sales"]
+  },
+  {
+    "method": "POST",
+    "path": "/branch-closing/openings/:id/corrections",
+    "roles": ["manager"]
+  },
+  {
+    "method": "POST",
+    "path": "/branch-closing/expenses",
+    "roles": ["sales"]
+  },
+  {
+    "method": "POST",
+    "path": "/branch-closing/expenses/:id/void",
+    "roles": ["manager"]
+  },
+  {
+    "method": "POST",
+    "path": "/branch-closing/closures",
+    "roles": ["sales"]
+  },
+  {
+    "method": "POST",
+    "path": "/branch-closing/closures/:id/reopen",
+    "roles": ["manager"]
   }
 ]
