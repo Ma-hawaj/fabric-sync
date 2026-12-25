@@ -17,14 +17,7 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
 }))
 
-const columns = getOrderColumns(
-  [],
-  [],
-  [],
-  [],
-  () => {},
-  () => {},
-)
+const columns = getOrderColumns([], [], [], [], () => {})
 const data: Order[] = []
 
 function Harness() {

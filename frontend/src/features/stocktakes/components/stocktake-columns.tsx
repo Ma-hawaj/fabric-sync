@@ -1,6 +1,15 @@
 import { Link } from '@tanstack/react-router'
+import {
+  CheckIcon,
+  ClipboardListIcon,
+  EyeIcon,
+  HistoryIcon,
+  XIcon,
+} from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
+import { RowActions } from '@/components/data-table/row-actions'
+import { stocktakeHistorySearch } from '@/features/stock/lib/stock-history'
 import type { Location } from '@/features/locations/types/location'
 import { defineColumns } from '@/lib/define-columns'
 import {
@@ -9,6 +18,7 @@ import {
   progressLabel,
   progressPercent,
 } from '../lib/stocktake-labels'
+import type { CloseAction } from '../hooks/use-stocktake-mutations'
 import type { Stocktake } from '../types/stocktake'
 
 function formatWhen(value: string) {
@@ -22,7 +32,10 @@ function formatWhen(value: string) {
 }
 
 /** Column ids match the `/stocktakes` list spec. */
-export const getStocktakeColumns = (locations: Location[]) =>
+export const getStocktakeColumns = (
+  locations: Location[],
+  onCloseStocktake: (stocktake: Stocktake, action: CloseAction) => void,
+) =>
   defineColumns<Stocktake>()([
     {
       id: 'location',
@@ -136,5 +149,77 @@ export const getStocktakeColumns = (locations: Location[]) =>
         ),
       enableSorting: false,
       meta: { label: 'Closed' },
+    },
+    {
+      id: 'actions',
+      size: 72,
+      meta: { label: 'Actions' },
+      header: 'Actions',
+      enablePinning: true,
+      cell: ({ row }) => {
+        const stocktake = row.original
+        const open = stocktake.status === 'open'
+        return (
+          <RowActions
+            groups={[
+              {
+                label: 'View & Edit',
+                items: [
+                  {
+                    label: open ? 'Count Items' : 'View Count Sheet',
+                    permission: { method: 'GET', path: '/stocktakes/:id' },
+                    icon: open ? ClipboardListIcon : EyeIcon,
+                    render: (
+                      <Link
+                        to="/stocktakes/$stocktakeId"
+                        params={{ stocktakeId: stocktake.id }}
+                      />
+                    ),
+                  },
+                  stocktake.status === 'confirmed' && {
+                    label: 'Stock History',
+                    permission: { method: 'GET', path: '/stock-movements' },
+                    icon: HistoryIcon,
+                    render: (
+                      <Link
+                        to="/stock-movements"
+                        search={stocktakeHistorySearch(stocktake.location)}
+                      />
+                    ),
+                  },
+                ],
+              },
+              {
+                label: 'Status',
+                items: open
+                  ? [
+                      {
+                        label: 'Confirm Counts',
+                        permission: {
+                          method: 'POST',
+                          path: '/stocktakes/:id/confirm',
+                        },
+                        icon: CheckIcon,
+                        // An empty draft can't be confirmed.
+                        disabled: stocktake.countedItems === 0,
+                        onClick: () => onCloseStocktake(stocktake, 'confirm'),
+                      },
+                      {
+                        label: 'Abandon',
+                        permission: {
+                          method: 'POST',
+                          path: '/stocktakes/:id/abandon',
+                        },
+                        icon: XIcon,
+                        destructive: true,
+                        onClick: () => onCloseStocktake(stocktake, 'abandon'),
+                      },
+                    ]
+                  : [],
+              },
+            ]}
+          />
+        )
+      },
     },
   ])

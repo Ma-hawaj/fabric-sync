@@ -1,8 +1,10 @@
 import { CustomerLink } from '@/features/customers/components/customer-link'
+import { viewCustomerAction } from '@/features/customers/components/view-customer-action'
 import { invoiceReference } from '@/features/invoices/lib/invoice-reference'
 import {
   ReadinessBadge,
   canMarkInvoiceReady,
+  canNotifyInvoiceReady,
 } from '@/features/notifications/readiness-controls'
 import { defineColumns } from '@/lib/define-columns'
 import { searchColumn } from '@/lib/search-column'
@@ -11,13 +13,18 @@ import { StaffName } from '@/features/users/components/staff-name'
 import {
   ChevronDownIcon,
   ChevronRightIcon,
+  BanknoteArrowDownIcon,
+  BellRingIcon,
+  CheckCheckIcon,
   EyeIcon,
   FileDownIcon,
-  CheckIcon,
+  ListChecksIcon,
   PackageCheckIcon,
   PencilIcon,
+  PrinterIcon,
+  SendIcon,
+  Undo2Icon,
   WalletIcon,
-  ListChecksIcon,
 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { StatusBadge } from '@/components/status-badge'
@@ -49,18 +56,24 @@ const PAYMENT_STATUS_TONE: Record<PaymentStatus, StatusTone> = {
   paid: 'success',
 }
 
+/** What an invoice row's menu asks its page to do. */
+export type InvoiceAction =
+  | 'ready'
+  | 'notify'
+  | 'collect'
+  | 'payment'
+  | 'refund'
+  | 'return'
+  | 'export'
+  | 'print'
+  | 'send'
+
 /** Build invoice columns that distinguish transaction totals from merchandise sales. */
 export const getInvoiceColumns = (
   materialOptions: { label: string; value: string }[],
   receivingOptions: { label: string; value: string }[],
   productionOptions: { label: string; value: string }[],
-  onCollect: (invoice: Invoice) => void,
-  onViewDetails: (invoice: Invoice) => void,
-  onExportPdf: (invoice: Invoice) => void,
-  onEdit: (invoice: Invoice) => void,
-  onRecordPayment: (invoice: Invoice) => void,
-  onResend?: (invoice: Invoice) => void,
-  onMarkReady?: (invoice: Invoice) => void,
+  onAction: (action: InvoiceAction, invoice: Invoice) => void,
 ) =>
   defineColumns<Invoice>()([
     searchColumn<Invoice>('Invoice, order, customer ID, mobile or name…'),
@@ -632,79 +645,157 @@ export const getInvoiceColumns = (
         const invoice = row.original
         return (
           <RowActions
-            items={[
+            groups={[
               {
-                permission: { method: 'GET', path: '/orders' },
-                label: 'Manage Orders',
-                icon: ListChecksIcon,
-                disabled: !row.getCanExpand(),
-                onClick: () => row.toggleExpanded(true),
+                label: 'View & Edit',
+                items: [
+                  {
+                    permission: { method: 'GET', path: '/invoices/:id' },
+                    label: 'View Details',
+                    icon: EyeIcon,
+                    render: (
+                      <Link
+                        to="/invoices/$invoiceId"
+                        params={{ invoiceId: invoice.id }}
+                      />
+                    ),
+                  },
+                  {
+                    permission: { method: 'PUT', path: '/invoices/:id' },
+                    label: 'Edit Invoice',
+                    icon: PencilIcon,
+                    // A repair invoice is repriced from its repair, and one
+                    // with returns or refunds is settled; neither is rebuilt.
+                    ...(invoice.kind === 'repair' ||
+                    invoice.amountCredited > 0 ||
+                    invoice.amountRefunded > 0
+                      ? { disabled: true }
+                      : {
+                          render: (
+                            <Link
+                              to="/invoices/$invoiceId/edit"
+                              params={{ invoiceId: invoice.id }}
+                            />
+                          ),
+                        }),
+                  },
+                  viewCustomerAction(invoice.customers),
+                ],
               },
               {
-                permission: {
-                  method: 'POST',
-                  path: '/invoices/:id/notifications',
-                },
-                label: 'Resend invoice via WhatsApp',
-                icon: FileDownIcon,
-                onClick: () => onResend?.(invoice),
-              },
-              {
-                permission: { method: 'GET', path: '/invoices/:id' },
-                label: 'View Details',
-                icon: EyeIcon,
-                onClick: () => onViewDetails(invoice),
-              },
-              {
-                permission: { method: 'GET', path: '/invoices/:id/document' },
-                label: 'Export PDF',
-                icon: FileDownIcon,
-                onClick: () => onExportPdf(invoice),
-              },
-              {
-                permission: { method: 'PUT', path: '/invoices/:id' },
-                label: 'Edit',
-                icon: PencilIcon,
-                // A repair invoice is repriced from its repair, not rebuilt.
-                disabled: invoice.kind === 'repair',
-                onClick: () => onEdit(invoice),
-              },
-              {
-                // Money without collecting anything: an advance now, or the
-                // remainder after everything was already collected. Disabled
-                // once nothing is left to pay.
-                label: 'Record Payment',
-                permission: { method: 'POST', path: '/invoices/:id/payments' },
-                icon: WalletIcon,
-                disabled: invoice.balanceDue <= 0,
-                onClick: () => onRecordPayment(invoice),
-                separatorBefore: true,
-              },
-              ...(onMarkReady
-                ? [
-                    {
-                      // Marks every order still in production ready at once.
-                      label:
-                        invoice.readinessStatus === 'ready'
-                          ? 'Ready'
-                          : 'Mark Ready',
-                      permission: {
-                        method: 'POST',
-                        path: '/invoices/:id/ready',
-                      },
-                      icon: PackageCheckIcon,
-                      disabled: !canMarkInvoiceReady(invoice.readinessStatus),
-                      onClick: () => onMarkReady(invoice),
+                label: 'Orders',
+                items: [
+                  {
+                    permission: { method: 'GET', path: '/orders' },
+                    label: 'Manage Orders',
+                    icon: ListChecksIcon,
+                    disabled: !row.getCanExpand(),
+                    onClick: () => row.toggleExpanded(true),
+                  },
+                  {
+                    // Marks every order still in production ready at once.
+                    label: 'Mark Ready',
+                    permission: { method: 'POST', path: '/invoices/:id/ready' },
+                    icon: PackageCheckIcon,
+                    disabled: !canMarkInvoiceReady(invoice.readinessStatus),
+                    onClick: () => onAction('ready', invoice),
+                  },
+                  invoice.collectionMethod === 'pickup' && {
+                    label: 'Notify Ready for Pickup',
+                    permission: {
+                      method: 'POST',
+                      path: '/invoices/:id/notifications',
                     },
-                  ]
-                : []),
+                    icon: BellRingIcon,
+                    disabled: !canNotifyInvoiceReady(invoice),
+                    onClick: () => onAction('notify', invoice),
+                  },
+                  {
+                    // Always available: on a paid invoice this just collects
+                    // the orders without taking money.
+                    label: 'Mark Collected',
+                    permission: {
+                      method: 'POST',
+                      path: '/invoices/:id/collect',
+                    },
+                    icon: CheckCheckIcon,
+                    onClick: () => onAction('collect', invoice),
+                  },
+                ],
+              },
               {
-                // Always available: on a paid invoice this just collects the
-                // orders without taking money.
-                label: 'Mark Collected',
-                permission: { method: 'POST', path: '/invoices/:id/collect' },
-                icon: CheckIcon,
-                onClick: () => onCollect(invoice),
+                label: 'Payment',
+                items: [
+                  {
+                    // Money without collecting anything: an advance now, or
+                    // the remainder after everything was already collected.
+                    label: 'Record Payment',
+                    permission: {
+                      method: 'POST',
+                      path: '/invoices/:id/payments',
+                    },
+                    icon: WalletIcon,
+                    disabled: invoice.balanceDue <= 0,
+                    onClick: () => onAction('payment', invoice),
+                  },
+                ],
+              },
+              {
+                label: 'Print & Send',
+                items: [
+                  {
+                    permission: {
+                      method: 'GET',
+                      path: '/invoices/:id/document',
+                    },
+                    label: 'Export PDF',
+                    icon: FileDownIcon,
+                    onClick: () => onAction('export', invoice),
+                  },
+                  {
+                    permission: {
+                      method: 'GET',
+                      path: '/invoices/:id/document',
+                    },
+                    label: 'Print Invoice',
+                    icon: PrinterIcon,
+                    onClick: () => onAction('print', invoice),
+                  },
+                  {
+                    permission: {
+                      method: 'POST',
+                      path: '/invoices/:id/notifications',
+                    },
+                    label: 'Send via WhatsApp',
+                    icon: SendIcon,
+                    onClick: () => onAction('send', invoice),
+                  },
+                ],
+              },
+              {
+                label: 'Refunds & Returns',
+                items: [
+                  {
+                    label: 'Refund Pending Credit',
+                    permission: {
+                      method: 'POST',
+                      path: '/invoices/:id/refunds',
+                    },
+                    icon: BanknoteArrowDownIcon,
+                    disabled: invoice.refundDue <= 0,
+                    onClick: () => onAction('refund', invoice),
+                  },
+                  {
+                    label: 'Return & Refund',
+                    permission: {
+                      method: 'POST',
+                      path: '/invoices/:id/returns',
+                    },
+                    icon: Undo2Icon,
+                    destructive: true,
+                    onClick: () => onAction('return', invoice),
+                  },
+                ],
               },
             ]}
           />

@@ -1,6 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table'
 import { ListChecksIcon } from 'lucide-react'
-import { PermissionGuard } from '@/components/permission-guard'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
 import { RowActions } from '@/components/data-table/row-actions'
 import { Badge } from '@/components/ui/badge'
@@ -87,17 +86,21 @@ export const getUserColumns = (
     meta: { label: 'Actions' },
     enablePinning: true,
     cell: ({ row }) => (
-      <PermissionGuard method="PUT" path="/users/:id/stages">
-        <RowActions
-          items={[
-            {
-              label: 'Edit stages',
-              icon: ListChecksIcon,
-              onClick: () => onEditStages(row.original),
-            },
-          ]}
-        />
-      </PermissionGuard>
+      <RowActions
+        groups={[
+          {
+            label: 'View & Edit',
+            items: [
+              {
+                label: 'Edit Stages',
+                permission: { method: 'PUT', path: '/users/:id/stages' },
+                icon: ListChecksIcon,
+                onClick: () => onEditStages(row.original),
+              },
+            ],
+          },
+        ]}
+      />
     ),
   },
 ]

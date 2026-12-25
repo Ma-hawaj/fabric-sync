@@ -9,6 +9,7 @@ import { useDataTable } from '@/hooks/use-data-table'
 import { DataTable } from '@/components/data-table/data-table'
 import { DataTableToolbar } from '@/components/data-table/data-table-toolbar'
 import { getRepairColumns } from './components/repair-columns'
+import { OrderManageDialog } from './components/order-manage-dialog'
 import { ReceiveRepairDialog } from './components/receive-repair-dialog'
 import { CreateRepairDialog } from './components/create-repair-dialog'
 import { useRepairs } from './hooks/use-repairs'
@@ -26,6 +27,7 @@ export function RepairsPage() {
   )
 
   const [notifyRepair, setNotifyRepair] = useState<RepairListItem | null>(null)
+  const [managedOrderId, setManagedOrderId] = useState<string | null>(null)
   const updateRepair = useUpdateRepair()
   const { mutateAsync: updateRepairAsync } = updateRepair
 
@@ -55,6 +57,8 @@ export function RepairsPage() {
   const columns = React.useMemo(
     () =>
       getRepairColumns({
+        onManageOrder: (repair) => setManagedOrderId(repair.orderId),
+        onNotify: setNotifyRepair,
         onReceive: (repair) => setReceiveRepair(repair),
         onSetStatus: (repair, status) => void setStatus(repair, status),
         onPrintInvoice: (repair) => {
@@ -130,6 +134,10 @@ export function RepairsPage() {
           onClose={() => setNotifyRepair(null)}
         />
       </PermissionGuard>
+      <OrderManageDialog
+        orderId={managedOrderId}
+        onOpenChange={(open) => !open && setManagedOrderId(null)}
+      />
       <ReceiveRepairDialog
         repair={receiveRepair}
         onOpenChange={(open) => !open && setReceiveRepair(null)}

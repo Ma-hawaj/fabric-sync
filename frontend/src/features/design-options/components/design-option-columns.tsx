@@ -1,6 +1,6 @@
 import { PermissionGuard } from '@/components/permission-guard'
 import { Link } from '@tanstack/react-router'
-import { PencilIcon, PowerIcon, StarIcon } from 'lucide-react'
+import { ArrowDownUpIcon, PencilIcon, PowerIcon, StarIcon } from 'lucide-react'
 import type { ColumnDef } from '@tanstack/react-table'
 import { Badge } from '@/components/ui/badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
@@ -213,38 +213,52 @@ export const getDesignOptionColumns = (
     cell: ({ row }) => {
       const option = row.original
       return (
-        <PermissionGuard method="PATCH" path="/design-options/:id">
-          <RowActions
-            items={[
-              {
-                label: 'Edit',
-                icon: PencilIcon,
-                render: (
-                  <Link
-                    to="/design-options/$designOptionId/edit"
-                    params={{ designOptionId: option.id }}
-                  />
-                ),
-              },
-              {
-                label: option.isActive ? 'Retire' : 'Restore',
-                icon: PowerIcon,
-                disabled: isToggling,
-                onClick: () => onToggleActive(option),
-              },
-              ...(option.isActive && !option.isDefault
-                ? [
-                    {
-                      label: 'Set as default',
-                      icon: StarIcon,
-                      disabled: isToggling,
-                      onClick: () => onSetDefault(option),
-                    },
-                  ]
-                : []),
-            ]}
-          />
-        </PermissionGuard>
+        <RowActions
+          groups={[
+            {
+              label: 'View & Edit',
+              items: [
+                {
+                  label: 'Edit Option',
+                  permission: { method: 'PATCH', path: '/design-options/:id' },
+                  icon: PencilIcon,
+                  render: (
+                    <Link
+                      to="/design-options/$designOptionId/edit"
+                      params={{ designOptionId: option.id }}
+                    />
+                  ),
+                },
+                {
+                  label: 'Arrange Options',
+                  permission: { method: 'PUT', path: '/design-options/order' },
+                  icon: ArrowDownUpIcon,
+                  render: <Link to="/design-options/arrange" />,
+                },
+              ],
+            },
+            {
+              label: 'Status',
+              items: [
+                {
+                  label: 'Set as Default',
+                  permission: { method: 'PATCH', path: '/design-options/:id' },
+                  icon: StarIcon,
+                  disabled: isToggling || !option.isActive || option.isDefault,
+                  onClick: () => onSetDefault(option),
+                },
+                {
+                  label: option.isActive ? 'Retire' : 'Restore',
+                  permission: { method: 'PATCH', path: '/design-options/:id' },
+                  icon: PowerIcon,
+                  disabled: isToggling,
+                  destructive: option.isActive,
+                  onClick: () => onToggleActive(option),
+                },
+              ],
+            },
+          ]}
+        />
       )
     },
   },

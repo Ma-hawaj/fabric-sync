@@ -77,6 +77,20 @@ export function canMarkInvoiceReady(readinessStatus?: string) {
 }
 
 /**
+ * Whether staff can send an invoice's pickup notice. It can go out before
+ * every order is ready; it then covers only the orders already ready.
+ */
+export function canNotifyInvoiceReady(
+  invoice: Pick<ReadinessFields, 'readinessStatus' | 'collectionMethod'>,
+) {
+  return (
+    invoice.collectionMethod !== 'delivery' &&
+    (invoice.readinessStatus === 'ready' ||
+      invoice.readinessStatus === 'partially_ready')
+  )
+}
+
+/**
  * The "Confirm ready" dialog, open while `target` is set. Shared by the detail
  * pages' buttons and the invoices/orders table row actions. When the change
  * makes an invoice ready for pickup it follows up with the notification
@@ -189,6 +203,83 @@ export function MarkReadyDialog({
   )
 }
 
+/** Sends a ready order back to production, open while `orderId` is set. */
+export function ReopenProductionDialog({
+  orderId,
+  onClose,
+}: {
+  orderId: string | null
+  onClose: () => void
+}) {
+  return orderId ? (
+    <ReopenProduction key={orderId} orderId={orderId} onClose={onClose} />
+  ) : null
+}
+
+function ReopenProduction({
+  orderId,
+  onClose,
+}: {
+  orderId: string
+  onClose: () => void
+}) {
+  const [reason, setReason] = useState('')
+  const mutation = useChangeReadiness()
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Reopen production</DialogTitle>
+          <DialogDescription>
+            This clears readiness and requires a fresh confirmation.
+          </DialogDescription>
+        </DialogHeader>
+        <label className="space-y-2 text-sm">
+          Reason
+          <textarea
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            className="block min-h-24 w-full rounded border p-2"
+          />
+        </label>
+        {mutation.error && (
+          <p
+            role="alert"
+            className="whitespace-pre-wrap text-sm text-destructive"
+          >
+            {mutation.error.message}
+          </p>
+        )}
+        <DialogFooter>
+          <Button
+            variant="outline"
+            onClick={onClose}
+            disabled={mutation.isPending}
+          >
+            Cancel
+          </Button>
+          <Button
+            onClick={() =>
+              mutation.mutate(
+                {
+                  id: orderId,
+                  scope: 'orders',
+                  action: 'reopen',
+                  body: { reason },
+                },
+                { onSuccess: onClose },
+              )
+            }
+            disabled={mutation.isPending || !reason.trim()}
+          >
+            {mutation.isPending ? 'Saving…' : 'Reopen production'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 interface Props {
   collectionMethod?: string
   id: string
@@ -214,10 +305,8 @@ export function ReadinessControls({
     !delivery && canAccess(user, 'POST', '/invoices/:id/notifications')
   const [readyOpen, setReadyOpen] = useState(false)
   const [reopenOpen, setReopenOpen] = useState(false)
-  const [reason, setReason] = useState('')
   const [notify, setNotify] = useState(false)
   const reopening = scope === 'orders' && status === 'ready'
-  const mutation = useChangeReadiness()
   if (
     !canAccess(user, 'POST', `/${scope}/:id/${reopening ? 'reopen' : 'ready'}`)
   )
@@ -258,10 +347,8 @@ export function ReadinessControls({
       <Button
         variant="outline"
         onClick={() => {
-          if (reopening) {
-            mutation.reset()
-            setReopenOpen(true)
-          } else setReadyOpen(true)
+          if (reopening) setReopenOpen(true)
+          else setReadyOpen(true)
         }}
       >
         {reopening
@@ -288,52 +375,10 @@ export function ReadinessControls({
           )}
         </span>
       )}
-      <Dialog open={reopenOpen} onOpenChange={setReopenOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Reopen production</DialogTitle>
-            <DialogDescription>
-              This clears readiness and requires a fresh confirmation.
-            </DialogDescription>
-          </DialogHeader>
-          <label className="space-y-2 text-sm">
-            Reason
-            <textarea
-              value={reason}
-              onChange={(event) => setReason(event.target.value)}
-              className="block min-h-24 w-full rounded border p-2"
-            />
-          </label>
-          {mutation.error && (
-            <p
-              role="alert"
-              className="whitespace-pre-wrap text-sm text-destructive"
-            >
-              {mutation.error.message}
-            </p>
-          )}
-          <DialogFooter>
-            <Button
-              variant="outline"
-              onClick={() => setReopenOpen(false)}
-              disabled={mutation.isPending}
-            >
-              Cancel
-            </Button>
-            <Button
-              onClick={() =>
-                mutation.mutate(
-                  { id, scope: 'orders', action: 'reopen', body: { reason } },
-                  { onSuccess: () => setReopenOpen(false) },
-                )
-              }
-              disabled={mutation.isPending || !reason.trim()}
-            >
-              {mutation.isPending ? 'Saving…' : 'Reopen production'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ReopenProductionDialog
+        orderId={reopenOpen ? id : null}
+        onClose={() => setReopenOpen(false)}
+      />
     </>
   )
 }

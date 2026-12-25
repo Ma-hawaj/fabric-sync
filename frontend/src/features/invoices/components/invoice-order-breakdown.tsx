@@ -12,6 +12,7 @@ import {
 import { useOrders } from '@/features/orders/hooks/use-orders'
 import { OrderPriorityIndicator } from '@/features/orders/components/order-priority-indicator'
 import { OrderTableActions } from '@/features/orders/components/order-table-actions'
+import type { OrderAction } from '@/features/orders/components/order-action-dialogs'
 import { StatusBadge } from '@/components/status-badge'
 import { currentStageLabel } from '@/features/orders/lib/order-tracking'
 import type { Order } from '@/features/orders/types/orders'
@@ -24,14 +25,10 @@ const currencyFormatter = new Intl.NumberFormat('en-US', {
 
 export function InvoiceOrderBreakdown({
   invoiceId,
-  onManageOrder,
-  onCollectOrder,
-  onMarkOrderReady,
+  onOrderAction,
 }: {
   invoiceId: string
-  onManageOrder: (order: Order) => void
-  onCollectOrder: (order: Order) => void
-  onMarkOrderReady?: (order: Order) => void
+  onOrderAction: (action: OrderAction, order: Order) => void
 }) {
   const params = new URLSearchParams({
     filters: JSON.stringify([
@@ -175,9 +172,7 @@ export function InvoiceOrderBreakdown({
                     <TableCell>
                       <OrderTableActions
                         order={order}
-                        onManage={onManageOrder}
-                        onCollect={onCollectOrder}
-                        onMarkReady={onMarkOrderReady}
+                        onAction={onOrderAction}
                       />
                     </TableCell>
                   </TableRow>

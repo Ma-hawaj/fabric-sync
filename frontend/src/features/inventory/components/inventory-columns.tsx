@@ -229,21 +229,26 @@ export const getInventoryColumns = (
         if (item.kind === 'family')
           return (
             <RowActions
-              items={[
+              groups={[
                 {
-                  label: 'Edit Family',
-                  permission: {
-                    method: 'PATCH',
-                    path: '/material-families/:id',
-                  },
-                  icon: PencilIcon,
-                  onClick: () => handlers.onEditFamily(item.group),
-                },
-                {
-                  label: 'Add Colour',
-                  permission: { method: 'POST', path: '/materials' },
-                  icon: PaletteIcon,
-                  onClick: () => handlers.onAddColour(item.group),
+                  label: 'View & Edit',
+                  items: [
+                    {
+                      label: 'Edit Family',
+                      permission: {
+                        method: 'PATCH',
+                        path: '/material-families/:id',
+                      },
+                      icon: PencilIcon,
+                      onClick: () => handlers.onEditFamily(item.group),
+                    },
+                    {
+                      label: 'Add Colour',
+                      permission: { method: 'POST', path: '/materials' },
+                      icon: PaletteIcon,
+                      onClick: () => handlers.onAddColour(item.group),
+                    },
+                  ],
                 },
               ]}
             />
@@ -252,61 +257,83 @@ export const getInventoryColumns = (
         const empty = rowFields(item).totalQuantity <= 0
         return (
           <RowActions
-            items={[
+            groups={[
               {
-                label: 'View Stock',
-                icon: EyeIcon,
-                onClick: () => handlers.onViewStock(material),
+                label: 'View & Edit',
+                items: [
+                  {
+                    label: 'View Stock',
+                    icon: EyeIcon,
+                    onClick: () => handlers.onViewStock(material),
+                  },
+                  {
+                    label: 'Edit Material',
+                    permission: { method: 'PATCH', path: '/materials/:id' },
+                    icon: PencilIcon,
+                    onClick: () => handlers.onEdit(material),
+                  },
+                ],
               },
               {
-                label: 'Stock History',
-                permission: { method: 'GET', path: '/stock-movements' },
-                icon: HistoryIcon,
-                render: (
-                  <Link
-                    to="/stock-movements"
-                    search={stockHistorySearch(material)}
-                  />
-                ),
+                label: 'Change Stock',
+                items: [
+                  {
+                    label: 'Add Stock',
+                    permission: {
+                      method: 'POST',
+                      path: '/materials/:id/stock',
+                    },
+                    icon: PlusIcon,
+                    onClick: () => handlers.onAddStock(material),
+                  },
+                  {
+                    label: 'Move Stock',
+                    permission: {
+                      method: 'POST',
+                      path: '/materials/:id/stock/transfer',
+                    },
+                    icon: ArrowRightLeftIcon,
+                    disabled: empty,
+                    onClick: () => handlers.onTransfer(material),
+                  },
+                  {
+                    // Takes stock off without deleting the material. Disabled when there is
+                    // nothing to take: the backend would refuse every entry.
+                    label: 'Remove Stock',
+                    permission: {
+                      method: 'POST',
+                      path: '/materials/:id/stock/remove',
+                    },
+                    icon: MinusIcon,
+                    disabled: empty,
+                    onClick: () => handlers.onRemoveStock(material),
+                  },
+                ],
               },
               {
-                label: 'Reorder Levels',
-                permission: {
-                  method: 'PUT',
-                  path: '/materials/:id/reorder-levels',
-                },
-                icon: BellRingIcon,
-                onClick: () => handlers.onReorderLevels(material),
-              },
-              {
-                label: 'Edit Material',
-                permission: { method: 'PATCH', path: '/materials/:id' },
-                icon: PencilIcon,
-                onClick: () => handlers.onEdit(material),
-              },
-              {
-                label: 'Add Stock',
-                permission: { method: 'PATCH', path: '/materials/:id' },
-                icon: PlusIcon,
-                onClick: () => handlers.onAddStock(material),
-              },
-              {
-                label: 'Move Stock',
-                permission: { method: 'PATCH', path: '/materials/:id' },
-                icon: ArrowRightLeftIcon,
-                disabled: empty,
-                onClick: () => handlers.onTransfer(material),
-              },
-              {
-                // Takes stock off without deleting the material. Disabled
-                // when there is nothing to take — the backend would refuse
-                // every entry.
-                label: 'Remove Stock',
-                permission: { method: 'PATCH', path: '/materials/:id' },
-                icon: MinusIcon,
-                disabled: empty,
-                onClick: () => handlers.onRemoveStock(material),
-                separatorBefore: true,
+                label: 'Track Stock',
+                items: [
+                  {
+                    label: 'Stock History',
+                    permission: { method: 'GET', path: '/stock-movements' },
+                    icon: HistoryIcon,
+                    render: (
+                      <Link
+                        to="/stock-movements"
+                        search={stockHistorySearch(material)}
+                      />
+                    ),
+                  },
+                  {
+                    label: 'Reorder Levels',
+                    permission: {
+                      method: 'PUT',
+                      path: '/materials/:id/reorder-levels',
+                    },
+                    icon: BellRingIcon,
+                    onClick: () => handlers.onReorderLevels(material),
+                  },
+                ],
               },
             ]}
           />

@@ -6,7 +6,6 @@ import {
   ChevronDownIcon,
   ChevronRightIcon,
   HistoryIcon,
-  LayersIcon,
   PencilIcon,
   PlusIcon,
   PowerIcon,
@@ -284,21 +283,26 @@ export const getProductColumns = (
           const { group } = item
           return (
             <RowActions
-              items={[
+              groups={[
                 {
-                  label: 'Edit Family',
-                  permission: {
-                    method: 'PATCH',
-                    path: '/product-families/:id',
-                  },
-                  icon: LayersIcon,
-                  onClick: () => handlers.onEditFamily(group),
-                },
-                {
-                  label: 'Add Size',
-                  permission: { method: 'POST', path: '/products' },
-                  icon: PlusIcon,
-                  onClick: () => handlers.onAddSize(group),
+                  label: 'View & Edit',
+                  items: [
+                    {
+                      label: 'Edit Family',
+                      permission: {
+                        method: 'PATCH',
+                        path: '/product-families/:id',
+                      },
+                      icon: PencilIcon,
+                      onClick: () => handlers.onEditFamily(group),
+                    },
+                    {
+                      label: 'Add Size',
+                      permission: { method: 'POST', path: '/products' },
+                      icon: PlusIcon,
+                      onClick: () => handlers.onAddSize(group),
+                    },
+                  ],
                 },
               ]}
             />
@@ -307,56 +311,76 @@ export const getProductColumns = (
         const { product } = item
         return (
           <RowActions
-            items={[
+            groups={[
               {
-                label: 'Edit',
-                permission: { method: 'PATCH', path: '/products/:id' },
-                icon: PencilIcon,
-                render: (
-                  <Link
-                    to="/products/$productId/edit"
-                    params={{ productId: product.id }}
-                  />
-                ),
+                label: 'View & Edit',
+                items: [
+                  {
+                    label: 'Edit Product',
+                    permission: { method: 'PATCH', path: '/products/:id' },
+                    icon: PencilIcon,
+                    render: (
+                      <Link
+                        to="/products/$productId/edit"
+                        params={{ productId: product.id }}
+                      />
+                    ),
+                  },
+                ],
               },
               {
-                label: 'Stock History',
-                permission: { method: 'GET', path: '/stock-movements' },
-                icon: HistoryIcon,
-                render: (
-                  <Link
-                    to="/stock-movements"
-                    search={stockHistorySearch(product)}
-                  />
-                ),
+                label: 'Change Stock',
+                items: [
+                  {
+                    label: 'Move Stock',
+                    permission: {
+                      method: 'POST',
+                      path: '/products/:id/stock/transfer',
+                    },
+                    icon: ArrowRightLeftIcon,
+                    // Nothing to move until some location holds stock.
+                    disabled: productTotalStock(product) <= 0,
+                    onClick: () => handlers.onTransfer(product),
+                  },
+                ],
               },
               {
-                label: 'Reorder Levels',
-                permission: {
-                  method: 'PUT',
-                  path: '/products/:id/reorder-levels',
-                },
-                icon: BellRingIcon,
-                onClick: () => handlers.onReorderLevels(product),
+                label: 'Track Stock',
+                items: [
+                  {
+                    label: 'Stock History',
+                    permission: { method: 'GET', path: '/stock-movements' },
+                    icon: HistoryIcon,
+                    render: (
+                      <Link
+                        to="/stock-movements"
+                        search={stockHistorySearch(product)}
+                      />
+                    ),
+                  },
+                  {
+                    label: 'Reorder Levels',
+                    permission: {
+                      method: 'PUT',
+                      path: '/products/:id/reorder-levels',
+                    },
+                    icon: BellRingIcon,
+                    onClick: () => handlers.onReorderLevels(product),
+                  },
+                ],
               },
               {
-                label: 'Move Stock',
-                permission: {
-                  method: 'POST',
-                  path: '/products/:id/stock/transfer',
-                },
-                icon: ArrowRightLeftIcon,
-                // Nothing to move until some location holds stock.
-                disabled: productTotalStock(product) <= 0,
-                onClick: () => handlers.onTransfer(product),
-              },
-              {
-                label: product.isActive ? 'Deactivate' : 'Activate',
-                permission: { method: 'PATCH', path: '/products/:id' },
-                icon: PowerIcon,
-                disabled: handlers.isToggling,
-                onClick: () => handlers.onToggleActive(product),
-                separatorBefore: true,
+                label: 'Status',
+                items: [
+                  {
+                    label: product.isActive ? 'Deactivate' : 'Activate',
+                    permission: { method: 'PATCH', path: '/products/:id' },
+                    icon: PowerIcon,
+                    disabled: handlers.isToggling,
+                    destructive: product.isActive,
+                    onClick: () => handlers.onToggleActive(product),
+                  },
+                ],
               },
             ]}
           />

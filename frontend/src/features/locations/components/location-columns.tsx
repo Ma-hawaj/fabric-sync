@@ -1,6 +1,14 @@
 import { PermissionGuard } from '@/components/permission-guard'
 import { Link } from '@tanstack/react-router'
-import { PencilIcon, PowerIcon } from 'lucide-react'
+import {
+  HistoryIcon,
+  LayersIcon,
+  MapPinIcon,
+  MapPinOffIcon,
+  PencilIcon,
+  PowerIcon,
+  ShirtIcon,
+} from 'lucide-react'
 import { defineColumns } from '@/lib/define-columns'
 import { Badge } from '@/components/ui/badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
@@ -22,6 +30,9 @@ export function locationUses(location: Location): string[] {
 export const getLocationColumns = (
   onToggleActive: (location: Location) => void,
   isToggling: boolean,
+  /** The signed-in user's own default; `null` clears it. */
+  defaultLocationId: string | null,
+  onSetDefault: (location: Location | null) => void,
 ) =>
   defineColumns<Location>()([
     {
@@ -117,28 +128,93 @@ export const getLocationColumns = (
       cell: ({ row }) => {
         const location = row.original
         return (
-          <PermissionGuard method="PATCH" path="/locations/:id">
-            <RowActions
-              items={[
-                {
-                  label: 'Edit',
-                  icon: PencilIcon,
-                  render: (
-                    <Link
-                      to="/locations/$locationId/edit"
-                      params={{ locationId: location.id }}
-                    />
-                  ),
-                },
-                {
-                  label: location.isActive ? 'Deactivate' : 'Activate',
-                  icon: PowerIcon,
-                  disabled: isToggling,
-                  onClick: () => onToggleActive(location),
-                },
-              ]}
-            />
-          </PermissionGuard>
+          <RowActions
+            groups={[
+              {
+                label: 'View & Edit',
+                items: [
+                  {
+                    label: 'Edit Location',
+                    permission: { method: 'PATCH', path: '/locations/:id' },
+                    icon: PencilIcon,
+                    render: (
+                      <Link
+                        to="/locations/$locationId/edit"
+                        params={{ locationId: location.id }}
+                      />
+                    ),
+                  },
+                  location.receivesOrders && {
+                    label: 'View Orders',
+                    permission: { method: 'GET', path: '/orders' },
+                    icon: ShirtIcon,
+                    render: (
+                      <Link
+                        to="/orders"
+                        search={{ receivingLocation: location.name }}
+                      />
+                    ),
+                  },
+                ],
+              },
+              {
+                label: 'Track Stock',
+                items: location.holdsStock
+                  ? [
+                      {
+                        label: 'View Materials',
+                        permission: { method: 'GET', path: '/material-groups' },
+                        icon: LayersIcon,
+                        render: (
+                          <Link
+                            to="/inventory"
+                            search={{ locations: location.name }}
+                          />
+                        ),
+                      },
+                      {
+                        label: 'Stock History',
+                        permission: { method: 'GET', path: '/stock-movements' },
+                        icon: HistoryIcon,
+                        render: (
+                          <Link
+                            to="/stock-movements"
+                            search={{ location: location.name }}
+                          />
+                        ),
+                      },
+                    ]
+                  : [],
+              },
+              {
+                label: 'Status',
+                items: [
+                  location.id === defaultLocationId
+                    ? {
+                        label: 'Clear My Default',
+                        permission: { method: 'PUT', path: '/me/preferences' },
+                        icon: MapPinOffIcon,
+                        onClick: () => onSetDefault(null),
+                      }
+                    : {
+                        label: 'Set as My Default',
+                        permission: { method: 'PUT', path: '/me/preferences' },
+                        icon: MapPinIcon,
+                        disabled: !location.isActive,
+                        onClick: () => onSetDefault(location),
+                      },
+                  {
+                    label: location.isActive ? 'Deactivate' : 'Activate',
+                    permission: { method: 'PATCH', path: '/locations/:id' },
+                    icon: PowerIcon,
+                    disabled: isToggling,
+                    destructive: location.isActive,
+                    onClick: () => onToggleActive(location),
+                  },
+                ],
+              },
+            ]}
+          />
         )
       },
     },
