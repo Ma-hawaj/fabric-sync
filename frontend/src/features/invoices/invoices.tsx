@@ -154,10 +154,11 @@ export function InvoicesPage() {
   return (
     <div
       data-slot="list-page"
-      className="flex h-full min-h-0 min-w-0 flex-col gap-5 [&>:first-child]:shrink-0"
+      className="flex h-full min-h-0 min-w-0 flex-col gap-3 xl:gap-5 [&>:first-child]:shrink-0"
     >
-      <div className="flex items-start justify-between gap-4">
-        <h1 className="text-2xl font-semibold leading-tight tracking-tight">
+      {/* Smaller below xl, so a tablet keeps its height for the table. */}
+      <div className="flex items-center justify-between gap-4 xl:items-start">
+        <h1 className="text-xl font-semibold leading-tight tracking-tight xl:text-2xl">
           Invoices{' '}
           <span className="ms-2 align-middle text-xs font-normal text-muted-foreground tabular-nums">
             {isLoading ? '…' : total.toLocaleString()} records

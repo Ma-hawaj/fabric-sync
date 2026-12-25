@@ -175,11 +175,28 @@ export function DataTableQuickFilters<
     )
   }
 
+  // Each row stays on one line and scrolls sideways until the screen is wide
+  // enough for every chip: wrapped rows pushed the table most of the way down
+  // a tablet's screen.
   const row =
-    'flex items-center gap-2 overflow-x-auto [scrollbar-width:none] sm:flex-wrap sm:overflow-visible'
+    'flex items-center gap-2 overflow-x-auto [scrollbar-width:none] xl:flex-wrap xl:overflow-visible'
+
+  // Keep the selected chip in sight when its row scrolls (a link that opens
+  // the page on a preset, or Back to one).
+  const barRef = React.useRef<HTMLDivElement>(null)
+  const pressedId = match.kind === 'all' ? 'all' : (selected ?? edited)
+  React.useEffect(() => {
+    const chip = barRef.current?.querySelector<HTMLElement>(
+      '[aria-pressed="true"], [data-edited="true"]',
+    )
+    // jsdom has no scrollIntoView.
+    if (chip && 'scrollIntoView' in chip) {
+      chip.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    }
+  }, [pressedId])
 
   return (
-    <div className="flex shrink-0 flex-col gap-2 border-b p-3">
+    <div ref={barRef} className="flex shrink-0 flex-col gap-2 border-b p-3">
       <div role="group" aria-label="Quick filters" className={row}>
         <Chip pressed={match.kind === 'all'} onClick={() => apply(null)}>
           {allLabel}
@@ -236,8 +253,9 @@ function Chip({
       variant={pressed ? 'default' : 'outline'}
       size="lg"
       aria-pressed={pressed}
+      data-edited={edited || undefined}
       className={cn(
-        'gap-2 rounded-full px-3 text-sm',
+        'shrink-0 gap-2 rounded-full px-3 text-sm',
         edited && 'border-dashed border-primary text-primary',
         muted && 'border-dashed text-muted-foreground',
         className,
