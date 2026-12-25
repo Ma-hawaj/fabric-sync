@@ -111,7 +111,10 @@ export function OrdersPage() {
       data-slot="list-page"
       className="flex h-full min-h-0 min-w-0 flex-col gap-5 [&>:first-child]:shrink-0"
     >
-      <div>
+      {/* Below xl the top bar's breadcrumb already names the page and the
+          table footer counts the records, so the title gives its room to
+          the table (kept for screen readers). */}
+      <div className="sr-only xl:not-sr-only">
         <h1 className="text-2xl font-semibold leading-tight tracking-tight">
           Orders{' '}
           <span className="ms-2 align-middle text-xs font-normal text-muted-foreground tabular-nums">
