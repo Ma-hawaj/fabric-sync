@@ -11,6 +11,10 @@ import { DataTable } from '@/components/data-table/data-table'
 import { DataTableAdvancedToolbar } from '@/components/data-table/data-table-advanced-toolbar'
 import { useAllLocations } from '@/features/locations/hooks/use-locations'
 import { useListParams } from '@/hooks/use-list-params'
+import { PrintLabelsDialog } from '@/components/barcode/print-labels-dialog'
+import { useAuth } from '@/lib/auth'
+import { canAccess } from '@/lib/permissions'
+import { productLabelItem } from './lib/product-label'
 import { getProductColumns } from './components/product-columns'
 import { ProductFamilyDialog } from './components/product-family-dialog'
 import { NewProductDialog } from './components/new-product-dialog'
@@ -60,6 +64,9 @@ export function ProductsPage() {
   const [transferItem, setTransferItem] = useState<TransferItem | null>(null)
   const [editingFamily, setEditingFamily] = useState<ProductFamily | null>(null)
   const [creating, setCreating] = useState(false)
+  const [labelProducts, setLabelProducts] = useState<Product[] | null>(null)
+  const { user } = useAuth()
+  const canEdit = canAccess(user, 'PATCH', '/products/:id')
   const columns = React.useMemo(
     () =>
       getProductColumns(locations, {
@@ -80,6 +87,7 @@ export function ProductsPage() {
             locations: product.locations,
           }),
         onEditFamily: (group) => setEditingFamily(groupAsFamily(group)),
+        onPrintLabels: setLabelProducts,
         onAddSize: (group) =>
           void navigate({
             to: '/products/new',
@@ -177,6 +185,23 @@ export function ProductsPage() {
         item={transferItem}
         locations={locations}
         onOpenChange={(open) => !open && setTransferItem(null)}
+      />
+      <PrintLabelsDialog
+        title={
+          labelProducts && labelProducts.length > 1
+            ? 'Print product labels'
+            : 'Print product label'
+        }
+        items={labelProducts?.map(productLabelItem) ?? null}
+        onOpenChange={(open) => !open && setLabelProducts(null)}
+        skuPrefix="P"
+        saveSku={
+          canEdit
+            ? async (item, sku) => {
+                await updateProduct.mutateAsync({ id: item.id, sku })
+              }
+            : undefined
+        }
       />
     </div>
   )

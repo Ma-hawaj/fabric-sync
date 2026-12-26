@@ -13,7 +13,10 @@ import { CURRENCY } from '@/lib/currency'
 import { GrossVatHint } from './gross-vat-hint'
 import { InvoiceLineItem } from './invoice-line-item'
 import { SoldFromField } from './sold-from-field'
-import type { InvoiceFormApi } from '../../types/invoice-form'
+import type {
+  InvoiceFormApi,
+  InvoiceProductDraft,
+} from '../../types/invoice-form'
 
 // Products come off the shelf only while they are on sale. A single search
 // field (name) rather than name+SKU because the backend joins every filter —
@@ -37,6 +40,25 @@ export function productPickerOption(product: Product): AsyncComboboxOption {
   }
 }
 
+/** Units of this line's product that other lines sell from a location. */
+function takenByOtherLines(
+  lines: readonly InvoiceProductDraft[],
+  lineIndex: number,
+  locationId: string,
+): number {
+  const productId = lines[lineIndex]?.productId
+  return lines.reduce(
+    (sum, line, index) =>
+      index !== lineIndex &&
+      line.productId === productId &&
+      line.branchId === locationId &&
+      typeof line.quantity === 'number'
+        ? sum + line.quantity
+        : sum,
+    0,
+  )
+}
+
 interface ProductBlockProps {
   form: InvoiceFormApi
   lineIndex: number
@@ -44,6 +66,11 @@ interface ProductBlockProps {
   onProductPicked: (product: Product | null) => void
   /** The row behind a stored id on an edit form, before anything is re-picked. */
   initialProductForId?: (id: string) => Product | null
+  /**
+   * The full catalog row behind a scanned product, which never went through
+   * this line's picker. Unlike an edit seed it lists every location's stock.
+   */
+  catalogProductForId?: (id: string) => Product | null
   /** The label for a stored id whose row isn't loaded yet (edit forms). */
   productLabelForId?: (id: string) => string | null
   /** Prefills the location when the product can be sold from there. */
@@ -58,6 +85,7 @@ export function ProductBlock({
   lineIndex,
   onProductPicked,
   initialProductForId,
+  catalogProductForId,
   productLabelForId,
   stockDefault,
   onLocationPicked,
@@ -75,18 +103,30 @@ export function ProductBlock({
     }
   ).products?.[lineIndex]?.productId
   const [picked, setPicked] = useState<Product | null>(() =>
-    storedProductId ? (initialProductForId?.(storedProductId) ?? null) : null,
+    storedProductId
+      ? (catalogProductForId?.(storedProductId) ??
+        initialProductForId?.(storedProductId) ??
+        null)
+      : null,
   )
   // A row from the picker lists every location's stock; one seeded by an edit
   // form knows only the saved locations, so it can't rule the others out.
-  const [catalogProduct, setCatalogProduct] = useState<Product | null>(null)
-  // Fills a blank location only. A picked product the default doesn't stock
-  // leaves it blank for staff to choose.
+  const [catalogProduct, setCatalogProduct] = useState<Product | null>(() =>
+    storedProductId ? (catalogProductForId?.(storedProductId) ?? null) : null,
+  )
+  // Fills a blank location only. A picked product the default doesn't stock,
+  // or whose stock there other lines already take, leaves it for staff.
   useEffect(() => {
     if (
       stockDefault &&
       !form.state.values.products[lineIndex]?.branchId &&
-      (!catalogProduct || productStockAt(catalogProduct, stockDefault.id) > 0)
+      (!catalogProduct ||
+        productStockAt(catalogProduct, stockDefault.id) >
+          takenByOtherLines(
+            form.state.values.products,
+            lineIndex,
+            stockDefault.id,
+          ))
     ) {
       form.setFieldValue(`${base}.branchId` as never, stockDefault.id as never)
     }

@@ -2,6 +2,7 @@ import { PermissionGuard } from '@/components/permission-guard'
 import { Link } from '@tanstack/react-router'
 import {
   ArrowRightLeftIcon,
+  BarcodeIcon,
   BellRingIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -37,6 +38,7 @@ export interface ProductRowHandlers {
   onTransfer: (product: Product) => void
   onEditFamily: (family: ProductGroup) => void
   onAddSize: (family: ProductGroup) => void
+  onPrintLabels: (products: Product[]) => void
 }
 
 /**
@@ -282,6 +284,8 @@ export const getProductColumns = (
         const item = row.original
         if (item.kind === 'family') {
           const { group } = item
+          // Retired sizes can't be scanned onto an invoice.
+          const onSale = group.variants.filter((size) => size.isActive)
           return (
             <RowActions
               items={[
@@ -299,6 +303,14 @@ export const getProductColumns = (
                   permission: { method: 'POST', path: '/products' },
                   icon: PlusIcon,
                   onClick: () => handlers.onAddSize(group),
+                },
+                {
+                  // One label per size: the family itself has no SKU.
+                  label: 'Print Labels',
+                  icon: BarcodeIcon,
+                  disabled: onSale.length === 0,
+                  onClick: () => handlers.onPrintLabels(onSale),
+                  separatorBefore: true,
                 },
               ]}
             />
@@ -356,6 +368,12 @@ export const getProductColumns = (
                 icon: PowerIcon,
                 disabled: handlers.isToggling,
                 onClick: () => handlers.onToggleActive(product),
+                separatorBefore: true,
+              },
+              {
+                label: 'Print Label',
+                icon: BarcodeIcon,
+                onClick: () => handlers.onPrintLabels([product]),
                 separatorBefore: true,
               },
             ]}

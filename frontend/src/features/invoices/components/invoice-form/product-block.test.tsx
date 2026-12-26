@@ -56,10 +56,12 @@ function Harness({
   lines = [createEmptyProductLine()],
   stockDefault = null,
   seed,
+  scanned,
 }: {
   lines?: InvoiceProductDraft[]
   stockDefault?: Location | null
   seed?: Product
+  scanned?: Product
 }) {
   const form = useForm({
     defaultValues: {
@@ -77,7 +79,8 @@ function Harness({
           lineIndex={index}
           onProductPicked={vi.fn()}
           initialProductForId={() => seed ?? null}
-          productLabelForId={() => seed?.name ?? null}
+          catalogProductForId={() => scanned ?? null}
+          productLabelForId={() => (scanned ?? seed)?.name ?? null}
           stockDefault={stockDefault}
           onLocationPicked={vi.fn()}
           locationLabelForId={(id) =>
@@ -157,6 +160,35 @@ describe('ProductBlock', () => {
     await waitFor(() => expect(drafts()[0]).toMatchObject({ branchId: '' }))
     await pick('Product', 0, /Cap/)
     await waitFor(() => expect(drafts()[0].branchId).toBe('store-1'))
+  })
+
+  it('leaves a scanned line blank when the default does not stock it', async () => {
+    const line = { ...createEmptyProductLine(), productId: 'musk' }
+    renderLines({ lines: [line], scanned: MUSK, stockDefault: LOCATIONS[0] })
+    expect(drafts()[0].branchId).toBe('')
+    await pick('Sold From', 0, /Store 2/)
+    await waitFor(() => expect(drafts()[0].branchId).toBe('store-2'))
+    expect(screen.getByText('Available: 7')).toBeTruthy()
+  })
+
+  it('does not default to a location other lines have used up', async () => {
+    const first = { ...createEmptyProductLine('store-1'), productId: 'cap' }
+    renderLines({
+      lines: [
+        { ...first, quantity: 3 },
+        { ...createEmptyProductLine(), productId: 'cap' },
+      ],
+      scanned: { ...CAP, locations: product('cap', 'Cap', [3, 1]).locations },
+      stockDefault: LOCATIONS[0],
+    })
+    expect(drafts()[1].branchId).toBe('')
+    await pick('Sold From', 1, /Store 2/)
+    await waitFor(() =>
+      expect(drafts().map((line) => line.branchId)).toEqual([
+        'store-1',
+        'store-2',
+      ]),
+    )
   })
 
   it('lets an edited line move to a location its saved row knows nothing of', async () => {
