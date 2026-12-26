@@ -21,6 +21,7 @@ import { useDesignOptions } from '@/features/design-options/hooks/use-design-opt
 import { designDefaultsFromOptions } from './lib/design-slots'
 import type { DesignDefaults } from './lib/design-slots'
 import type { Product } from '@/features/products/types/product'
+import { productOptionLabel } from '@/features/products/types/product'
 import { CURRENCY } from '@/lib/currency'
 import { CustomerBlock } from './components/invoice-form/customer-block'
 import { GiftCardBlock } from './components/invoice-form/gift-card-block'
@@ -44,6 +45,9 @@ import {
 } from './lib/invoice-packages'
 import type { Material } from './types/materials'
 import { ProductBlock } from './components/invoice-form/product-block'
+import { ScanBar } from './components/invoice-form/scan-bar'
+import { addScannedMaterial, addScannedProduct } from './lib/scan-lines'
+import type { ScanMatch } from './lib/scan-lookup'
 import { useCreateInvoice } from './hooks/use-create-invoice'
 import { usePricing } from './hooks/use-pricing'
 import { InvoiceVatRateContext } from './components/invoice-form/vat-rate-context'
@@ -144,6 +148,10 @@ export function InvoiceForm({
       pickedProductsRef.current.set(product.id, product)
     }
   }, [])
+  // Rows a scan brought in. A scanned line never went through its picker, so
+  // its block and label start from these instead.
+  const scannedProductsRef = useRef(new Map<string, Product>())
+  const scannedMaterialsRef = useRef(new Map<string, Material>())
   // Names of the locations products are sold from, so a line that starts at
   // another line's location can label it.
   const productLocationNamesRef = useRef(
@@ -173,6 +181,59 @@ export function InvoiceForm({
   const productLocationLabel = (id: string) =>
     productLocationNamesRef.current.get(id) ??
     (id === stockDefault?.id ? stockDefault.name : null)
+
+  const addScanned = (
+    match: Extract<ScanMatch, { kind: 'product' | 'material' }>,
+  ) => {
+    if (match.kind === 'product') {
+      const { product } = match
+      const label = productOptionLabel(product)
+      const result = addScannedProduct(form.state.values.products, product, {
+        defaultLocationId: stockDefault?.id,
+        // Saving an edit hands the saved lines' stock back first.
+        held: editing ? defaultValues.products : [],
+      })
+      if (result.outcome === 'unavailable') {
+        toast.error(
+          result.stock > 0
+            ? `${label}: all ${result.stock} in stock are already on this invoice.`
+            : `${label} is out of stock.`,
+        )
+        return
+      }
+      rememberProduct(product)
+      scannedProductsRef.current.set(product.id, product)
+      for (const stock of product.locations) {
+        productLocationNamesRef.current.set(stock.locationId, stock.location)
+      }
+      form.setFieldValue('products', result.lines)
+      const line = result.lines[result.index]
+      if (result.outcome === 'merged') {
+        toast.success(`${label}: quantity ${line.quantity}.`)
+      } else {
+        toast.success(
+          line.branchId
+            ? `Added ${label}.`
+            : `Added ${label}. Choose where it is sold from.`,
+        )
+      }
+      return
+    }
+    const { material } = match
+    const result = addScannedMaterial(form.state.values.materials, material)
+    if (result.outcome === 'unavailable') {
+      toast.error(`${material.name} is out of stock.`)
+      return
+    }
+    rememberMaterial(material)
+    scannedMaterialsRef.current.set(material.id, material)
+    form.setFieldValue('materials', result.lines)
+    toast.success(
+      result.outcome === 'merged'
+        ? `${material.name} is already on the invoice. Set its quantity there.`
+        : `Added ${material.name}. Enter the quantity sold.`,
+    )
+  }
 
   const schema = editing ? invoiceFormSchema : invoiceCreateFormSchema
   const form = useForm({
@@ -367,6 +428,10 @@ export function InvoiceForm({
                 : 'Loading VAT pricing...'}
             </p>
           )}
+          <ScanBar
+            onMatch={addScanned}
+            disabled={mutation.isPending || savedInvoice !== null}
+          />
           <form
             onSubmit={(event) => {
               event.preventDefault()
@@ -488,10 +553,14 @@ export function InvoiceForm({
                           lineIndex={index}
                           onMaterialPicked={rememberMaterial}
                           initialMaterialForId={(id) =>
-                            seeds?.materials.get(id) ?? null
+                            scannedMaterialsRef.current.get(id) ??
+                            seeds?.materials.get(id) ??
+                            null
                           }
                           materialLabelForId={(id) =>
-                            seeds?.materialLabels.get(id) ?? null
+                            seeds?.materialLabels.get(id) ??
+                            scannedMaterialsRef.current.get(id)?.name ??
+                            null
                           }
                           onRemove={() => materialsField.removeValue(index)}
                         />
@@ -521,9 +590,16 @@ export function InvoiceForm({
                           initialProductForId={(id) =>
                             seeds?.products.get(id) ?? null
                           }
-                          productLabelForId={(id) =>
-                            seeds?.productLabels.get(id) ?? null
+                          catalogProductForId={(id) =>
+                            scannedProductsRef.current.get(id) ?? null
                           }
+                          productLabelForId={(id) => {
+                            const scanned = scannedProductsRef.current.get(id)
+                            return (
+                              seeds?.productLabels.get(id) ??
+                              (scanned ? productOptionLabel(scanned) : null)
+                            )
+                          }}
                           stockDefault={stockDefault}
                           onLocationPicked={rememberProductLocation}
                           locationLabelForId={productLocationLabel}

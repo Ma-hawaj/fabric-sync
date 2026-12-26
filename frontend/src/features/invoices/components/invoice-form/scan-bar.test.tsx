@@ -1,0 +1,89 @@
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { toast } from 'sonner'
+import type { Product } from '@/features/products/types/product'
+import { ScanBar } from './scan-bar'
+
+vi.mock('sonner', () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
+}))
+
+const product = { id: 'p-1', name: 'Cufflinks', sku: 'CL-1' } as Product
+
+function scan(value: string) {
+  const input = screen.getByLabelText('Scan item')
+  fireEvent.change(input, { target: { value } })
+  fireEvent.keyDown(input, { key: 'Enter' })
+  return input as HTMLInputElement
+}
+
+describe('ScanBar', () => {
+  it('looks up the code on Enter and hands over the match', async () => {
+    const lookup = vi.fn().mockResolvedValue({ kind: 'product', product })
+    const onMatch = vi.fn()
+    render(<ScanBar onMatch={onMatch} lookup={lookup} />)
+
+    const input = scan('CL-1')
+
+    expect(lookup).toHaveBeenCalledWith('CL-1')
+    // Cleared for the next scan before the lookup finishes.
+    expect(input.value).toBe('')
+    await waitFor(() =>
+      expect(onMatch).toHaveBeenCalledWith({ kind: 'product', product }),
+    )
+  })
+
+  it('never submits a surrounding form', () => {
+    const onSubmit = vi.fn((event: React.FormEvent) => event.preventDefault())
+    const lookup = vi.fn().mockResolvedValue({ kind: 'none', code: 'X' })
+    render(
+      <form onSubmit={onSubmit}>
+        <ScanBar onMatch={vi.fn()} lookup={lookup} />
+      </form>,
+    )
+
+    scan('X')
+
+    expect(onSubmit).not.toHaveBeenCalled()
+  })
+
+  it('says when nothing or more than one item has the code', async () => {
+    const lookup = vi
+      .fn()
+      .mockResolvedValueOnce({ kind: 'none', code: 'X' })
+      .mockResolvedValueOnce({ kind: 'ambiguous', code: 'Y' })
+    const onMatch = vi.fn()
+    render(<ScanBar onMatch={onMatch} lookup={lookup} />)
+
+    scan('X')
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'No product or fabric has the code "X".',
+      ),
+    )
+    scan('Y')
+    await waitFor(() =>
+      expect(vi.mocked(toast.error).mock.calls.at(-1)?.[0]).toMatch(
+        /more than one item has the code "Y"/i,
+      ),
+    )
+    expect(onMatch).not.toHaveBeenCalled()
+  })
+
+  it('ignores an empty Enter', () => {
+    const lookup = vi.fn()
+    render(<ScanBar onMatch={vi.fn()} lookup={lookup} />)
+
+    scan('   ')
+
+    expect(lookup).not.toHaveBeenCalled()
+  })
+
+  it('offers the camera', () => {
+    render(<ScanBar onMatch={vi.fn()} lookup={vi.fn()} />)
+
+    expect(
+      screen.getByRole('button', { name: 'Scan with camera' }),
+    ).toBeTruthy()
+  })
+})
