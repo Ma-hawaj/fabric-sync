@@ -154,3 +154,18 @@ pub async fn collect(db: &PgPool, order_id: Uuid) {
         .await
         .unwrap();
 }
+
+/// The payments body of a collection, one entry per method used.
+pub fn paid(
+    payments: &[(f64, crate::features::invoices::types::PaymentType)],
+) -> Vec<crate::features::invoices::types::CreatePaymentInput> {
+    payments
+        .iter()
+        .map(
+            |&(amount, payment_type)| crate::features::invoices::types::CreatePaymentInput {
+                amount,
+                payment_type,
+            },
+        )
+        .collect()
+}

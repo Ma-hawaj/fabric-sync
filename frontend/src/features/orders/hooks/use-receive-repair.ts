@@ -1,23 +1,23 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
-import type { Order, PaymentType } from '../types/orders'
+import type { CollectionPayment } from '@/features/invoices/lib/split-payments'
+import type { Order } from '../types/orders'
 
 interface ReceiveRepairInput {
   orderId: string
   repairId: string
-  amount: number
-  paymentType: PaymentType | null
+  /** Taken at handover, one per method used; empty takes no money. */
+  payments: CollectionPayment[]
 }
 
 async function receiveRepair({
   orderId,
   repairId,
-  amount,
-  paymentType,
+  payments,
 }: ReceiveRepairInput): Promise<Order> {
   const { data } = await apiClient.post<Order>(
     `/orders/${orderId}/repairs/${repairId}/receive`,
-    { amount, paymentType },
+    { payments },
   )
   return data
 }
