@@ -43,6 +43,8 @@ const { defaultBranch } = vi.hoisted(() => ({
 vi.mock('@/features/locations/hooks/use-default-location', () => ({
   useApplicableDefaultLocation: defaultBranch,
 }))
+// The row the "add another garment" pickers hand back when one is picked.
+const { extraGarment } = vi.hoisted(() => ({ extraGarment: vi.fn() }))
 // The branch picker searches the server; here it is a plain select over the
 // branches the dialog could start from or be switched to.
 vi.mock('@/components/form/async-combobox', () => ({
@@ -50,15 +52,20 @@ vi.mock('@/components/form/async-combobox', () => ({
     id,
     value,
     onValueChange,
+    onSelectRow,
   }: {
     id: string
     value: string | null
     onValueChange: (value: string | null) => void
+    onSelectRow?: (row: unknown) => void
   }) => (
     <select
       id={id}
       value={value ?? ''}
-      onChange={(event) => onValueChange(event.target.value || null)}
+      onChange={(event) => {
+        onValueChange(event.target.value || null)
+        onSelectRow?.(extraGarment())
+      }}
     >
       <option value="" />
       <option value="branch-original">Original</option>
@@ -92,6 +99,7 @@ beforeEach(() => {
   mutateAsync.mockResolvedValue({ invoiceId: '' })
   useCustomer.mockReset()
   useCustomer.mockReturnValue({ data: undefined, isError: false })
+  extraGarment.mockReset()
   defaultBranch.mockReset()
   defaultBranch.mockReturnValue(null)
 })
@@ -301,6 +309,28 @@ describe('LogRepairDialog for a premade item', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Log Repair' }))
     await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
     expect(mutateAsync.mock.calls[0][0].items[0].measurement.chest).toBe(45)
+  })
+
+  it('sends the measurements with every premade piece of the visit', async () => {
+    useCustomer.mockReturnValue({
+      data: { id: 'customer-1', measurements: [order.measurement] },
+      isError: false,
+    })
+    const pair = { ...product, quantity: 2, available: 2 }
+    extraGarment.mockReturnValue(pair)
+    render(<LogRepairDialog product={pair} onOpenChange={vi.fn()} />)
+    fireEvent.change(screen.getByLabelText('Add a premade item'), {
+      target: { value: 'branch-other' },
+    })
+    for (const reason of screen.getAllByLabelText('Reason'))
+      fireEvent.change(reason, { target: { value: 'Shorten' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Add measurements' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Log Repair' }))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
+    const { items } = mutateAsync.mock.calls[0][0]
+    expect(items).toHaveLength(2)
+    expect(items[0].measurement.chest).toBe(42)
+    expect(items[1].measurement).toEqual(items[0].measurement)
   })
 
   it('waits for the measurements to load before they can be saved', () => {

@@ -287,9 +287,13 @@ export function LogRepairDialog({
           reason: draft.reason.trim(),
           charge: chargeOf(key),
           notes: draft.notes.trim() || undefined,
-          // Saved once for the customer, with the first garment.
+          // Each slip prints its own repair's measurements, so every premade
+          // piece carries them; the server saves the visit once. Another
+          // tailored garment keeps the measurements it was cut to.
           measurement:
-            index === 0 && updateMeasurement ? measurement : undefined,
+            updateMeasurement && (index === 0 || productItemId)
+              ? measurement
+              : undefined,
         }
       }),
       amountPaid: paidNow.parsed,
@@ -572,7 +576,7 @@ export function LogRepairDialog({
                         <p className="text-sm text-muted-foreground">
                           {order
                             ? `Start from ORD-${order.orderNumber}’s measurements and change what needs correcting.`
-                            : 'Printed on the workshop slip.'}{' '}
+                            : 'Printed on the workshop slip of each premade item.'}{' '}
                           They are saved once for {customer.name}, for future
                           orders.
                         </p>

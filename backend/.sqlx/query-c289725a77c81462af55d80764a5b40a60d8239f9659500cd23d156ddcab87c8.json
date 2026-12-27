@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT ii.id AS item_id, ii.product_id AS \"product_id!\", ii.invoice_package_id,\n               ii.description\n        FROM invoice_items ii\n        WHERE ii.invoice_id = $1\n            AND EXISTS (SELECT 1 FROM order_repairs r WHERE r.product_item_id = ii.id)\n        ORDER BY ii.id\n        ",
+  "query": "\n        SELECT ii.id AS item_id, ii.product_id AS \"product_id!\", ii.invoice_package_id,\n               ii.branch_id, ii.description\n        FROM invoice_items ii\n        WHERE ii.invoice_id = $1\n            AND EXISTS (SELECT 1 FROM order_repairs r WHERE r.product_item_id = ii.id)\n        ORDER BY ii.id\n        ",
   "describe": {
     "columns": [
       {
@@ -20,6 +20,11 @@
       },
       {
         "ordinal": 3,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
         "name": "description",
         "type_info": "Text"
       }
@@ -33,8 +38,9 @@
       false,
       true,
       true,
+      true,
       false
     ]
   },
-  "hash": "d7961b911f8d38da2944873cd1f4f798161add59b344321418b88353f44fef0f"
+  "hash": "c289725a77c81462af55d80764a5b40a60d8239f9659500cd23d156ddcab87c8"
 }

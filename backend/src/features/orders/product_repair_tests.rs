@@ -417,6 +417,175 @@ async fn editing_a_sale_keeps_a_repair_on_a_packaged_product(db: PgPool) {
     );
 }
 
+/// "Any size of" a family, with one piece of the same size from each branch:
+/// the package holds two lines of one product.
+#[sqlx::test]
+async fn editing_a_package_keeps_repairs_on_pieces_from_two_locations(db: PgPool) {
+    let sale = sale(&db, 1.0, false).await;
+    let second: Uuid = sqlx::query_scalar(
+        "INSERT INTO branch(name,receives_orders,holds_stock) VALUES('Second',true,true) RETURNING id",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let family: Uuid = sqlx::query_scalar(
+        "INSERT INTO product_families(name,unit_price) VALUES('White Thobe',20) RETURNING id",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let package: Uuid = sqlx::query_scalar(
+        "INSERT INTO packages(name,price,thobe_count) VALUES('Eid set',30,0) RETURNING id",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    for (statement, a, b) in [
+        (
+            "UPDATE products SET family_id=$1 WHERE id=$2",
+            family,
+            sale.product,
+        ),
+        (
+            "INSERT INTO package_products(package_id,family_id,quantity) VALUES($1,$2,2)",
+            package,
+            family,
+        ),
+        (
+            "INSERT INTO product_stock(product_id,branch_id,quantity) VALUES($1,$2,9)",
+            sale.product,
+            second,
+        ),
+    ] {
+        sqlx::query(statement)
+            .bind(a)
+            .bind(b)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    let choice = |branch: Uuid, quantity: i32| {
+        json!({
+            "familyId": family, "productId": sale.product,
+            "quantity": quantity, "branchId": branch
+        })
+    };
+    let mut body = sale_body(sale.product, sale.branch, Some(sale.customer), 1.0);
+    body["products"] = json!([]);
+    body["packages"] = json!([{
+        "key": "a", "packageId": package, "branchId": sale.branch,
+        "choices": [choice(sale.branch, 1), choice(second, 1)]
+    }]);
+    let invoice =
+        invoices::service::create_invoice(&sale.state, from_value(body.clone()).unwrap(), "staff")
+            .await
+            .unwrap()
+            .id;
+    let lines: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM invoice_items WHERE invoice_id=$1 ORDER BY id")
+            .bind(invoice)
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(lines.len(), 2);
+    for line in lines {
+        book(&sale, one(line)).await.unwrap();
+    }
+
+    // Unchanged first, then both pieces moved to one location.
+    for (choices, expected) in [
+        (
+            json!([choice(sale.branch, 1), choice(second, 1)]),
+            vec![(sale.branch, 1_i64), (second, 1)],
+        ),
+        (json!([choice(second, 2)]), vec![(second, 2)]),
+        // And split again: one line's repairs go to two.
+        (
+            json!([choice(sale.branch, 1), choice(second, 1)]),
+            vec![(sale.branch, 1), (second, 1)],
+        ),
+    ] {
+        let kept: Uuid = sqlx::query_scalar("SELECT id FROM invoice_packages WHERE invoice_id=$1")
+            .bind(invoice)
+            .fetch_one(&db)
+            .await
+            .unwrap();
+        body["packages"][0]["originalPackageId"] = json!(kept);
+        body["packages"][0]["choices"] = choices;
+        invoices::service::update_invoice(
+            &sale.state,
+            invoice,
+            from_value(body.clone()).unwrap(),
+            "staff",
+            false,
+        )
+        .await
+        .unwrap();
+        let mut repairs: Vec<(Uuid, i64)> = sqlx::query_as(
+            "SELECT ii.branch_id, count(*) FROM order_repairs r
+             JOIN invoice_items ii ON ii.id=r.product_item_id
+             WHERE ii.invoice_id=$1 GROUP BY ii.branch_id",
+        )
+        .bind(invoice)
+        .fetch_all(&db)
+        .await
+        .unwrap();
+        repairs.sort();
+        let mut expected = expected;
+        expected.sort();
+        assert_eq!(repairs, expected);
+    }
+}
+
+#[sqlx::test]
+async fn a_part_piece_is_not_room_for_a_repair(db: PgPool) {
+    let sale = sale(&db, 2.0, false).await;
+    let give_back = |quantity: f64| {
+        from_value(json!({
+            "requestId": Uuid::new_v4(), "reason": "Wrong colour", "refund": { "timing": "later" },
+            "lines": [{ "lineId": sale.item, "quantity": quantity, "restock": false }]
+        }))
+        .unwrap()
+    };
+    let created = book(&sale, one(sale.item)).await.unwrap();
+    // Half a piece left could not hold the one in the workshop.
+    let refused =
+        returns::service::create_return(&sale.state, sale.invoice, give_back(1.5), "staff").await;
+    assert!(message(refused.err().unwrap()).contains("being repaired"));
+    set_status(&sale, created.repair_ids[0], "cancelled").await;
+    returns::service::create_return(&sale.state, sale.invoice, give_back(1.5), "staff")
+        .await
+        .unwrap();
+    assert!(message(book(&sale, one(sale.item)).await.unwrap_err()).contains("0 left"));
+}
+
+#[sqlx::test]
+async fn measurements_sent_with_every_piece_are_one_visit_on_each_slip(db: PgPool) {
+    let sale = sale(&db, 2.0, false).await;
+    let piece = json!({
+        "productItemId": sale.item, "reason": "Fit to size",
+        "measurement": { "date": "2026-12-01", "type": "body", "fit": "medium", "chest": 52 }
+    });
+    let created = book(&sale, json!({ "items": [piece.clone(), piece] }))
+        .await
+        .unwrap();
+    let fixed: Vec<Option<Uuid>> =
+        sqlx::query_scalar("SELECT fixed_measurement_id FROM order_repairs WHERE invoice_id=$1")
+            .bind(created.invoice_id)
+            .fetch_all(&db)
+            .await
+            .unwrap();
+    assert_eq!(fixed.len(), 2);
+    assert!(fixed[0].is_some());
+    assert_eq!(fixed[0], fixed[1]);
+    let visits: i64 = sqlx::query_scalar("SELECT count(*) FROM measurements WHERE customer_id=$1")
+        .bind(sale.customer)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(visits, 1);
+}
+
 #[sqlx::test]
 async fn the_picker_finds_sold_products_that_can_still_be_repaired(db: PgPool) {
     let sale = sale(&db, 1.0, false).await;

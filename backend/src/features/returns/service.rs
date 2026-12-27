@@ -229,11 +229,12 @@ pub async fn create_return(
                 bad_request("this line is not returnable merchandise on this invoice")
             })?;
         let amount = line_credit(line, item)?;
-        // A piece on the workshop's table can't also be handed back.
+        // A piece on the workshop's table can't also be handed back, and each
+        // needs a whole piece left on the line.
         if line.kind == "product" {
             let in_repair = repository::pieces_in_repair(&mut tx, line.line_id).await?;
-            let kept = line.quantity - line.returned_quantity - item.quantity;
-            if in_repair as f64 > kept.ceil() {
+            let kept = cents(line.quantity) - cents(line.returned_quantity) - cents(item.quantity);
+            if in_repair * 100 > kept {
                 return Err(bad_request(&format!(
                     "{} is being repaired; finish or cancel its repair before returning it",
                     line.description

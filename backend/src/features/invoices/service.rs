@@ -3609,26 +3609,24 @@ pub async fn update_invoice(
     // A premade product can be in repair from the moment it is sold, and its
     // repair must keep naming the piece the customer bought.
     for line in &repaired_lines {
-        let rebuilt = match line.invoice_package_id {
+        let rebuilt: Vec<Uuid> = match line.invoice_package_id {
             None => item_identity
                 .iter()
-                .find_map(|(new_id, old_id)| (*old_id == line.item_id).then_some(*new_id)),
+                .filter_map(|(new_id, old_id)| (*old_id == line.item_id).then_some(*new_id))
+                .collect(),
             Some(old_package) => {
                 let kept = package_identity
                     .iter()
                     .find_map(|(new_id, old_id)| (*old_id == old_package).then_some(*new_id));
                 match kept {
                     Some(package) => {
-                        repository::package_product_line(&mut tx, package, line.product_id).await?
+                        repository::package_product_lines(&mut tx, package, line).await?
                     }
-                    None => None,
+                    None => Vec::new(),
                 }
             }
         };
-        let carried = match rebuilt {
-            Some(new_id) => repository::carry_product_repairs(&mut tx, line, new_id).await?,
-            None => false,
-        };
+        let carried = repository::carry_product_repairs(&mut tx, line, &rebuilt).await?;
         if !carried {
             return Err(AppError::BadRequest(format!(
                 "{} has a repair, so it cannot be removed, swapped or reduced below the pieces in repair",

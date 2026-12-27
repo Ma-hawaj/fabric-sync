@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT id FROM invoice_items\n        WHERE invoice_package_id = $1 AND product_id = $2\n        ORDER BY quantity DESC, id LIMIT 1\n        ",
+  "query": "SELECT id FROM order_repairs WHERE product_item_id = $1 ORDER BY id",
   "describe": {
     "columns": [
       {
@@ -11,7 +11,6 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid",
         "Uuid"
       ]
     },
@@ -19,5 +18,5 @@
       false
     ]
   },
-  "hash": "7af592c5164ab86e09c1991bd8561a14a21e56691e57d3bb9bdac459162affa4"
+  "hash": "4b34955e056400be7a2f5588c55299101f1633e5f8fbf94a13ed619c36b77ff6"
 }

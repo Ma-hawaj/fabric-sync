@@ -2069,6 +2069,7 @@ pub struct RepairedProductLine {
     pub item_id: Uuid,
     pub product_id: Uuid,
     pub invoice_package_id: Option<Uuid>,
+    pub branch_id: Option<Uuid>,
     pub description: String,
 }
 
@@ -2080,7 +2081,7 @@ pub async fn repaired_product_lines(
         RepairedProductLine,
         r#"
         SELECT ii.id AS item_id, ii.product_id AS "product_id!", ii.invoice_package_id,
-               ii.description
+               ii.branch_id, ii.description
         FROM invoice_items ii
         WHERE ii.invoice_id = $1
             AND EXISTS (SELECT 1 FROM order_repairs r WHERE r.product_item_id = ii.id)
@@ -2092,51 +2093,74 @@ pub async fn repaired_product_lines(
     .await
 }
 
-/// The rebuilt line of a kept package holding `product_id`. Two lines of one
-/// product differ only in where the pieces came from, so the larger is used.
-pub async fn package_product_line(
+/// The rebuilt lines of a kept package holding a repaired line's product. Two
+/// of them differ only in where the pieces came from, so the line from the same
+/// location comes first and the others can take what it has no room for.
+pub async fn package_product_lines(
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_package_id: Uuid,
-    product_id: Uuid,
-) -> Result<Option<Uuid>, sqlx::Error> {
+    line: &RepairedProductLine,
+) -> Result<Vec<Uuid>, sqlx::Error> {
     sqlx::query_scalar!(
         r#"
         SELECT id FROM invoice_items
         WHERE invoice_package_id = $1 AND product_id = $2
-        ORDER BY quantity DESC, id LIMIT 1
+        ORDER BY (branch_id IS NOT DISTINCT FROM $3) DESC, quantity DESC, id
         "#,
         invoice_package_id,
-        product_id,
+        line.product_id,
+        line.branch_id,
     )
-    .fetch_optional(&mut **tx)
+    .fetch_all(&mut **tx)
     .await
 }
 
-/// Moves a line's repairs onto its rebuilt line. False when that line is a
-/// different product, or has fewer pieces than are in repair.
+/// Moves a line's repairs onto its rebuilt lines, each to the first in
+/// `new_item_ids` with room for it: a piece in repair takes one whole piece of
+/// the line, a finished or cancelled repair takes none. False when one fits
+/// nowhere, because the line was removed, swapped for another product or cut
+/// below its pieces in repair.
 pub async fn carry_product_repairs(
     tx: &mut sqlx::PgTransaction<'_>,
     line: &RepairedProductLine,
-    new_item_id: Uuid,
+    new_item_ids: &[Uuid],
 ) -> Result<bool, sqlx::Error> {
-    let moved = sqlx::query!(
-        r#"
-        UPDATE order_repairs r SET product_item_id = ii.id
-        FROM invoice_items ii
-        WHERE r.product_item_id = $1 AND ii.id = $2 AND ii.product_id = $3
-            AND ii.quantity >= (
-                SELECT count(*) FROM order_repairs other
-                WHERE other.product_item_id IN ($1, $2)
-                    AND other.status IN ('open', 'in_progress', 'completed')
-            )
-        "#,
+    let repairs = sqlx::query_scalar!(
+        r#"SELECT id FROM order_repairs WHERE product_item_id = $1 ORDER BY id"#,
         line.item_id,
-        new_item_id,
-        line.product_id,
     )
-    .execute(&mut **tx)
+    .fetch_all(&mut **tx)
     .await?;
-    Ok(moved.rows_affected() > 0)
+    for repair_id in repairs {
+        let moved = sqlx::query!(
+            r#"
+            UPDATE order_repairs r SET product_item_id = target.id
+            FROM invoice_items target
+            WHERE r.id = $1 AND target.id = (
+                SELECT ii.id FROM invoice_items ii
+                WHERE ii.id = ANY($2) AND ii.product_id = $3
+                    AND (
+                        r.status NOT IN ('open', 'in_progress', 'completed')
+                        OR ii.quantity >= 1 + (
+                            SELECT count(*) FROM order_repairs other
+                            WHERE other.product_item_id = ii.id
+                                AND other.status IN ('open', 'in_progress', 'completed')
+                        )
+                    )
+                ORDER BY array_position($2, ii.id) LIMIT 1
+            )
+            "#,
+            repair_id,
+            new_item_ids,
+            line.product_id,
+        )
+        .execute(&mut **tx)
+        .await?;
+        if moved.rows_affected() == 0 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 pub async fn delete_gift_cards(

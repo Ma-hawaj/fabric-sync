@@ -634,7 +634,7 @@ const SOLD_PRODUCT_SPEC: ListSpec = ListSpec {
             sold.description AS product_name,
             sold.quantity::float8 AS quantity,
             GREATEST(
-                ceil(sold.quantity - COALESCE(ret.quantity, 0))::bigint - rep.in_repair, 0
+                floor(sold.quantity - COALESCE(ret.quantity, 0))::bigint - rep.in_repair, 0
             ) AS available,
             party.customers,
             party.customer_names,
