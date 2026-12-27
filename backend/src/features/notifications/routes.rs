@@ -32,6 +32,10 @@ pub fn router() -> Router<AppState> {
         )
         .route("/notifications/:id/send", post(handlers::send))
         .route("/notifications/:id/selection", post(handlers::selection))
+        .route(
+            "/notifications/:id/recipients",
+            post(handlers::add_recipient),
+        )
         .route("/notifications/:id/cancel", post(handlers::cancel))
         .route("/notifications/:id/resend", post(handlers::resend))
         .route("/notifications/:id/sends", get(handlers::sends))

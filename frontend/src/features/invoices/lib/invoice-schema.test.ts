@@ -153,6 +153,36 @@ describe('invoiceCreateFormSchema payments', () => {
     },
   )
 
+  it.each([
+    { discount: 100, discountUnit: 'percent' as const },
+    { discount: 40, discountUnit: 'amount' as const },
+  ])('needs no payment when $discount $discountUnit covers it', (discount) => {
+    for (const payments of [[], [createEmptyPayment()]]) {
+      expect(
+        invoiceCreateFormSchema.safeParse(invoice({ ...discount, payments }))
+          .success,
+      ).toBe(true)
+    }
+  })
+
+  it('still needs a payment for delivery on a fully discounted sale', () => {
+    const result = invoiceCreateFormSchema.safeParse(
+      invoice({
+        discount: 100,
+        discountUnit: 'percent',
+        collectionMethod: 'delivery',
+        deliveryCharge: 3,
+        payments: [],
+      }),
+    )
+    expect(result.error?.issues).toEqual([
+      expect.objectContaining({
+        path: ['payments'],
+        message: expect.stringMatching(/at least one payment/i),
+      }),
+    ])
+  })
+
   it('keeps existing unpaid invoices valid for editing', () => {
     expect(invoiceFormSchema.safeParse(invoice({ payments: [] })).success).toBe(
       true,
@@ -1077,5 +1107,47 @@ describe('packages', () => {
     expect(
       result.error?.issues.some((issue) => /shop fabric/i.test(issue.message)),
     ).toBe(true)
+  })
+})
+
+describe('invoiceFormSchema new buyer', () => {
+  function retail(overrides: Partial<InvoiceFormValues> = {}) {
+    return values({
+      products: [validProductLine()],
+      buyerMode: 'new',
+      ...overrides,
+    })
+  }
+
+  it('asks for the new buyer’s name and phone', () => {
+    const issue = firstErrorFor(retail())
+    expect(issue?.message).toMatch(/full name/i)
+    expect(issue?.path).toEqual(['newBuyer', 'name'])
+
+    const noPhone = firstErrorFor(
+      retail({ newBuyer: { name: 'Ali', mobileNo: ' ', address: '' } }),
+    )
+    expect(noPhone?.message).toMatch(/phone number/i)
+    expect(noPhone?.path).toEqual(['newBuyer', 'mobileNo'])
+  })
+
+  it('accepts a complete new buyer', () => {
+    expect(
+      firstErrorFor(
+        retail({
+          newBuyer: { name: 'Ali', mobileNo: '33221100', address: '' },
+        }),
+      ),
+    ).toBeNull()
+  })
+
+  it('ignores the hidden buyer fields once there is a customer block', () => {
+    const block = {
+      ...createEmptyCustomer(),
+      existingCustomerId: 'cust-1',
+      measurement: validMeasurement(),
+      orders: [validOrder()],
+    }
+    expect(firstErrorFor(retail({ customers: [block] }))).toBeNull()
   })
 })

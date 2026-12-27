@@ -241,6 +241,12 @@ export function ReadinessControls({
         </Button>
       </>
     )
+  // A pickup notice can go out before every order is ready (an urgent
+  // garment ahead of the rest); it covers only the orders already ready.
+  const notifyEarly =
+    canNotify &&
+    ((scope === 'invoices' && status === 'partially_ready') ||
+      (scope === 'orders' && status === 'ready'))
   return (
     <>
       {notificationDialog}
@@ -264,6 +270,13 @@ export function ReadinessControls({
             ? 'Mark remaining orders ready'
             : `Mark ready for ${fulfilment}`}
       </Button>
+      {notifyEarly && (
+        <Button variant="outline" onClick={() => setNotify(true)}>
+          {scope === 'invoices'
+            ? 'Notify ready orders'
+            : 'Notify ready for pickup'}
+        </Button>
+      )}
       {readyAt && (
         <span className="text-xs text-muted-foreground">
           Ready {new Date(readyAt).toLocaleString()}

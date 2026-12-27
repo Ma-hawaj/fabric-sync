@@ -83,6 +83,19 @@ SQLx applies the files in version order:
    per-invoice and per-stocktake lookups, and the partial unique index that
    allows one open stocktake per location.
 
+Later changes are ordinary migrations on top of the baseline:
+
+5. `0005_order_design_groups.sql` adds `orders.design_group`, which ties the
+   orders of one garment design cut from several materials (an opaque UUID
+   label with no table; NULL for an order on its own).
+6. `0006_collection_undos.sql` adds `order_collection_undos`, the record of each
+   collection a manager reversed: when it had been collected, who undid it, when
+   and why. It is a new migration, so databases already on the baseline pick it up.
+7. `0007_product_repairs.sql` lets a repair be of a premade product's sale line
+   instead of an order (exactly one of `order_id`/`product_item_id`), adds the
+   `repair_garments` view that resolves both kinds, and replaces
+   `lock_order_invoice()` to match.
+
 The core schema also holds the stock ledger: `stock_movements` (one
 append-only table for materials and products: signed change, resulting balance,
 reason, source references, actor and note) and a per-location `reorder_level`
@@ -124,12 +137,6 @@ uniqueness. Both columns remain null for creation, collection and import writes.
 The core baseline also stores `invoices.created_by` and
 `invoice_payments.recorded_by` as nullable authenticated staff subjects. Application
 writes populate them; imports without a known actor leave them null.
-
-`0005_product_repairs.sql` is the first migration after the baseline and upgrades
-an existing database in place. It lets a repair be of a premade product's sale
-line instead of an order (exactly one of `order_id`/`product_item_id`), adds the
-`repair_garments` view that resolves both kinds, and replaces
-`lock_order_invoice()` to match.
 
 Reference data, the design catalog, and optional demo data live in `backend/seeds/`
 and are loaded separately. Future deployed schema changes should be added as new

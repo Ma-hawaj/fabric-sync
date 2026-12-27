@@ -5,6 +5,9 @@ const STOCK_KEYS = [
   'materials',
   'material-groups',
   'products',
+  // The invoice form's product picker: each row carries the stock that its
+  // sold-from field reads "N available" / "Out of stock" from.
+  'invoice-product',
   'stock-movements',
   'invoice-order-material',
   'orders',

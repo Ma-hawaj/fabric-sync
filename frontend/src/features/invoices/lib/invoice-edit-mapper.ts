@@ -1,3 +1,4 @@
+import { linkDesignGroups } from './order-materials'
 import type { Customer } from '@/features/customers/types/customers'
 import { customerOptionLabel } from '@/features/customers/lib/customer-picker'
 import type { MeasurementDraft } from '@/features/customers/types/measurement-form'
@@ -13,6 +14,7 @@ import type {
   InvoiceOrderDraft,
   InvoiceProductDraft,
 } from '../types/invoice-form'
+import { createEmptyNewBuyer } from '../types/invoice-form'
 
 function nullToBlank(value: string | null): string {
   return value ?? ''
@@ -195,6 +197,7 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
           basePrice: line.basePrice,
           price: line.price,
           urgentCharge: line.urgentCharge,
+          packaged: !!line.packageKey,
         },
         thobeType: nullToBlank(line.thobeType),
         fPocket: nullToBlank(line.fPocket),
@@ -225,7 +228,11 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
       mobileNo: '',
       address: '',
       measurement: measurementToDraft(block.measurement, block.measurementId),
-      orders,
+      // One design saved in several materials is one order on the form again.
+      orders: linkDesignGroups(
+        orders,
+        block.orders.map((line) => line.designGroup),
+      ),
     }
   })
 
@@ -351,6 +358,8 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
     receivingBranch: edit.branchId ?? '',
     issuingBranch: edit.issuingBranchId ?? '',
     customerId: edit.customerId ?? '',
+    buyerMode: 'existing',
+    newBuyer: createEmptyNewBuyer(),
     // A zero discount reads as blank, the way a fresh form does — the payload
     // maps blanks back to zero on save.
     discount: edit.discount === 0 ? '' : edit.discount,

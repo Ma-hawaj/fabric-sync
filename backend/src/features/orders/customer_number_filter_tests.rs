@@ -98,3 +98,39 @@ async fn invoices_and_orders_filter_by_customer_number(pool: PgPool) {
         .unwrap();
     assert_eq!(none.total, 0);
 }
+
+#[sqlx::test]
+async fn orders_filter_by_customer_id(pool: PgPool) {
+    let (_, orders, _, _) = test_support::invoice(&pool, 2, false).await;
+    let customer: Uuid = sqlx::query_scalar(
+        "SELECT m.customer_id FROM orders o JOIN measurements m ON m.id = o.measurement_id \
+         WHERE o.id = $1",
+    )
+    .bind(orders[0])
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    let state = test_support::state(pool, None, None).await;
+    let by_id = |id: Uuid| ListParams {
+        page: 1,
+        per_page: Some(20),
+        filters: serde_json::from_value(serde_json::json!([
+            {"id":"customerId","value":id.to_string(),"variant":"text","operator":"eq"},
+        ]))
+        .unwrap(),
+        ..Default::default()
+    };
+
+    let page = super::service::list_orders(&state, &by_id(customer))
+        .await
+        .unwrap();
+    let mut ids: Vec<Uuid> = page.data.iter().map(|order| order.id).collect();
+    ids.sort();
+    let mut expected = orders.clone();
+    expected.sort();
+    assert_eq!(ids, expected);
+    let none = super::service::list_orders(&state, &by_id(Uuid::nil()))
+        .await
+        .unwrap();
+    assert_eq!(none.total, 0);
+}

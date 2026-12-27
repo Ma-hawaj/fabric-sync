@@ -3,6 +3,9 @@
    `sheets`: order (OrderDetail), invoiceDateTime, thobValues, rows.
    Each row contains order, thobeType, designs and designNote.
    Each row also carries materialMeters, the pre-formatted fabric length.
+   One design cut from several materials prints its designs once: a later
+   material has sameDesignsAs (the order number whose designs it shares), and
+   showDesigns says whether a compact row is followed by its designs strip.
    `target_date` is the invoice's formatted promised date, or absent (the box is then omitted).
    The collection branch is the first order's receivingLocation (all orders on a sheet share one invoice);
    a delivery invoice prints "Delivery" instead, without the address.
@@ -96,6 +99,8 @@
       .measurement-summary dd { margin: 0; font-size: 16px; font-weight: 700; text-transform: capitalize; overflow-wrap: anywhere; }
       .order-row { break-inside: avoid; border: 1px solid var(--rule); border-radius: 0; }
       .order-row + .order-row { margin-top: 6px; }
+      /* A later material of one design continues the box above it. */
+      .order-row + .order-row.same-design-row { margin-top: 0; border-top: 0; }
       .primary-order { display: grid; grid-template-columns: 140px minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
       .primary-material { grid-column: 1; grid-row: 1; padding: 4px 6px; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); text-align: center; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
       .material-name { display: block; }
@@ -127,6 +132,7 @@
       .compact-type-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px; }
       .compact-material { display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; }
       .compact-note { display: flex; align-items: baseline; gap: 8px; }
+      .same-designs { display: block; margin-top: 2px; color: var(--accent); font-size: 9px; font-weight: 700; }
       .compact-designs { display: grid; grid-template-columns: repeat(var(--design-count, 1), minmax(0, 1fr)); }
       .compact-designs .design-cell { padding: 2px 5px; }
       .compact-designs .design-cell + .design-cell { border-left: 1px solid var(--rule); }
@@ -178,7 +184,7 @@
       <section aria-label="Customer orders">
         {% for row in sheet.rows %}
         {% set item = row.order %}
-        <article class="order-row" data-order-id="{{ item.id }}" aria-label="Order ORD-{{ item.orderNumber }}">
+        <article class="order-row{% if row.sameDesignsAs %} same-design-row{% endif %}" data-order-id="{{ item.id }}" aria-label="Order ORD-{{ item.orderNumber }}">
           {% if loop.first %}
           <div class="primary-order">
             <div class="primary-material" dir="auto">{{ material_name(row) }}</div>
@@ -194,14 +200,16 @@
           </div>
           {% else %}
           <div class="compact-heading">
-            <div class="compact-type">{{ thobe_type(row, true) }}</div>
+            <div class="compact-type">{{ thobe_type(row, true) }}{% if row.sameDesignsAs %}<span class="same-designs">Same designs as ORD-{{ row.sameDesignsAs }}</span>{% endif %}</div>
             <div class="compact-material" dir="auto">{{ material_name(row) }}</div>
             <div class="compact-note"><span class="note-label">More details</span>{{ order_note(row) }}</div>
           </div>
+          {% if row.showDesigns %}
           <div class="compact-designs" style="--design-count: {{ row.designs | length or 1 }}">
             {% if row.designs %}{% for chip in row.designs %}{{ design_cell(chip) }}{% endfor %}
             {% else %}<span class="empty-design">No design choices recorded</span>{% endif %}
           </div>
+          {% endif %}
           {% endif %}
         </article>
         {% endfor %}

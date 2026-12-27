@@ -173,6 +173,7 @@ pub async fn fetch_invoice_detail(
             -- LEFT JOIN may not match.
             CASE WHEN i.collection_method = 'pickup' THEN b.name END AS "branch_name?",
             c.id AS "buyer_id?",
+            c.customer_number AS "buyer_number?",
             c.name AS "buyer_name?",
             c.mobile_no AS "buyer_mobile_no?",
             c.address AS "buyer_address?"
@@ -210,6 +211,7 @@ pub async fn fetch_invoice_detail(
         SELECT
             o.id AS order_id,
             c.id AS customer_id,
+            c.customer_number,
             o.invoice_package_id,
             c.name AS customer_name,
             c.mobile_no AS customer_mobile_no,
@@ -311,6 +313,7 @@ pub async fn fetch_invoice_detail(
                 ),
                 customer: Some(InvoiceParty {
                     customer_id: Some(row.customer_id),
+                    customer_number: Some(row.customer_number),
                     name: row.customer_name,
                     mobile_no: row.customer_mobile_no,
                     address: row.customer_address,
@@ -383,6 +386,7 @@ pub async fn fetch_invoice_detail(
                 .zip(invoice.buyer_mobile_no)
                 .map(|(name, mobile_no)| InvoiceParty {
                     customer_id: invoice.buyer_id,
+                    customer_number: invoice.buyer_number,
                     name,
                     mobile_no,
                     address: invoice.buyer_address,
@@ -1186,9 +1190,9 @@ pub async fn insert_order(
             measurement_id, material_id, material_amount, invoice_id, price,
             thobe_type, f_pocket, s_pocket, collar, sleeve, patti, emd, more_details,
             production_branch_id, material_source, customer_material_description, base_price, is_urgent, urgent_charge, material_stock_branch_id,
-            invoice_package_id
+            invoice_package_id, design_group
         )
-        VALUES ($1, $2, $3::float8, $4, $5::float8, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::float8, $18, $19::float8, $20, $21)
+        VALUES ($1, $2, $3::float8, $4, $5::float8, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17::float8, $18, $19::float8, $20, $21, $22)
         RETURNING id
         "#,
         measurement_id,
@@ -1215,6 +1219,7 @@ pub async fn insert_order(
         urgent_charge,
         order.material_location_id,
         invoice_package_id,
+        order.design_group,
     )
     .fetch_one(&mut **tx)
     .await?;
@@ -1570,7 +1575,8 @@ pub(crate) async fn fetch_invoice_edit_conn(
             o.sleeve,
             o.patti,
             o.emd,
-            o.more_details
+            o.more_details,
+            o.design_group
         FROM orders o
         JOIN measurements m ON m.id = o.measurement_id
         JOIN customers c ON c.id = m.customer_id
@@ -1658,6 +1664,7 @@ pub(crate) async fn fetch_invoice_edit_conn(
             patti: row.patti,
             emd: row.emd,
             more_details: row.more_details,
+            design_group: row.design_group,
         };
 
         match customers.iter_mut().find(|block| {
@@ -2804,4 +2811,25 @@ pub async fn collected_orders(
     )
     .fetch_all(&mut **tx)
     .await
+}
+
+#[derive(sqlx::FromRow)]
+pub struct CollectionUndo {
+    pub id: Uuid,
+    pub order_id: Uuid,
+    pub order_number: i64,
+    pub collected_at: Option<DateTime<Utc>>,
+    pub reason: String,
+    pub actor: String,
+    pub occurred_at: DateTime<Utc>,
+}
+
+pub async fn collection_undos(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<Vec<CollectionUndo>, sqlx::Error> {
+    sqlx::query_as("SELECT id, order_id, order_number, collected_at, reason, actor, occurred_at FROM order_collection_undos WHERE invoice_id = $1 ORDER BY occurred_at, id")
+        .bind(invoice_id)
+        .fetch_all(&mut **tx)
+        .await
 }

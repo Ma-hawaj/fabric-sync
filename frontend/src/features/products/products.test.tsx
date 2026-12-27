@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type * as ApiModule from '@/lib/api'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { NuqsTestingAdapter } from 'nuqs/adapters/testing'
 import { apiClient } from '@/lib/api'
@@ -13,6 +13,15 @@ import type { ProductGroup } from './types/product-group'
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof ApiModule>()),
   apiClient: { get: vi.fn(), post: vi.fn(), patch: vi.fn() },
+}))
+
+// An inventory user, so the stock row actions are offered.
+vi.mock('@/lib/auth', () => ({
+  useAuth: () => ({
+    isAuthenticated: true,
+    isLoading: false,
+    user: { id: 'u1', name: 'Staff', email: '', roles: ['inventory'] },
+  }),
 }))
 
 vi.mock('@tanstack/react-router', () => ({
@@ -87,7 +96,19 @@ function renderPage() {
     ['products', 'groups', 'page=1&perPage=10'],
     listResponse(GROUPS),
   )
-  client.setQueryData(allRowsKey('locations'), listResponse([]))
+  client.setQueryData(
+    allRowsKey('locations'),
+    listResponse(
+      ['Seef', 'Riffa'].map((name, index) => ({
+        id: `l${index + 1}`,
+        name,
+        receivesOrders: true,
+        holdsStock: true,
+        producesOrders: false,
+        isActive: true,
+      })),
+    ),
+  )
   render(
     <QueryClientProvider client={client}>
       <NuqsTestingAdapter searchParams="?perPage=10">
@@ -130,5 +151,49 @@ describe('ProductsPage', () => {
     expect(urls).toHaveLength(1)
     expect(urls[0]).toMatch(/^\/product-groups\?/)
     expect(urls[0]).not.toContain('perPage=')
+  })
+
+  it('moves a size between locations from its row, but not a whole family', async () => {
+    vi.mocked(apiClient.post).mockResolvedValue({ data: SIZE })
+    renderPage()
+
+    // A family row's stock is its sizes' added up: a size is what moves.
+    const familyRow = (await screen.findByText('Shemagh')).closest('tr')!
+    fireEvent.click(
+      familyRow.querySelector('button[aria-label="Actions"]') as Element,
+    )
+    expect(
+      await screen.findByRole('menuitem', { name: 'Add Size' }),
+    ).toBeTruthy()
+    expect(screen.queryByRole('menuitem', { name: 'Move Stock' })).toBeNull()
+    fireEvent.keyDown(document.activeElement ?? document.body, {
+      key: 'Escape',
+    })
+
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Show sizes of Shemagh' }),
+    )
+    const sizeRow = screen.getByText('Shemagh M').closest('tr')!
+    fireEvent.click(
+      sizeRow.querySelector('button[aria-label="Actions"]') as Element,
+    )
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Move Stock' }))
+
+    expect(await screen.findByRole('dialog')).toBeTruthy()
+    expect(
+      screen.getByRole('combobox', { name: 'From location' }).textContent,
+    ).toContain('Seef (14)')
+    fireEvent.click(screen.getByRole('combobox', { name: 'To location' }))
+    fireEvent.click(await screen.findByRole('option', { name: 'Riffa' }))
+    fireEvent.change(screen.getByLabelText('Quantity to move'), {
+      target: { value: '4' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Move Stock' }))
+    await waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith(
+        '/products/v1/stock/transfer',
+        { fromLocationId: 'l1', toLocationId: 'l2', quantity: 4 },
+      ),
+    )
   })
 })

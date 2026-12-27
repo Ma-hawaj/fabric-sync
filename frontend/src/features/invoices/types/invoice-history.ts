@@ -44,6 +44,16 @@ export type InvoiceHistoryEntry =
       at: string
     }
   | {
+      /** A manager's reversal of a collection recorded by mistake. */
+      kind: 'uncollection'
+      id: string
+      orderId: string
+      orderNumber: number
+      at: string
+      actor: string
+      reason: string
+    }
+  | {
       kind: 'return'
       id: string
       at: string

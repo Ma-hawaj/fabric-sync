@@ -138,6 +138,7 @@ pub async fn approve(
     .await?;
     let snapshot = Snapshot {
         invoice_kind: None,
+        partial_readiness: None,
         repair_id: None,
         invoice_number: None,
         source_hash: current.source_hash,

@@ -91,6 +91,8 @@ export interface InvoiceEditOrder {
   patti: string | null
   emd: string | null
   moreDetails: string | null
+  /** Shared by the orders of one design cut from several materials. */
+  designGroup?: string | null
 }
 
 export interface InvoiceEditCustomer {

@@ -31,6 +31,11 @@ export function useUpdateInvoice(invoiceId: string) {
       // The invoice form's customer picker caches whole customer rows,
       // measurements included — drop them so the next form loads fresh ones.
       void queryClient.removeQueries({ queryKey: ['invoice-customer'] })
+      // The buyer picker on an invoice without orders has its own key, so a
+      // customer this save created shows up in its next search.
+      void queryClient.invalidateQueries({
+        queryKey: ['invoice-summary-customer'],
+      })
       void queryClient.invalidateQueries({ queryKey: ['invoices'] })
       void queryClient.invalidateQueries({ queryKey: ['orders'] })
       void queryClient.invalidateQueries({ queryKey: ['products'] })

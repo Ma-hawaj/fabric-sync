@@ -120,6 +120,11 @@ pub struct CreateOrderInput {
     pub patti: Option<String>,
     pub emd: Option<String>,
     pub more_details: Option<String>,
+    /// The same design cut from several materials: every order of the group
+    /// carries the same id and the same design slots. Stored as-is, so an
+    /// edit form shows the group again.
+    #[serde(default)]
+    pub design_group: Option<Uuid>,
     /// Ties this garment to the entry in `packages` with the same key.
     #[serde(default)]
     pub package_key: Option<String>,
@@ -301,6 +306,12 @@ pub struct CreateInvoiceInput {
     // directly here instead.
     #[serde(default)]
     pub customer_id: Option<Uuid>,
+    /// A buyer created with the invoice, in place of `customer_id` — so a
+    /// retail sale to someone not yet on file still has a customer to send
+    /// the invoice to. At most one of the two; resolved into `customer_id`
+    /// inside the save's transaction.
+    #[serde(default)]
+    pub new_customer: Option<NewCustomerInput>,
     // Defaulted rather than required: an invoice may now consist entirely of
     // products or gift cards, with no customer block at all.
     #[serde(default)]
@@ -371,6 +382,7 @@ pub struct InvoiceEditOrder {
     pub patti: Option<String>,
     pub emd: Option<String>,
     pub more_details: Option<String>,
+    pub design_group: Option<Uuid>,
 }
 
 /// One customer block as it was entered: the measurement snapshot behind the
@@ -668,6 +680,8 @@ pub struct InvoiceParty {
     /// customer's page. `None` only where a party isn't a stored customer
     /// (document fixtures).
     pub customer_id: Option<Uuid>,
+    /// The customer's readable number, shown as `C-<n>`. `None` as above.
+    pub customer_number: Option<i64>,
     pub name: String,
     pub mobile_no: String,
     pub address: Option<String>,

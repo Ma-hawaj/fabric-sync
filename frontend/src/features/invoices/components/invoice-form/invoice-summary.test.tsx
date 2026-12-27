@@ -118,6 +118,14 @@ function rowValue(label: string) {
 // Line prices are gross (VAT included): a 90 order holds 81.82 of net and
 // 8.18 of VAT, and the total is the 90 quoted — never 90 plus tax.
 describe('InvoiceSummary', () => {
+  it('labels the existing-customer picker of an invoice without orders', () => {
+    render(<Harness defaultValues={baseValues()} />)
+    const customerSection = within(
+      screen.getByRole('region', { name: 'Customer' }),
+    )
+    expect(customerSection.getByLabelText('Existing customer')).toBeTruthy()
+  })
+
   it('starts with one visible blank payment entry', () => {
     render(<Harness defaultValues={baseValues()} />)
     const paymentSection = within(
@@ -139,6 +147,27 @@ describe('InvoiceSummary', () => {
     expect(
       paymentSection.queryByRole('button', { name: 'Record payment' }),
     ).toBeNull()
+  })
+
+  it('replaces blank payment fields with a note when nothing is owed', () => {
+    const free = {
+      products: [productLine(1, 50)],
+      discount: 100,
+      discountUnit: 'percent' as const,
+    }
+    const { unmount } = render(<Harness defaultValues={baseValues(free)} />)
+    expect(screen.getByText(/no payment needed/i)).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Add Payment' })).toBeNull()
+    unmount()
+
+    // A payment already typed has to stay visible so it can be cleared.
+    render(
+      <Harness
+        defaultValues={baseValues({ ...free, payments: [payment(5)] })}
+      />,
+    )
+    expect(screen.queryByText(/no payment needed/i)).toBeNull()
+    expect(screen.getByLabelText<HTMLInputElement>('Amount').value).toBe('5')
   })
 
   it('adds and removes extra payments while keeping the last entry', () => {

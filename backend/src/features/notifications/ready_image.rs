@@ -19,6 +19,9 @@ const MAX_TEXT_WIDTH: f64 = 290.0;
 /// Right edges (x) and baselines (y) of the five dotted fields, matching the
 /// right-aligned labels: customer, receipt and measurement down the right
 /// column, balance and date down the left.
+/// Where the "ready" value goes: the left column's empty third slot, level
+/// with the measurement field.
+const READY_POSITION: (i32, i32) = (462, 1610);
 const POSITIONS: [(i32, i32); 5] = [
     (920, 1190),
     (920, 1412),
@@ -34,6 +37,10 @@ pub struct ReadyCard {
     pub measurement: String,
     pub balance: String,
     pub date: String,
+    /// "1 of 3" on a notice sent before every order is ready; drawn with its
+    /// own label in the empty slot beside the measurement field.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ready: Option<String>,
 }
 
 impl ReadyCard {
@@ -50,7 +57,15 @@ impl ReadyCard {
             measurement: join_values(measurements),
             balance,
             date,
+            ready: None,
         }
+    }
+
+    /// Marks the card as covering only `ready` of the invoice's `total`
+    /// uncollected orders.
+    pub fn partial(mut self, ready: i64, total: i64) -> Self {
+        self.ready = Some(format!("{ready} of {total}"));
+        self
     }
 }
 
@@ -154,6 +169,10 @@ fn fit_size(env: &Environment<'_>, text: &str, base: f64) -> f64 {
 }
 
 fn fields(env: &Environment<'_>, card: &ReadyCard) -> Vec<TextField> {
+    let ready = card
+        .ready
+        .as_ref()
+        .map(|text| (("ready", text, BASE_SIZE), READY_POSITION));
     [
         ("customer", &card.customer, NAME_SIZE),
         ("receipt", &card.receipt, BASE_SIZE),
@@ -163,6 +182,7 @@ fn fields(env: &Environment<'_>, card: &ReadyCard) -> Vec<TextField> {
     ]
     .into_iter()
     .zip(POSITIONS)
+    .chain(ready)
     .map(|((name, text, base), (x, y))| TextField {
         name,
         text: text.clone(),
@@ -184,6 +204,7 @@ fn render(card: &ReadyCard, artwork: &Artwork) -> Result<ReadyImage, AppError> {
     let svg = env.get_template("ready-card.svg")?.render(context! {
         background => artwork.data_url.as_str(),
         fields => fields(&env, card),
+        ready => card.ready.is_some(),
     })?;
     let tree = usvg::Tree::from_str(
         &svg,
@@ -236,6 +257,7 @@ mod tests {
             measurement: "C-6216-001".into(),
             balance: "12.500 BHD".into(),
             date: "25-11-2026".into(),
+            ready: None,
         }
     }
 
@@ -289,6 +311,40 @@ mod tests {
         assert!(source.contains("25-11-2026"));
         assert!(source.contains("font-family=\"Space Grotesk\""));
         assert!(source.contains("text-anchor=\"end\""));
+    }
+
+    #[test]
+    fn a_partial_card_says_how_many_orders_are_ready() {
+        let env = environment().unwrap();
+        let partial = card().partial(1, 3);
+        let values = fields(&env, &partial);
+        let ready = values.iter().find(|field| field.name == "ready").unwrap();
+        assert_eq!(ready.text, "1 of 3");
+        assert_eq!((ready.x, ready.y), READY_POSITION);
+        let render = |card: &ReadyCard| {
+            env.get_template("ready-card.svg")
+                .unwrap()
+                .render(context! {
+                    background => "data:image/jpeg;base64,AA",
+                    fields => fields(&env, card),
+                    ready => card.ready.is_some(),
+                })
+                .unwrap()
+        };
+        let source = render(&partial);
+        assert!(source.contains("Ready Garments"));
+        assert!(source.contains("القطع الجاهزة"));
+        assert!(!render(&card()).contains("Ready Garments"));
+        assert!(fields(&env, &card())
+            .iter()
+            .all(|field| field.name != "ready"));
+        // A full card's fingerprint is unchanged by the new optional field.
+        assert!(!serde_json::to_string(&card()).unwrap().contains("ready"));
+        let image = render_card(&partial);
+        assert_ne!(image.bytes, render_card(&card()).bytes);
+        if let Ok(output) = std::env::var("READY_CARD_PARTIAL_TEST_OUTPUT") {
+            std::fs::write(output, &image.bytes).unwrap();
+        }
     }
 
     #[test]

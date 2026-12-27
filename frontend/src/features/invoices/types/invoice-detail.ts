@@ -7,6 +7,8 @@ export type InvoiceLineKind =
 export interface InvoiceParty {
   /** The stored customer this party is; links to their page. */
   customerId?: string | null
+  /** Shown as `C-<n>`; absent on parties that aren't stored customers. */
+  customerNumber?: number | null
   name: string
   mobileNo: string
   address?: string | null

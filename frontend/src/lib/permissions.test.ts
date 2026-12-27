@@ -292,6 +292,7 @@ describe('role policy', () => {
         '/invoices/1/refunds',
         '/orders/1/cancel',
         '/orders/1/reopen',
+        '/orders/1/undo-collection',
         '/design-options',
       ],
     ],

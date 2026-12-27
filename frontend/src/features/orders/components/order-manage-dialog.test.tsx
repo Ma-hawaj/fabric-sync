@@ -332,6 +332,62 @@ describe('Order table management', () => {
     },
   )
 
+  it.each([
+    ['sales', false],
+    ['production', false],
+    ['manager', true],
+    ['admin', true],
+  ] as const)('offers %s Undo Collection: %s', async (role, allowed) => {
+    const session = defaultSession()
+    vi.mocked(useAuth).mockReturnValue({
+      ...session,
+      user: { ...session.user!, roles: [role] },
+    })
+    setup({ ...order, status: 'collected' })
+    const dialog = await openManagement()
+    expect(
+      within(dialog).queryByRole('button', { name: 'Undo Collection' }) !==
+        null,
+    ).toBe(allowed)
+  })
+
+  it('undoes a collection with a reason and shows why it was refused', async () => {
+    setup({ ...order, status: 'collected', invoiceAmountPaid: 25 })
+    const manage = await openManagement()
+    fireEvent.click(
+      within(manage).getByRole('button', { name: 'Undo Collection' }),
+    )
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Undo collection of ORD-7?',
+    })
+    expect(within(dialog).getByText(/Payments stay as recorded/)).toBeTruthy()
+    const submit = within(dialog).getByRole('button', {
+      name: 'Undo Collection',
+    })
+    expect(submit.hasAttribute('disabled')).toBe(true)
+    fireEvent.change(within(dialog).getByLabelText('Reason'), {
+      target: { value: ' Wrong order ' },
+    })
+    vi.mocked(apiClient.post).mockRejectedValueOnce(
+      new ApiError('This order has a repair.', 409),
+    )
+    fireEvent.click(submit)
+    expect((await within(dialog).findByRole('alert')).textContent).toBe(
+      'This order has a repair.',
+    )
+    vi.mocked(apiClient.post).mockResolvedValueOnce({ data: order })
+    fireEvent.click(submit)
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('dialog', { name: 'Undo collection of ORD-7?' }),
+      ).toBeNull(),
+    )
+    expect(apiClient.post).toHaveBeenLastCalledWith(
+      '/orders/order-1/undo-collection',
+      { reason: 'Wrong order' },
+    )
+  })
+
   it('loads the selected order on demand and can retry a failed load', async () => {
     setup(order, false)
     expect(apiClient.get).not.toHaveBeenCalled()

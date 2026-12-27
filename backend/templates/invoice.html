@@ -400,6 +400,12 @@
                   <dt>{{ customer.name }}</dt>
                   <dd>{{ customer.mobileNo }}</dd>
                 </div>
+                {% if customer.customerNumber is not none %}
+                <div class="row">
+                  <dt>Customer ID</dt>
+                  <dd>C-{{ customer.customerNumber }}</dd>
+                </div>
+                {% endif %}
                 {% if customer.address %}
                 <div class="row">
                   <dt>Address</dt>

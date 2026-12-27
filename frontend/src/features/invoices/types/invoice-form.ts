@@ -61,6 +61,12 @@ export interface InvoiceOrderDraft {
   key: string
   /** Set on a thobe sold as part of a package; the package price covers it. */
   packageKey?: string
+  /**
+   * Form-only: the order this one is another material of. It takes that
+   * order's designs and is shown inside its card, but saves as an ordinary
+   * order of its own — the API never sees the link.
+   */
+  linkedToKey?: string
   originalOrderId?: string
   originalPricing?: {
     inputs: Pick<
@@ -81,6 +87,8 @@ export interface InvoiceOrderDraft {
     basePrice: number
     price: number
     urgentCharge: number
+    /** Saved in a package, so `price` is its share of that package's price. */
+    packaged?: boolean
   }
 
   thobeType: string
@@ -176,6 +184,16 @@ export interface PaymentDraft {
   paymentType: PaymentType | ''
 }
 
+export interface NewBuyerDraft {
+  name: string
+  mobileNo: string
+  address: string
+}
+
+export function createEmptyNewBuyer(): NewBuyerDraft {
+  return { name: '', mobileNo: '', address: '' }
+}
+
 export interface InvoiceFormValues {
   deliveryCharge: NumberInput
   expectedVatRate: NumberInput
@@ -187,8 +205,14 @@ export interface InvoiceFormValues {
   receivingBranch: string
   issuingBranch: string
   // Who a sale with no tailoring orders is billed to; a tailoring invoice
-  // finds its customer through the orders instead.
+  // finds its customer through the orders instead. Without one, the invoice
+  // has nobody to be sent to.
   customerId: string
+  // `new` creates the buyer from `newBuyer` when the invoice is saved, in
+  // place of picking `customerId`. Only used while there are no customer
+  // blocks, like `customerId`.
+  buyerMode: CustomerMode
+  newBuyer: NewBuyerDraft
   discount: NumberInput
   discountUnit: DiscountUnit
   payments: PaymentDraft[]
@@ -279,6 +303,8 @@ export function createEmptyInvoiceForm(
     receivingBranch: '',
     issuingBranch: '',
     customerId: '',
+    buyerMode: 'existing',
+    newBuyer: createEmptyNewBuyer(),
     discount: '',
     discountUnit: 'amount',
     // Start with one visible entry. Creation needs a completed payment or

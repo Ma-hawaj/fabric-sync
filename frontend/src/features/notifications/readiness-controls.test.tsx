@@ -278,6 +278,72 @@ describe('readiness notification lifecycle', () => {
     },
   )
 
+  it('sends a pickup notice early for only the ready orders', async () => {
+    draft = {
+      ...draft,
+      snapshot: {
+        ...draft.snapshot,
+        partialReadiness: { readyOrderCount: 1, pendingOrderCount: 2 },
+      },
+    }
+    const client = new QueryClient({
+      defaultOptions: {
+        queries: { retry: false },
+        mutations: { retry: false },
+      },
+    })
+    render(
+      <QueryClientProvider client={client}>
+        <ReadinessControls
+          id="invoice-1"
+          invoiceId="invoice-1"
+          scope="invoices"
+          status="partially_ready"
+        />
+      </QueryClientProvider>,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Notify ready orders' }))
+    await screen.findByRole('heading', {
+      name: 'Some orders ready for pickup — notify customers',
+    })
+    expect(screen.getByText(/1 of 3 orders are ready/)).toBeTruthy()
+    expect(apiClient.post).toHaveBeenCalledWith(
+      '/invoices/invoice-1/notifications',
+      expect.objectContaining({ kind: 'invoice_ready' }),
+    )
+  })
+
+  it('offers the early notice from a ready order but not a delivery one', () => {
+    const client = new QueryClient()
+    const { rerender } = render(
+      <QueryClientProvider client={client}>
+        <ReadinessControls
+          id="order-1"
+          invoiceId="invoice-1"
+          scope="orders"
+          status="ready"
+        />
+      </QueryClientProvider>,
+    )
+    expect(
+      screen.getByRole('button', { name: 'Notify ready for pickup' }),
+    ).toBeTruthy()
+    rerender(
+      <QueryClientProvider client={client}>
+        <ReadinessControls
+          id="order-1"
+          invoiceId="invoice-1"
+          scope="orders"
+          status="ready"
+          collectionMethod="delivery"
+        />
+      </QueryClientProvider>,
+    )
+    expect(
+      screen.queryByRole('button', { name: 'Notify ready for pickup' }),
+    ).toBeNull()
+  })
+
   it('marks an invoice ready from a table row action', async () => {
     vi.mocked(apiClient.post).mockResolvedValueOnce({
       data: { becameReady: false },

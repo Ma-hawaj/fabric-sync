@@ -76,6 +76,41 @@ pub async fn reopen(conn: &mut PgConnection, order: Uuid) -> Result<bool, AppErr
     Ok(sqlx::query("UPDATE orders SET status='pending',ready_at=NULL,ready_by=NULL,ready_location_id=NULL,readiness_version=readiness_version+1 WHERE id=$1 AND status='ready'").bind(order).execute(conn).await?.rows_affected() > 0)
 }
 
+/// Any repair that isn't cancelled, handed back ones included.
+pub async fn has_kept_repair(conn: &mut PgConnection, order: Uuid) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM order_repairs WHERE order_id=$1 AND status <> 'cancelled')",
+    )
+    .bind(order)
+    .fetch_one(conn)
+    .await?)
+}
+
+/// Whether the order was marked ready before it was collected, at the place it
+/// would still be handed over from today.
+pub async fn was_ready(conn: &mut PgConnection, order: Uuid) -> Result<bool, AppError> {
+    Ok(sqlx::query_scalar("SELECT o.ready_at IS NOT NULL AND o.ready_location_id IS NOT DISTINCT FROM CASE WHEN i.collection_method='pickup' THEN i.branch_id ELSE o.production_branch_id END FROM orders o JOIN invoices i ON i.id=o.invoice_id WHERE o.id=$1").bind(order).fetch_one(conn).await?)
+}
+
+/// Records the reversal, then puts the order back to `ready` with its original
+/// readiness, or to `pending` with none.
+pub async fn undo_collection(
+    conn: &mut PgConnection,
+    order: Uuid,
+    ready: bool,
+    actor: &str,
+    reason: &str,
+) -> Result<(), AppError> {
+    sqlx::query("INSERT INTO order_collection_undos(invoice_id,order_id,order_number,collected_at,reason,actor) SELECT invoice_id,id,order_number,collected_at,$2,$3 FROM orders WHERE id=$1").bind(order).bind(reason).bind(actor).execute(&mut *conn).await?;
+    let statement = if ready {
+        "UPDATE orders SET status='ready',collected_at=NULL WHERE id=$1"
+    } else {
+        "UPDATE orders SET status='pending',collected_at=NULL,ready_at=NULL,ready_by=NULL,ready_location_id=NULL,readiness_version=readiness_version+1 WHERE id=$1"
+    };
+    sqlx::query(statement).bind(order).execute(conn).await?;
+    Ok(())
+}
+
 pub async fn locations(
     conn: &mut PgConnection,
     order: Uuid,

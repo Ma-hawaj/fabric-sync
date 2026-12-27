@@ -3,6 +3,14 @@
   <rect width="1080" height="1920" fill="#fff"/>
   <image id="artwork" x="0" y="0" width="1080" height="1920" href="{{ background }}" preserveAspectRatio="xMidYMid slice"/>
 
+  {% if ready %}
+  <!-- Only on a notice sent before every order is ready: a label pair in the
+       artwork's style for the empty slot beside the measurement field. -->
+  <text class="ready-label-ar" x="462" y="1518" text-anchor="end" direction="rtl" font-family="thmanyah serif display" font-weight="700" font-size="40" fill="#907b29">القطع الجاهزة</text>
+  <text class="ready-label" x="462" y="1566" text-anchor="end" font-family="thmanyah serif display" font-weight="700" font-size="36" fill="#907b29">Ready Garments</text>
+  <line x1="155" y1="1624" x2="462" y2="1624" stroke="#3a3a3a" stroke-width="1.5" stroke-dasharray="5 5"/>
+  {% endif %}
+
   {% for field in fields %}
   <text class="{{ field.name }}" x="{{ field.x }}" y="{{ field.y }}" text-anchor="end" font-family="Space Grotesk" font-weight="500" font-size="{{ field.size }}" fill="#1a1a1a">{{ field.text }}</text>
   {% endfor %}

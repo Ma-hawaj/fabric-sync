@@ -83,6 +83,7 @@ const SPEC: ListSpec = ListSpec {
             o.patti,
             o.emd,
             o.more_details,
+            o.design_group,
             o.production_branch_id AS production_location_id,
             prod.name AS production_location,
             CASE WHEN o.material_source = 'shop' THEN o.material_stock_branch_id END AS material_location_id,
@@ -106,6 +107,14 @@ const SPEC: ListSpec = ListSpec {
             method.payment_type AS invoice_payment_method,
             balance.balance_due::float8 AS balance_due,
             method.payment_type AS payment_method,
+            -- A garment back for rework (booked in and not yet handed back
+            -- or cancelled) is the repairs workflow's, timed from its own
+            -- booking date, so production views filter it out on this.
+            EXISTS (
+                SELECT 1 FROM order_repairs r
+                WHERE r.order_id = o.id
+                  AND r.status IN ('open', 'in_progress', 'completed')
+            ) AS has_active_repair,
             CASE
                 WHEN oc.outcome = 'cancelled' THEN 'Cancelled'
                 WHEN oc.outcome = 'returned' THEN 'Returned'
@@ -202,6 +211,12 @@ const SPEC: ListSpec = ListSpec {
             "customerName",
             ColumnDef::new("customer_name", ColumnKind::Text),
         ),
+        // The order form's "Same as last time" looks up a customer's most
+        // recent order by id; names and numbers aren't unique enough for that.
+        (
+            "customerId",
+            ColumnDef::new("customer_id", ColumnKind::Uuid),
+        ),
         (
             "customerNumber",
             ColumnDef::new("customer_number", ColumnKind::Number),
@@ -228,6 +243,10 @@ const SPEC: ListSpec = ListSpec {
             ColumnDef::new("target_date", ColumnKind::Date),
         ),
         ("isUrgent", ColumnDef::new("is_urgent", ColumnKind::Bool)),
+        (
+            "hasActiveRepair",
+            ColumnDef::new("has_active_repair", ColumnKind::Bool),
+        ),
         ("readyAt", ColumnDef::new("ready_at", ColumnKind::Date)),
         ("outcome", ColumnDef::new("outcome", ColumnKind::Text)),
         (
@@ -1186,5 +1205,34 @@ mod quick_filter_tests {
         )
         .await;
         assert!(overdue.is_empty());
+    }
+
+    #[sqlx::test]
+    async fn has_active_repair_is_true_until_the_repair_is_handed_back(db: PgPool) {
+        let (_, orders, _, _) = crate::test_support::invoice(&db, 3, false).await;
+        let state = crate::test_support::state(db.clone(), None, None).await;
+        for order in &orders {
+            crate::test_support::collect(&db, *order).await;
+        }
+        crate::test_support::repair(&db, orders[0], "Hem", 5.0, "open").await;
+        crate::test_support::repair(&db, orders[1], "Collar", 5.0, "received").await;
+        crate::test_support::repair(&db, orders[2], "Sleeve", 5.0, "completed").await;
+
+        let mut active = ids(
+            &state,
+            params(json!([rule("hasActiveRepair", "eq", json!("true"))]), None),
+        )
+        .await;
+        active.sort();
+        let mut expected = vec![orders[0], orders[2]];
+        expected.sort();
+        assert_eq!(active, expected);
+
+        let idle = ids(
+            &state,
+            params(json!([rule("hasActiveRepair", "eq", json!("false"))]), None),
+        )
+        .await;
+        assert_eq!(idle, vec![orders[1]]);
     }
 }

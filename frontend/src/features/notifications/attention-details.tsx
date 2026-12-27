@@ -20,6 +20,7 @@ import {
   needsDeliveryCheck,
   notificationTypeLabels,
 } from './attention-labels'
+import { recipientName } from './lib/recipient-name'
 import type { NotificationAttentionRow } from './types'
 
 export function AttentionDetails({
@@ -133,9 +134,7 @@ export function AttentionDetails({
                   key={recipient.id}
                   className="space-y-1 rounded-lg border p-3"
                 >
-                  <p className="font-medium">
-                    {recipient.customers.map((c) => c.name).join(', ')}
-                  </p>
+                  <p className="font-medium">{recipientName(recipient)}</p>
                   <p dir="ltr" className="text-muted-foreground">
                     {recipient.normalizedMobile}
                   </p>

@@ -184,9 +184,173 @@ pub async fn reopen(
     Ok(())
 }
 
+/// Reverses a collection recorded by mistake. The order returns to `ready` if
+/// it was marked ready and still qualifies, otherwise to `pending`. Payments are
+/// left alone: they are corrected on the invoice, with their own audit trail.
+pub async fn undo_collection(
+    db: &PgPool,
+    order_id: Uuid,
+    actor: &str,
+    reason: &str,
+) -> Result<(), AppError> {
+    let reason = reason.trim();
+    if reason.is_empty() || reason.chars().count() > 1000 {
+        return Err(AppError::BadRequest(
+            "Enter a reason for undoing the collection, up to 1000 characters.".into(),
+        ));
+    }
+    let invoice_id = invoice_for_order(db, order_id).await?;
+    let mut tx = db.begin().await?;
+    repository::lock_invoice(&mut tx, invoice_id).await?;
+    crate::features::returns::service::ensure_order_active(&mut tx, order_id).await?;
+    let mut order = repository::lock_orders(&mut tx, invoice_id, Some(order_id))
+        .await?
+        .pop()
+        .ok_or_else(|| AppError::NotFound("Order not found.".into()))?;
+    if order.status != "collected" {
+        return Err(AppError::Conflict("This order is not collected.".into()));
+    }
+    // A repair means the customer did have the garment.
+    if repository::has_kept_repair(&mut tx, order_id).await? {
+        return Err(AppError::Conflict(
+            "This order has a repair, so its collection cannot be undone.".into(),
+        ));
+    }
+    order.status = "pending".into();
+    let stages = repository::stages(&mut tx, order_id).await?;
+    let ready = repository::was_ready(&mut tx, order_id).await?
+        && blockers(&order, &stages, false).is_empty();
+    repository::undo_collection(&mut tx, order_id, ready, actor, reason).await?;
+    tx.commit().await?;
+    tracing::info!(%order_id, %invoice_id, %actor, ready, "order collection undone");
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    async fn state_of(db: &PgPool, order: Uuid) -> (String, bool, bool) {
+        sqlx::query_as(
+            "SELECT status,ready_at IS NOT NULL,collected_at IS NOT NULL FROM orders WHERE id=$1",
+        )
+        .bind(order)
+        .fetch_one(db)
+        .await
+        .unwrap()
+    }
+    #[sqlx::test]
+    async fn undoing_a_collection_restores_readiness_and_keeps_payments(pool: PgPool) {
+        let (invoice, orders, _, pickup) = crate::test_support::invoice(&pool, 2, false).await;
+        for order in &orders {
+            crate::test_support::finish_stages(&pool, *order, pickup).await;
+        }
+        confirm(&pool, invoice, None, "staff", true).await.unwrap();
+        assert!(matches!(
+            undo_collection(&pool, orders[0], "manager", "Mistake").await,
+            Err(AppError::Conflict(_))
+        ));
+        for order in &orders {
+            crate::test_support::collect(&pool, *order).await;
+        }
+        sqlx::query(
+            "INSERT INTO invoice_payments(invoice_id,amount,payment_type) VALUES($1,200,'cash')",
+        )
+        .bind(invoice)
+        .execute(&pool)
+        .await
+        .unwrap();
+        assert!(matches!(
+            undo_collection(&pool, orders[0], "manager", "  ").await,
+            Err(AppError::BadRequest(_))
+        ));
+        undo_collection(&pool, orders[0], "manager", " Wrong order ")
+            .await
+            .unwrap();
+        assert_eq!(
+            state_of(&pool, orders[0]).await,
+            ("ready".into(), true, false)
+        );
+        // Only the chosen order moves, and no second pickup notice is due.
+        assert_eq!(state_of(&pool, orders[1]).await.0, "collected");
+        let result = summary(&pool, invoice).await.unwrap();
+        assert_eq!(result.readiness_status, "ready");
+        assert_eq!(result.readiness_generation, 1);
+        let paid: f64 = sqlx::query_scalar(
+            "SELECT sum(amount)::float8 FROM invoice_payments WHERE invoice_id=$1",
+        )
+        .bind(invoice)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(paid, 200.0);
+
+        let state = crate::test_support::state(pool.clone(), None, None).await;
+        let history = crate::features::invoices::service::invoice_history(&state, invoice)
+            .await
+            .unwrap();
+        let json = serde_json::to_value(&history).unwrap();
+        let of_kind = |kind: &str| {
+            json.as_array()
+                .unwrap()
+                .iter()
+                .filter(|entry| entry["kind"] == kind)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        // The reversed collection stays on record beside the one that stands.
+        assert_eq!(of_kind("collection").len(), 2);
+        let undone = of_kind("uncollection");
+        assert_eq!(undone.len(), 1);
+        assert_eq!(undone[0]["reason"], "Wrong order");
+        assert_eq!(undone[0]["actor"], "manager");
+        // It can be collected again, and a second undo needs that to happen.
+        assert!(matches!(
+            undo_collection(&pool, orders[0], "manager", "Again").await,
+            Err(AppError::Conflict(_))
+        ));
+    }
+    #[sqlx::test]
+    async fn undoing_a_collection_goes_to_production_when_not_ready(pool: PgPool) {
+        let (invoice, orders, _, pickup) = crate::test_support::invoice(&pool, 2, false).await;
+        crate::test_support::finish_stages(&pool, orders[1], pickup).await;
+        confirm(&pool, invoice, Some(orders[1]), "staff", true)
+            .await
+            .unwrap();
+        for order in &orders {
+            crate::test_support::collect(&pool, *order).await;
+        }
+        // Reopened while collected, so the old readiness no longer holds.
+        sqlx::query("DELETE FROM order_stage_progress WHERE order_id=$1 AND stage_id=(SELECT id FROM order_stages WHERE name='finishing')").bind(orders[1]).execute(&pool).await.unwrap();
+        for order in &orders {
+            undo_collection(&pool, *order, "manager", "Mistake")
+                .await
+                .unwrap();
+            assert_eq!(
+                state_of(&pool, *order).await,
+                ("pending".into(), false, false)
+            );
+        }
+    }
+    #[sqlx::test]
+    async fn undoing_a_collection_is_refused_once_the_garment_has_a_repair(pool: PgPool) {
+        let (_, orders, _, _) = crate::test_support::invoice(&pool, 1, false).await;
+        crate::test_support::collect(&pool, orders[0]).await;
+        let repair =
+            crate::test_support::repair(&pool, orders[0], "Shorten", 0.0, "received").await;
+        assert!(matches!(
+            undo_collection(&pool, orders[0], "manager", "Mistake").await,
+            Err(AppError::Conflict(_))
+        ));
+        assert_eq!(state_of(&pool, orders[0]).await.0, "collected");
+        sqlx::query("UPDATE order_repairs SET status='cancelled',completed_at=NULL WHERE id=$1")
+            .bind(repair)
+            .execute(&pool)
+            .await
+            .unwrap();
+        undo_collection(&pool, orders[0], "manager", "Mistake")
+            .await
+            .unwrap();
+    }
     fn order() -> ReadyOrder {
         ReadyOrder {
             id: Uuid::nil(),

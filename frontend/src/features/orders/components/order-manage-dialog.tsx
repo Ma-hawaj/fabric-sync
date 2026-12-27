@@ -14,6 +14,7 @@ import { useOrder } from '../hooks/use-order'
 import { CollectOrderDialog } from './collect-order-dialog'
 import { LogRepairDialog } from './log-repair-dialog'
 import { OrderTrackingPanel } from './order-tracking-panel'
+import { UndoCollectionButton } from './undo-collection-button'
 
 export function OrderManageDialog({
   orderId,
@@ -101,6 +102,7 @@ function OrderManageSession({
                         : 'Mark Collected'}
                     </Button>
                   </PermissionGuard>
+                  <UndoCollectionButton order={order} />
                 </>
               )}
             </div>

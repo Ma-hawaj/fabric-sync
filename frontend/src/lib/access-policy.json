@@ -110,6 +110,11 @@
     "roles": ["inventory"]
   },
   {
+    "method": "POST",
+    "path": "/products/:id/stock/transfer",
+    "roles": ["inventory"]
+  },
+  {
     "method": "PATCH",
     "path": "/products/:id",
     "roles": ["inventory"]
@@ -396,6 +401,11 @@
   },
   {
     "method": "POST",
+    "path": "/orders/:id/undo-collection",
+    "roles": ["manager"]
+  },
+  {
+    "method": "POST",
     "path": "/orders/:id/reopen",
     "roles": ["manager"]
   },
@@ -552,6 +562,11 @@
   {
     "method": "POST",
     "path": "/notifications/:id/selection",
+    "roles": ["sales"]
+  },
+  {
+    "method": "POST",
+    "path": "/notifications/:id/recipients",
     "roles": ["sales"]
   },
   {

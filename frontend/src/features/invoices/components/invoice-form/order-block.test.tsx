@@ -220,6 +220,42 @@ async function pickProduction(name: string) {
 }
 
 describe('OrderBlock', () => {
+  it('reprices a saved package thobe once it stands alone', async () => {
+    const inputs = {
+      materialSource: 'shop' as const,
+      materialId: 'mat-1',
+      customerMaterialBasePrice: '' as const,
+      materialAmount: 3.5,
+      thobeType: '',
+      fPocket: '',
+      sPocket: '',
+      collar: '',
+      sleeve: '',
+      patti: '',
+      emd: '',
+      isUrgent: true,
+    }
+    render(
+      <Harness
+        order={{
+          ...inputs,
+          originalOrderId: 'saved',
+          originalPricing: {
+            inputs,
+            basePrice: 20,
+            price: 7,
+            urgentCharge: 1,
+            packaged: true,
+          },
+        }}
+      />,
+    )
+    // The catalog price and today's urgent charge, not its package share.
+    await waitFor(() =>
+      expect(currentOrder()).toMatchObject({ price: 20, urgentCharge: 5 }),
+    )
+  })
+
   it('replaces an earlier user default when the selected material branch supports production', async () => {
     let resolveLocation!: (value: { data: Location }) => void
     const pending = new Promise<{ data: Location }>((resolve) => {

@@ -29,6 +29,7 @@ import { designCategoryLabel } from '@/features/design-options/lib/design-option
 import { OrderTrackingPanel } from './components/order-tracking-panel'
 import { LogRepairDialog } from './components/log-repair-dialog'
 import { CollectOrderDialog } from './components/collect-order-dialog'
+import { UndoCollectionButton } from './components/undo-collection-button'
 import { useOrder } from './hooks/use-order'
 import { printOrderDocument } from './lib/print-order'
 import { currentStageLabel } from './lib/order-tracking'
@@ -167,6 +168,7 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
               {order.status === 'collected' ? 'Collected' : 'Mark Collected'}
             </Button>
           </PermissionGuard>
+          <UndoCollectionButton order={order} />
         </div>
       </div>
 
