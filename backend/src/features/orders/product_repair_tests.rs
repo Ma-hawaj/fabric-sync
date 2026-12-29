@@ -561,9 +561,10 @@ async fn a_part_piece_is_not_room_for_a_repair(db: PgPool) {
 #[sqlx::test]
 async fn measurements_sent_with_every_piece_are_one_visit_on_each_slip(db: PgPool) {
     let sale = sale(&db, 2.0, false).await;
+    // Finer than the column keeps, so the saved row differs from what was sent.
     let piece = json!({
         "productItemId": sale.item, "reason": "Fit to size",
-        "measurement": { "date": "2026-12-01", "type": "body", "fit": "medium", "chest": 52 }
+        "measurement": { "date": "2026-12-01", "type": "body", "fit": "medium", "chest": 42.1234 }
     });
     let created = book(&sale, json!({ "items": [piece.clone(), piece] }))
         .await

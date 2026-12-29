@@ -333,6 +333,29 @@ describe('LogRepairDialog for a premade item', () => {
     expect(items[1].measurement).toEqual(items[0].measurement)
   })
 
+  it("adds a walk-in sale to the visit but not someone else's", () => {
+    const named = (customerId: string, name: string) => ({
+      ...product,
+      id: `item-${customerId}`,
+      productName: `Item of ${name}`,
+      customers: [{ customerId, name, mobileNo: '39001234' }],
+    })
+    render(<LogRepairDialog product={product} onOpenChange={vi.fn()} />)
+    const add = (row: SoldProduct, choice: string) => {
+      extraGarment.mockReturnValue(row)
+      fireEvent.change(screen.getByLabelText('Add a premade item'), {
+        target: { value: choice },
+      })
+    }
+    // Same mobile, and "Ali Hasan" is part of the name.
+    add(named('customer-2', 'Ali Hasan Saleh'), 'branch-other')
+    expect(screen.getAllByLabelText('Reason')).toHaveLength(1)
+    add(named('customer-1', 'Ali Hasan'), 'branch-desk')
+    expect(screen.getAllByLabelText('Reason')).toHaveLength(2)
+    add({ ...product, id: 'item-walk-in', customers: [] }, 'branch-original')
+    expect(screen.getAllByLabelText('Reason')).toHaveLength(3)
+  })
+
   it('waits for the measurements to load before they can be saved', () => {
     render(<LogRepairDialog product={product} onOpenChange={vi.fn()} />)
     enterReason()

@@ -1320,6 +1320,12 @@ pub async fn create_repairs(
     }
 
     let mut repair_ids = Vec::with_capacity(input.items.len());
+    // Garments of one visit sent with the same measurements share one record.
+    // Compared as sent: the saved row is rounded, so it may no longer match.
+    let mut saved: Vec<(
+        &crate::features::customers::types::CreateMeasurementInput,
+        Uuid,
+    )> = Vec::new();
     for ((item, reason), item_id) in input.items.iter().zip(&reasons).zip(&invoice.item_ids) {
         let repair_id = repository::create_repair(
             &mut tx,
@@ -1332,7 +1338,19 @@ pub async fn create_repairs(
         )
         .await?;
         if let Some(measurement) = &item.measurement {
-            save_repair_measurement(&mut tx, customer_id, repair_id, measurement).await?;
+            let shared = saved.iter().find(|(earlier, _)| {
+                crate::features::customers::types::measurement_values_equal(earlier, measurement)
+            });
+            match shared {
+                Some((_, id)) => {
+                    repository::set_repair_fixed_measurement(&mut tx, repair_id, *id).await?
+                }
+                None => {
+                    let id = save_repair_measurement(&mut tx, customer_id, repair_id, measurement)
+                        .await?;
+                    saved.push((measurement, id));
+                }
+            }
         }
         repair_ids.push(repair_id);
     }

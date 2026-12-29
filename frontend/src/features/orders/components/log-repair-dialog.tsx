@@ -30,7 +30,7 @@ import { ApiError } from '@/lib/api'
 import { useCreateRepair } from '../hooks/use-create-repair'
 import { RepairCustomerPicker } from './repair-customer-picker'
 import type { RepairCustomer } from './repair-customer-picker'
-import { soldProductOption } from '../lib/sold-products'
+import { soldProductOption, soldTo } from '../lib/sold-products'
 import {
   EMPTY_GARMENT,
   ExtraOrderCard,
@@ -524,12 +524,19 @@ export function LogRepairDialog({
                               ]
                         }
                         toOption={(row) =>
-                          soldProductOption(row, piecesOf(row.id))
+                          soldProductOption(row, piecesOf(row.id), customer.id)
                         }
                         value={null}
                         onValueChange={() => undefined}
                         onSelectRow={(row) => {
-                          if (!row || piecesOf(row.id) >= row.available) return
+                          // The search matches part of a name, so it can find
+                          // someone else's sale.
+                          if (
+                            !row ||
+                            !soldTo(row, customer.id) ||
+                            piecesOf(row.id) >= row.available
+                          )
+                            return
                           extraPieces.current += 1
                           const piece = productGarment(
                             row,
