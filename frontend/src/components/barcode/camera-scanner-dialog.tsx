@@ -97,11 +97,19 @@ export function CameraScannerDialog({
         return
       }
       try {
-        const { BrowserMultiFormatReader } = await import('@zxing/browser')
+        const { createCameraReader } =
+          await import('@/lib/barcode/camera-reader')
         if (cancelled()) return
-        const reader = new BrowserMultiFormatReader()
+        const reader = createCameraReader()
         const controls = await reader.decodeFromConstraints(
-          { video: { facingMode: { ideal: 'environment' } } },
+          {
+            video: {
+              facingMode: { ideal: 'environment' },
+              // Browsers default to 640 × 480, too coarse for narrow bars.
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+            },
+          },
           video,
           (result) => {
             if (!result || detected) return
