@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest'
 
 import { toApiSearchParams } from '@/lib/list-params'
-import {
-  ORDER_PRESETS,
-  matchPreset,
-  presetFilters,
-  stagePresets,
-} from './order-presets'
-import type { OrderPresetId } from './order-presets'
+import { matchPreset as matchAny, presetFilters } from '@/lib/table-presets'
+import { ORDER_PRESETS, stagePresets } from './order-presets'
+import type { OrderPreset, OrderPresetId } from './order-presets'
+
+/** Matches against the order presets unless a test passes its own. */
+function matchPreset(
+  filters: Parameters<typeof matchAny>[0],
+  join: 'and' | 'or',
+  day: Date,
+  presets: OrderPreset[] = ORDER_PRESETS,
+  sorting?: { id: string; desc: boolean }[],
+) {
+  return matchAny(filters, join, day, presets, sorting)
+}
 
 const today = new Date(2026, 11, 11)
 const preset = (id: OrderPresetId) =>
@@ -64,17 +71,9 @@ describe('order presets', () => {
     expect(filters[0]?.value).toEqual(['2026-12-29', '2027-01-04'])
   })
 
-  it('counts any order with money owed as unpaid, collected ones included', () => {
-    expect(request('unpaid')).toEqual([
-      {
-        id: 'outcome',
-        value: ['active'],
-        variant: 'multiSelect',
-        operator: 'inArray',
-      },
-      { id: 'balanceDue', value: '0', variant: 'number', operator: 'gt' },
-    ])
-    expect(preset('unpaid').sort).toEqual([{ id: 'invoiceDate', desc: false }])
+  it('leaves money presets to the invoices page', () => {
+    expect(ORDER_PRESETS.map((entry) => entry.id)).not.toContain('unpaid')
+    expect(ORDER_PRESETS.map((entry) => entry.id)).not.toContain('ready-owing')
   })
 
   it('tags every rule with the preset it came from', () => {
