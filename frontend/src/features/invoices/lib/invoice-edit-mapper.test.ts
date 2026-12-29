@@ -439,7 +439,7 @@ it('round trips direct material sales and seeds multiple stock locations', () =>
       branchId: 'loc-1',
       branchName: 'Main',
       quantity: 2.5,
-      unitPrice: 11,
+      lineTotal: 27.5,
       stockQuantity: 7.5,
     },
     {
@@ -450,7 +450,7 @@ it('round trips direct material sales and seeds multiple stock locations', () =>
       branchId: 'loc-2',
       branchName: 'Store',
       quantity: 1,
-      unitPrice: 11,
+      lineTotal: 11,
       stockQuantity: 9,
     },
   ]
@@ -461,7 +461,7 @@ it('round trips direct material sales and seeds multiple stock locations', () =>
       materialId: 'mat-1',
       branchId: 'loc-1',
       quantity: 2.5,
-      unitPrice: 11,
+      lineTotal: 27.5,
     }),
   )
   expect(values.materials[1].branchId).toBe('loc-2')

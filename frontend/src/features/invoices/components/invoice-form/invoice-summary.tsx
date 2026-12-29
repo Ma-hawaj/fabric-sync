@@ -42,6 +42,7 @@ import {
   computeGiftCardLineTotal,
   computeOrderLineTotal,
   computeOrderUrgentCharge,
+  computeMaterialLineTotal,
   computeProductLineTotal,
   computeUrgentCharges,
 } from '../../lib/invoice-pricing'
@@ -202,7 +203,7 @@ export function InvoiceSummary({
                   `Material ${index + 1}`}
               </span>
               <span className="shrink-0 tabular-nums">
-                {CURRENCY} {computeProductLineTotal(line).toFixed(2)}
+                {CURRENCY} {computeMaterialLineTotal(line).toFixed(2)}
               </span>
             </div>
           ))}

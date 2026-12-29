@@ -37,7 +37,8 @@
   Amount keys: subtotal, urgentCharge, discountAmount, discountPercent, taxable,
   vat, giftCardSales, totalWithoutVat, total, giftCardRedeemed, amountPaid,
   amountCredited, netTotal, cashRefunded, giftCardRefunded, refundDue, balanceDue,
-  line<N>UnitPrice, line<N>Total,
+  line<N>UnitPrice (empty for a material sold at a total no unit price multiplies
+  out to), line<N>Total,
   redemption<N> — where <N> is the zero-based index in invoice.lines /
   invoice.redemptions.
 #}

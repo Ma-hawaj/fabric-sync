@@ -181,6 +181,17 @@ describe('MaterialBlock stock locations', () => {
         .getAttribute('aria-disabled'),
     ).not.toBe('true')
   })
+  it('takes one price for the whole quantity, unchanged by the quantity', () => {
+    render(<Harness line={{ materialId: 'linen', branchId: 'stock-1' }} />)
+    fireEvent.change(screen.getByLabelText(/^Total price, incl. VAT/), {
+      target: { value: '10' },
+    })
+    fireEvent.change(screen.getByLabelText(/^Quantity/), {
+      target: { value: '3' },
+    })
+    expect(draft()).toMatchObject({ quantity: 3, lineTotal: 10 })
+    expect(screen.queryByLabelText(/per unit/)).toBeNull()
+  })
   it('keeps the saved location visible when an edited sale exhausted its stock', () => {
     render(<Harness line={{ materialId: 'linen', branchId: 'empty-stock' }} />)
     expect(screen.getByLabelText<HTMLInputElement>('Sold From').value).toBe(

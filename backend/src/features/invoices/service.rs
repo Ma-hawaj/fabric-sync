@@ -567,8 +567,10 @@ fn product_line_total(line: &CreateProductLineInput) -> f64 {
         .unwrap_or_else(|| round2(line.quantity * line.unit_price))
 }
 
-fn material_line_total(line: &CreateMaterialLineInput) -> f64 {
-    round2(line.quantity * line.unit_price)
+// A direct material sale is priced for the whole quantity. The unit price is
+// kept for the record only, so multiplying it back out can miss the total.
+fn material_unit_price(line: &CreateMaterialLineInput) -> f64 {
+    round2(line.line_total / line.quantity)
 }
 
 /// Creation snapshots the tax split calculated here. Reads use this function
@@ -690,7 +692,11 @@ fn compute_totals(input: &CreateInvoiceInput, vat_rate: f64, prepaid_amount: f64
     let totals = breakdown(
         order_subtotal
             + product_subtotal
-            + input.materials.iter().map(material_line_total).sum::<f64>(),
+            + input
+                .materials
+                .iter()
+                .map(|line| line.line_total)
+                .sum::<f64>(),
         gift_card_sales,
         input.discount,
         input.discount_unit,
@@ -1195,10 +1201,7 @@ fn validate(input: &CreateInvoiceInput) -> Result<(), AppError> {
                 "a material line needs a quantity of at least 0.01".into(),
             ));
         }
-        if !line.unit_price.is_finite()
-            || line.unit_price < 0.0
-            || !(line.quantity * line.unit_price).is_finite()
-        {
+        if !line.line_total.is_finite() || line.line_total < 0.0 {
             return Err(AppError::BadRequest(
                 "a material price must be finite and nonnegative".into(),
             ));
@@ -1206,7 +1209,7 @@ fn validate(input: &CreateInvoiceInput) -> Result<(), AppError> {
         // Stock and prices are stored at two decimal places. Reject excess
         // precision so saved totals and stock always match the submitted sale.
         if (round2(line.quantity) - line.quantity).abs() > 1e-9
-            || (round2(line.unit_price) - line.unit_price).abs() > 1e-9
+            || (round2(line.line_total) - line.line_total).abs() > 1e-9
         {
             return Err(AppError::BadRequest(
                 "material quantities and prices support at most two decimal places".into(),
@@ -2319,17 +2322,17 @@ mod tests {
         assert!(validate(&invoice).is_err());
     }
 
-    fn material(quantity: f64, unit_price: f64) -> serde_json::Value {
+    fn material(quantity: f64, line_total: f64) -> serde_json::Value {
         serde_json::json!({
             "materialId": "0197fdd2-6a67-7000-8000-000000000001",
             "branchId": "0197fdd2-6a67-7000-8000-000000000005",
-            "quantity": quantity, "unitPrice": unit_price,
+            "quantity": quantity, "lineTotal": line_total,
         })
     }
 
     #[test]
     fn material_only_sale_needs_no_customer_or_measurements() {
-        let invoice = retail_invoice(serde_json::json!({ "materials": [material(2.5, 11.0)] }));
+        let invoice = retail_invoice(serde_json::json!({ "materials": [material(2.5, 27.5)] }));
         assert!(validate(&invoice).is_ok());
         assert!(invoice.customers.is_empty());
         assert_eq!(compute_totals(&invoice, 0.1, 0.0).total, 27.5);
@@ -2343,7 +2346,7 @@ mod tests {
     #[test]
     fn material_sales_share_discount_and_payment_rules_with_other_goods() {
         let mut invoice = retail_invoice(serde_json::json!({
-            "materials": [material(2.5, 11.0)], "products": [product(1.0, 22.0)],
+            "materials": [material(2.5, 27.5)], "products": [product(1.0, 22.0)],
             "discount": 10.0, "expectedVatRate": 0.1, "discountUnit": "percent", "giftCards": [gift_card(10.0)],
             "payments": [{ "amount": 54.55, "paymentType": "cash" }],
         }));
@@ -2356,7 +2359,7 @@ mod tests {
     #[test]
     fn material_sales_and_urgent_orders_share_discounts_but_not_urgent_charges() {
         let mut input = invoice(10.0, "percent", vec![customer(vec![order(100.0)])]);
-        input.materials = serde_json::from_value(serde_json::json!([material(2.5, 11.0)])).unwrap();
+        input.materials = serde_json::from_value(serde_json::json!([material(2.5, 27.5)])).unwrap();
         input.customers[0].orders[0].is_urgent = true;
         input.customers[0].orders[0].urgent_charge = 5.0;
         assert!(validate(&input).is_ok());
@@ -2366,17 +2369,17 @@ mod tests {
 
     #[test]
     fn material_sales_reject_invalid_numbers() {
-        let mut invoice = retail_invoice(serde_json::json!({ "materials": [material(2.5, 11.0)] }));
+        let mut invoice = retail_invoice(serde_json::json!({ "materials": [material(2.5, 27.5)] }));
         for quantity in [0.0, -1.0, 0.001, 1.234, f64::INFINITY, f64::NAN] {
             invoice.materials[0].quantity = quantity;
             assert!(validate(&invoice).is_err());
         }
         invoice.materials[0].quantity = 2.5;
         for price in [-1.0, 1.234, f64::INFINITY, f64::NAN] {
-            invoice.materials[0].unit_price = price;
+            invoice.materials[0].line_total = price;
             assert!(validate(&invoice).is_err());
         }
-        invoice.materials[0].unit_price = 0.0;
+        invoice.materials[0].line_total = 0.0;
         assert!(validate(&invoice).is_ok());
     }
 
@@ -2716,7 +2719,7 @@ async fn write_material_lines(
         // The line goes in first so its stock movement can point at it. An
         // unknown material inserts no line, and so has no stock either.
         let new_id =
-            match repository::insert_material_item(tx, invoice_id, line, material_line_total(line))
+            match repository::insert_material_item(tx, invoice_id, line, material_unit_price(line))
                 .await
             {
                 Err(sqlx::Error::RowNotFound) => {

@@ -186,7 +186,7 @@ async fn sell(f: &Fixture, linen: f64, cufflinks: f64) {
     let mut payload = json!({ "expectedVatRate": 0.1, "discountUnit": "amount" });
     if linen > 0.0 {
         payload["materials"] = json!([{ "materialId": f.linen, "branchId": f.shop,
-            "quantity": linen, "unitPrice": 11.0 }]);
+            "quantity": linen, "lineTotal": linen * 11.0 }]);
     }
     if cufflinks > 0.0 {
         payload["products"] = json!([{ "productId": f.cufflinks, "branchId": f.shop,
