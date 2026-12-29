@@ -25,11 +25,11 @@ use super::{
     packages, repository,
     types::{
         CollectedInvoice, CorrectPaymentInput, CorrectedPayment, CreateGiftCardLineInput,
-        CreateInvoiceInput, CreateMaterialLineInput, CreateOrderInput, CreateProductLineInput,
-        CreatedInvoice, DiscountUnit, GiftCardRedemptionInput, InvoiceCustomerInput, InvoiceDetail,
-        InvoiceEdit, InvoiceListItem, InvoiceTotalsBreakdown, IssuedGiftCard, MaterialSource,
-        NewCustomerInput, PaymentSummary, PaymentType, RecordPaymentInput, RecordedPayment,
-        RemovePaymentInput,
+        CreateInvoiceInput, CreateMaterialLineInput, CreateOrderInput, CreatePaymentInput,
+        CreateProductLineInput, CreatedInvoice, DiscountUnit, GiftCardRedemptionInput,
+        InvoiceCustomerInput, InvoiceDetail, InvoiceEdit, InvoiceListItem, InvoiceTotalsBreakdown,
+        IssuedGiftCard, MaterialSource, NewCustomerInput, PaymentSummary, RecordPaymentInput,
+        RecordedPayment, RemovePaymentInput,
     },
 };
 use crate::features::customers::types::{normalize_customer_identity, CreateMeasurementInput};
@@ -189,6 +189,71 @@ pub fn validate_payment_amount(
     }
 
     Ok(())
+}
+
+/// The ledger stores two decimals (NUMERIC(10, 2)); an amount with finer
+/// precision would be validated at one value and stored at another.
+pub(crate) fn is_whole_cents(amount: f64) -> bool {
+    (amount * 100.0 - (amount * 100.0).round()).abs() <= 1e-6
+}
+
+/// Adds up the payments taken at one collection, refusing any that could not
+/// be stored exactly as entered. Pure, so it can be tested without a database.
+fn collection_payments_total(payments: &[CreatePaymentInput]) -> Result<f64, AppError> {
+    for payment in payments {
+        if !payment.amount.is_finite() || round2(payment.amount) <= 0.0 {
+            return Err(AppError::BadRequest(
+                "a payment has to be greater than zero".to_string(),
+            ));
+        }
+        if !is_whole_cents(payment.amount) {
+            return Err(AppError::BadRequest(
+                "a payment can have at most two decimal places".to_string(),
+            ));
+        }
+    }
+    Ok(round2(payments.iter().map(|payment| payment.amount).sum()))
+}
+
+/// Records the payments taken while handing goods over — one ledger row per
+/// method the customer used — and returns their total. Together they may not
+/// exceed the balance. The caller must hold the invoice row locked.
+pub(crate) async fn record_collection_payments(
+    state: &AppState,
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+    order_id: Option<Uuid>,
+    payments: &[CreatePaymentInput],
+    branch_id: Option<Uuid>,
+    actor: &str,
+) -> Result<f64, AppError> {
+    let total = collection_payments_total(payments)?;
+    if payments.is_empty() {
+        return Ok(total);
+    }
+    let balance = returns_repository::settlement(tx, invoice_id).await?;
+    validate_payment_amount(
+        total,
+        balance.net_total,
+        balance.net_gift_card_redeemed,
+        balance.net_amount_paid,
+    )?;
+    // One handover goes through one drawer, however many methods it is split over.
+    let branch =
+        crate::features::branch_closing::money_branch(state, tx, invoice_id, branch_id).await?;
+    for payment in payments {
+        repository::insert_payment(
+            tx,
+            invoice_id,
+            order_id,
+            payment.amount,
+            Some(payment.payment_type.as_str()),
+            branch,
+            actor,
+        )
+        .await?;
+    }
+    Ok(total)
 }
 
 /// Rejects an edit whose rebuilt total no longer covers the money already
@@ -450,11 +515,12 @@ pub async fn remove_payment(
 /// Marks every order on the invoice collected and settles the remaining
 /// balance in one action — the whole-invoice counterpart to
 /// features::orders::collect_order, for when everything is collected (and
-/// paid) at once. Takes no money when nothing is left to pay.
+/// paid) at once. The payments must add up to exactly the remaining balance,
+/// so there are none when nothing is left to pay.
 pub async fn collect_invoice(
     state: &AppState,
     invoice_id: Uuid,
-    payment_type: Option<PaymentType>,
+    payments: &[CreatePaymentInput],
     branch_id: Option<Uuid>,
     actor: &str,
 ) -> Result<CollectedInvoice, AppError> {
@@ -473,32 +539,20 @@ pub async fn collect_invoice(
         balance_due: balance.balance_due,
     };
 
-    let payment_method = if summary.balance_due > 0.0 {
-        let payment_type = payment_type.ok_or_else(|| {
-            AppError::BadRequest("settling this invoice needs a paymentType".to_string())
-        })?;
-        let branch =
-            crate::features::branch_closing::money_branch(state, &mut tx, invoice_id, branch_id)
-                .await?;
-        repository::insert_payment(
-            &mut tx,
-            invoice_id,
-            None,
+    if summary.balance_due <= 0.0 && !payments.is_empty() {
+        return Err(AppError::BadRequest(
+            "this invoice is already fully paid".to_string(),
+        ));
+    }
+    if (collection_payments_total(payments)? - summary.balance_due).abs() > 1e-9 {
+        return Err(AppError::BadRequest(format!(
+            "the payments have to add up to the remaining balance of {:.2}",
             summary.balance_due,
-            Some(payment_type.as_str()),
-            branch,
-            actor,
-        )
+        )));
+    }
+    record_collection_payments(state, &mut tx, invoice_id, None, payments, branch_id, actor)
         .await?;
-        Some(payment_type.as_str().to_string())
-    } else {
-        if payment_type.is_some() {
-            return Err(AppError::BadRequest(
-                "this invoice is already fully paid".to_string(),
-            ));
-        }
-        repository::latest_payment_method(&mut tx, invoice_id).await?
-    };
+    let payment_method = repository::latest_payment_method(&mut tx, invoice_id).await?;
 
     tx.commit().await?;
 

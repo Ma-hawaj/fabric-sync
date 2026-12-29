@@ -1,26 +1,23 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
-import type { Order, PaymentType } from '../types/orders'
+import type { CollectionPayment } from '@/features/invoices/lib/split-payments'
+import type { Order } from '../types/orders'
 
 interface CollectOrderInput {
   orderId: string
-  /** Collected at this pickup; zero collects with no money. */
-  amount: number
-  /** Required whenever the amount is greater than zero. */
-  paymentType: PaymentType | null
-  /** Whose drawer it went into; null means the invoice's branch. */
+  /** Taken at this pickup, one per method used; empty collects with no money. */
+  payments: CollectionPayment[]
+  /** Whose drawer it all went into; null means the invoice's branch. */
   branchId: string | null
 }
 
 async function collectOrder({
   orderId,
-  amount,
-  paymentType,
+  payments,
   branchId,
 }: CollectOrderInput): Promise<Order> {
   const { data } = await apiClient.post<Order>(`/orders/${orderId}/collect`, {
-    amount,
-    paymentType,
+    payments,
     branchId,
   })
   return data

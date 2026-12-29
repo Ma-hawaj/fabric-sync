@@ -1,5 +1,4 @@
 import * as React from 'react'
-import { useState } from 'react'
 import { toast } from 'sonner'
 import {
   Dialog,
@@ -10,34 +9,22 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import {
   TakenAtField,
   useTakenAt,
 } from '@/features/branch-closing/components/taken-at-field'
 import { branchDayMessage } from '@/features/branch-closing/lib/branch-day'
+import { ApiError } from '@/lib/api'
 import { CURRENCY } from '@/lib/currency'
 import { useCollectInvoice } from '../hooks/use-collect-invoice'
-import type { Invoice, PaymentType } from '../types/invoices'
+import { useSplitPayments } from '../hooks/use-split-payments'
+import { SplitPaymentFields } from './split-payment-fields'
+import type { Invoice } from '../types/invoices'
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
   style: 'currency',
   currency: CURRENCY,
 })
-
-const paymentTypeOptions: { value: PaymentType; label: string }[] = [
-  { value: 'benefit', label: 'Benefit' },
-  { value: 'cash', label: 'Cash' },
-  { value: 'card', label: 'Card' },
-  { value: 'coupon', label: 'Coupon' },
-]
 
 interface CollectInvoiceDialogProps {
   invoice: Invoice | null
@@ -49,26 +36,24 @@ export function CollectInvoiceDialog({
   onOpenChange,
 }: CollectInvoiceDialogProps) {
   const collectInvoice = useCollectInvoice()
-  const [paymentType, setPaymentType] = useState<PaymentType | ''>('')
+  const payments = useSplitPayments(invoice?.id, invoice?.balanceDue ?? 0)
   const takenAt = useTakenAt()
+  React.useEffect(() => takenAt.reset(), [invoice?.id])
 
-  React.useEffect(() => {
-    setPaymentType('')
-    takenAt.reset()
-  }, [invoice?.id])
-
-  // No money changes hands when nothing is left to pay — the method picker
-  // stays hidden and the request carries a null payment type.
+  // No money changes hands when nothing is left to pay. Otherwise this settles
+  // the invoice, so the payments have to cover the whole balance.
   const needsPayment = (invoice?.balanceDue ?? 0) > 0
   const canConfirm =
-    invoice && (!needsPayment || paymentType) && !collectInvoice.isPending
+    invoice &&
+    (!needsPayment || (payments.valid && payments.remaining === 0)) &&
+    !collectInvoice.isPending
 
   const handleConfirm = async () => {
     if (!invoice || !canConfirm) return
 
     const pending = collectInvoice.mutateAsync({
       invoiceId: invoice.id,
-      paymentType: needsPayment ? (paymentType as PaymentType) : null,
+      payments: needsPayment ? payments.payments : [],
       branchId: needsPayment ? takenAt.branchId : null,
     })
     toast.promise(pending, {
@@ -78,7 +63,9 @@ export function CollectInvoiceDialog({
         : 'Invoice marked collected.',
       error: (error) =>
         branchDayMessage(error) ??
-        'Could not update this invoice. Please try again.',
+        (error instanceof ApiError && error.status === 400
+          ? error.message
+          : 'Could not update this invoice. Please try again.'),
     })
 
     try {
@@ -144,37 +131,16 @@ export function CollectInvoiceDialog({
               {invoice.collected
                 ? 'Every order on this invoice is already collected — this only settles the remaining balance.'
                 : needsPayment
-                  ? 'Marks every order on this invoice collected and settles the remaining balance in full using the payment method below.'
+                  ? 'Marks every order on this invoice collected and settles the remaining balance in full. Add a payment for each method the customer uses.'
                   : 'This invoice is already fully paid — this just collects every order on it.'}
             </p>
 
-            {needsPayment && (
-              <div className="space-y-1">
-                <Label htmlFor="invoice-final-payment-type">
-                  Final Payment Method
-                </Label>
-                <Select
-                  items={paymentTypeOptions}
-                  value={paymentType}
-                  onValueChange={(value: PaymentType) => setPaymentType(value)}
-                >
-                  <SelectTrigger
-                    id="invoice-final-payment-type"
-                    className="w-full"
-                  >
-                    <SelectValue placeholder="Select payment method..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {paymentTypeOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-            {needsPayment && (
+            <SplitPaymentFields
+              idPrefix="invoice-final"
+              payments={payments}
+              disabled={collectInvoice.isPending}
+            />
+            {payments.total > 0 && (
               <TakenAtField id="invoice-taken-at" takenAt={takenAt} />
             )}
 

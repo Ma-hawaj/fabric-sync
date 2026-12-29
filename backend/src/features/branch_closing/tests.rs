@@ -172,8 +172,7 @@ async fn collections_and_refunds_count_where_they_are_handled(db: PgPool) {
     orders::collect_order(
         &shop.state,
         shop.order,
-        100.0,
-        Some(PaymentType::Cash),
+        &test_support::paid(&[(60.0, PaymentType::Cash), (40.0, PaymentType::Card)]),
         Some(shop.other),
         "till",
     )
@@ -181,7 +180,7 @@ async fn collections_and_refunds_count_where_they_are_handled(db: PgPool) {
     .unwrap();
     let refund = json!({"requestId": Uuid::new_v4(), "reason": "Too small",
         "lines": [{"lineId": shop.order, "quantity": 1, "restock": false}],
-        "refund": {"timing": "now", "payments": [{"amount": 100, "paymentType": "cash"}]},
+        "refund": {"timing": "now", "payments": [{"amount": 60, "paymentType": "cash"}, {"amount": 40, "paymentType": "card"}]},
         "branchId": shop.home});
     returns::create_return(
         &shop.state,
@@ -193,10 +192,12 @@ async fn collections_and_refunds_count_where_they_are_handled(db: PgPool) {
     .unwrap();
 
     let other = shop.report(shop.other, shop.today()).await;
-    assert_eq!(tender(&other, "cash").net, 100.0);
+    // Every method of a split pickup goes through the same branch.
+    assert_eq!(tender(&other, "cash").net, 60.0);
+    assert_eq!(tender(&other, "card").net, 40.0);
     let home = shop.report(shop.home, shop.today()).await;
-    assert_eq!(tender(&home, "cash").refunds, 100.0);
-    assert_eq!(tender(&home, "cash").net, -100.0);
+    assert_eq!(tender(&home, "cash").refunds, 60.0);
+    assert_eq!(tender(&home, "cash").net, -60.0);
     assert_eq!(home.figures.summary.credits, 100.0);
 }
 
@@ -210,8 +211,7 @@ async fn repair_payments_are_reported_apart_from_sales(db: PgPool) {
         &shop.state,
         shop.order,
         repair,
-        15.0,
-        Some(PaymentType::Card),
+        &test_support::paid(&[(15.0, PaymentType::Card)]),
         Some(shop.other),
         "till",
     )
