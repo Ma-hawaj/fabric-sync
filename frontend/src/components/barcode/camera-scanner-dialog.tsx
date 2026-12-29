@@ -23,6 +23,9 @@ type CameraState =
   | { status: 'scanning' }
   | { status: 'error'; message: string }
 
+/** How long to look before suggesting what to change. */
+const SLOW_AFTER_MS = 6000
+
 /** Turn a getUserMedia failure into something staff can act on. */
 export function cameraErrorMessage(error: unknown): string {
   const name = error instanceof DOMException ? error.name : ''
@@ -51,10 +54,11 @@ export function CameraScannerDialog({
   onOpenChange,
   onDetected,
   title = 'Scan with camera',
-  description = 'Point the camera at the barcode or QR code.',
+  description = 'Fill the box with the barcode or QR code and hold it steady.',
 }: CameraScannerDialogProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [state, setState] = useState<CameraState>({ status: 'starting' })
+  const [slow, setSlow] = useState(false)
   // Kept in a ref so a re-rendered parent doesn't restart the camera.
   const onDetectedRef = useRef(onDetected)
   onDetectedRef.current = onDetected
@@ -64,6 +68,7 @@ export function CameraScannerDialog({
   useEffect(() => {
     if (!open) return
     setState({ status: 'starting' })
+    setSlow(false)
 
     // Typed as always present, but browsers leave it undefined off HTTPS.
     const media = navigator.mediaDevices as MediaDevices | undefined
@@ -80,8 +85,19 @@ export function CameraScannerDialog({
     // the cleanup can flip it while the camera is starting.
     const run = { cancelled: false }
     const cancelled = () => run.cancelled
-    let detected = false
-    let stop: (() => void) | null = null
+    let stream: MediaStream | null = null
+    let stopWatching: (() => void) | null = null
+    let slowTimer = 0
+    const stopCamera = () => {
+      window.clearTimeout(slowTimer)
+      stopWatching?.()
+      stream?.getTracks().forEach((track) => track.stop())
+    }
+    const fail = (error: unknown) => {
+      if (cancelled()) return
+      stopCamera()
+      setState({ status: 'error', message: cameraErrorMessage(error) })
+    }
 
     let frame = 0
     let attempts = 0
@@ -97,38 +113,40 @@ export function CameraScannerDialog({
         return
       }
       try {
-        const { createCameraReader } =
-          await import('@/lib/barcode/camera-reader')
-        if (cancelled()) return
-        const reader = createCameraReader()
-        const controls = await reader.decodeFromConstraints(
-          {
-            video: {
-              facingMode: { ideal: 'environment' },
-              // Browsers default to 640 × 480, too coarse for narrow bars.
-              width: { ideal: 1280 },
-              height: { ideal: 720 },
-            },
+        // The decoder loads while the camera starts.
+        const decoder = import('@/lib/barcode/camera-reader')
+        // Reported below, unless the camera fails first.
+        decoder.catch(() => {})
+        stream = await media.getUserMedia({
+          audio: false,
+          video: {
+            facingMode: { ideal: 'environment' },
+            // Browsers default to 640 × 480, too coarse for narrow bars.
+            width: { ideal: 1920 },
+            height: { ideal: 1080 },
           },
-          video,
-          (result) => {
-            if (!result || detected) return
-            detected = true
-            stop?.()
-            onDetectedRef.current(result.getText())
-            onOpenChangeRef.current(false)
-          },
-        )
+        })
         if (cancelled()) {
-          controls.stop()
+          stopCamera()
           return
         }
-        stop = () => controls.stop()
+        video.srcObject = stream
+        await video.play()
+        const { watchForCode } = await decoder
+        if (cancelled()) return
+        stopWatching = watchForCode(
+          video,
+          (code) => {
+            stopCamera()
+            onDetectedRef.current(code)
+            onOpenChangeRef.current(false)
+          },
+          fail,
+        )
         setState({ status: 'scanning' })
+        slowTimer = window.setTimeout(() => setSlow(true), SLOW_AFTER_MS)
       } catch (error) {
-        if (!cancelled()) {
-          setState({ status: 'error', message: cameraErrorMessage(error) })
-        }
+        fail(error)
       }
     }
 
@@ -136,7 +154,7 @@ export function CameraScannerDialog({
     return () => {
       run.cancelled = true
       window.cancelAnimationFrame(frame)
-      stop?.()
+      stopCamera()
     }
   }, [open])
 
@@ -172,6 +190,13 @@ export function CameraScannerDialog({
               </div>
             )}
           </div>
+        )}
+        {state.status === 'scanning' && slow && (
+          <p role="status" className="text-sm text-muted-foreground">
+            Still looking. If the picture is blurry, move the label a little
+            further away, and avoid glare. QR codes are easier for a camera to
+            read than barcodes. You can also close this and type the SKU.
+          </p>
         )}
       </DialogContent>
     </Dialog>
