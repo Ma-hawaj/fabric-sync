@@ -29,7 +29,10 @@ describe('ScanBar', () => {
     // Cleared for the next scan before the lookup finishes.
     expect(input.value).toBe('')
     await waitFor(() =>
-      expect(onMatch).toHaveBeenCalledWith({ kind: 'product', product }),
+      expect(onMatch).toHaveBeenCalledWith(
+        { kind: 'product', product },
+        'order',
+      ),
     )
   })
 
@@ -77,6 +80,22 @@ describe('ScanBar', () => {
     scan('   ')
 
     expect(lookup).not.toHaveBeenCalled()
+  })
+
+  it('sends fabric to an order unless staff choose to sell it alone', async () => {
+    const match = { kind: 'material', material: { id: 'm-1' } }
+    const lookup = vi.fn().mockResolvedValue(match)
+    const onMatch = vi.fn()
+    render(<ScanBar onMatch={onMatch} lookup={lookup} />)
+
+    scan('F-1')
+    await waitFor(() => expect(onMatch).toHaveBeenCalledWith(match, 'order'))
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Fabric only' }))
+    // The next scan must land in the box, not press the option again.
+    expect(document.activeElement).toBe(screen.getByLabelText('Scan item'))
+    scan('F-1')
+    await waitFor(() => expect(onMatch).toHaveBeenLastCalledWith(match, 'sale'))
   })
 
   it('offers the camera', () => {

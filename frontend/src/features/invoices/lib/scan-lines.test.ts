@@ -2,11 +2,20 @@ import { describe, expect, it } from 'vitest'
 import type { Product } from '@/features/products/types/product'
 import type { Material } from '../types/materials'
 import {
+  createEmptyCustomer,
   createEmptyMaterialLine,
+  createEmptyOrder,
   createEmptyProductLine,
 } from '../types/invoice-form'
-import type { InvoiceProductDraft } from '../types/invoice-form'
-import { addScannedMaterial, addScannedProduct } from './scan-lines'
+import type {
+  InvoicePackageDraft,
+  InvoiceProductDraft,
+} from '../types/invoice-form'
+import {
+  addScannedMaterial,
+  addScannedOrder,
+  addScannedProduct,
+} from './scan-lines'
 import type { ScanUnavailable, ScannedLines } from './scan-lines'
 
 const product: Product = {
@@ -169,7 +178,7 @@ describe('addScannedMaterial', () => {
     expect(result.lines[0]).toMatchObject({
       materialId: 'm-1',
       branchId: '',
-      unitPrice: '',
+      lineTotal: '',
     })
   })
 
@@ -187,5 +196,120 @@ describe('addScannedMaterial', () => {
 
     expect(result.lines).toHaveLength(1)
     expect(result.lines[0].materialId).toBe('m-1')
+  })
+})
+
+describe('addScannedOrder', () => {
+  const scanOrder = (...args: Parameters<typeof addScannedOrder>) => {
+    const result = addScannedOrder(...args)
+    if (result.outcome === 'unavailable') throw new Error('Not placed')
+    return result
+  }
+  const customer = (...orders: ReturnType<typeof createEmptyOrder>[]) => ({
+    ...createEmptyCustomer(),
+    orders,
+  })
+  const cut = () => ({ ...createEmptyOrder(), materialId: 'm-9' })
+  const fabrics = (result: ReturnType<typeof scanOrder>) =>
+    result.customers.map((item) => item.orders.map((o) => o.materialId))
+
+  it('fills the open order, keeping what staff entered on it', () => {
+    const open = { ...createEmptyOrder(), collar: 'round', isUrgent: true }
+    const result = scanOrder([customer(createEmptyOrder(), open)], material, {
+      activeOrderKey: open.key,
+    })
+
+    expect(result).toMatchObject({ outcome: 'filled', orderKey: open.key })
+    expect(result.customers[0].orders[1]).toEqual({
+      ...open,
+      materialId: 'm-1',
+    })
+    expect(fabrics(result)).toEqual([['', 'm-1']])
+  })
+
+  it('fills a waiting order when the open one has its fabric', () => {
+    const open = cut()
+    const result = scanOrder([customer(open, createEmptyOrder())], material, {
+      activeOrderKey: open.key,
+    })
+
+    expect(result.outcome).toBe('filled')
+    expect(fabrics(result)).toEqual([['m-9', 'm-1']])
+  })
+
+  it('adds an order for the open customer when none is waiting', () => {
+    const open = cut()
+    const result = scanOrder(
+      [customer(open), customer(createEmptyOrder())],
+      material,
+      { activeOrderKey: open.key, designDefaults: { collar: 'round' } },
+    )
+
+    expect(result).toMatchObject({ outcome: 'added', customerIndex: 0 })
+    expect(fabrics(result)).toEqual([['m-9', 'm-1'], ['']])
+    expect(result.customers[0].orders[1].collar).toBe('round')
+  })
+
+  it('makes a second order when the same fabric is scanned again', () => {
+    const first = scanOrder([customer(createEmptyOrder())], material)
+    const second = scanOrder(first.customers, material, {
+      activeOrderKey: first.orderKey,
+    })
+
+    expect(fabrics(second)).toEqual([['m-1', 'm-1']])
+  })
+
+  it("leaves an order in the customer's own fabric alone", () => {
+    const own = { ...createEmptyOrder(), materialSource: 'customer' as const }
+    const result = scanOrder([customer(own)], material, {
+      activeOrderKey: own.key,
+    })
+
+    expect(result.outcome).toBe('added')
+    expect(result.customers[0].orders[0]).toBe(own)
+  })
+
+  it('uses the last customer with no order open, or starts one', () => {
+    expect(
+      scanOrder([customer(cut()), customer(cut())], material).customerIndex,
+    ).toBe(1)
+    expect(fabrics(scanOrder([], material))).toEqual([['m-1']])
+  })
+
+  it('fills a package thobe only with a fabric the package covers', () => {
+    const item = {
+      key: 'pkg',
+      name: 'Eid Package',
+      minFabricPrice: 10,
+      maxFabricPrice: 20,
+      keptMaterialIds: [],
+    } as unknown as InvoicePackageDraft
+    const thobe = { ...createEmptyOrder(), packageKey: 'pkg' }
+    const options = { activeOrderKey: thobe.key, packages: [item] }
+
+    const inside = scanOrder(
+      [customer(thobe)],
+      { ...material, normalPrice: 15 },
+      options,
+    )
+    expect(inside).toMatchObject({ outcome: 'filled', orderKey: thobe.key })
+    expect(inside.outsidePackage).toBeUndefined()
+
+    const outside = scanOrder(
+      [customer(thobe)],
+      { ...material, normalPrice: 25 },
+      options,
+    )
+    expect(outside).toMatchObject({
+      outcome: 'added',
+      outsidePackage: 'Eid Package',
+    })
+    expect(fabrics(outside)).toEqual([['', 'm-1']])
+  })
+
+  it('refuses a fabric with no stock left', () => {
+    expect(addScannedOrder([], { ...material, locations: [] }).outcome).toBe(
+      'unavailable',
+    )
   })
 })

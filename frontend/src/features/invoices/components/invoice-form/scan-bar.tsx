@@ -9,15 +9,24 @@ import {
   InputGroupButton,
   InputGroupInput,
 } from '@/components/ui/input-group'
+import { SegmentedOptions } from '@/components/form/segmented-options'
 import { Label } from '@/components/ui/label'
 import { lookupScannedCode, normalizeScannedCode } from '../../lib/scan-lookup'
 import type { ScanMatch } from '../../lib/scan-lookup'
 
 type FoundMatch = Extract<ScanMatch, { kind: 'product' | 'material' }>
 
+/** Where a scanned fabric goes: cut for a thobe, or sold by length as it is. */
+export type FabricScanTarget = 'order' | 'sale'
+
+const FABRIC_TARGETS: Record<FabricScanTarget, string> = {
+  order: 'Tailoring order',
+  sale: 'Fabric only',
+}
+
 interface ScanBarProps {
   /** Puts the matched item on the invoice. */
-  onMatch: (match: FoundMatch) => void
+  onMatch: (match: FoundMatch, fabricTarget: FabricScanTarget) => void
   disabled?: boolean
   /** Swapped in by tests; defaults to the product/material SKU lookup. */
   lookup?: (code: string) => Promise<ScanMatch>
@@ -39,6 +48,7 @@ export function ScanBar({
   const inputRef = useRef<HTMLInputElement>(null)
   const [code, setCode] = useState('')
   const [pending, setPending] = useState(0)
+  const [fabricTarget, setFabricTarget] = useState<FabricScanTarget>('order')
   const [cameraOpen, setCameraOpen] = useState(false)
 
   async function resolve(raw: string) {
@@ -54,7 +64,7 @@ export function ScanBar({
           `More than one item has the code "${scanned}". Give each one its own SKU, then scan again.`,
         )
       } else {
-        onMatch(match)
+        onMatch(match, fabricTarget)
       }
     } catch {
       toast.error(`Could not look up "${scanned}". Please try again.`)
@@ -107,10 +117,25 @@ export function ScanBar({
           </InputGroupButton>
         </InputGroupAddon>
       </InputGroup>
-      <p className="text-xs text-muted-foreground">
-        Matches a product or fabric by its SKU. Scanning a product again adds
-        another unit.
-      </p>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+        <span className="text-xs font-medium">Use scanned fabric for</span>
+        <SegmentedOptions
+          ariaLabel="Use scanned fabric for"
+          options={Object.values(FABRIC_TARGETS)}
+          value={FABRIC_TARGETS[fabricTarget]}
+          onChange={(label) => {
+            setFabricTarget(label === FABRIC_TARGETS.sale ? 'sale' : 'order')
+            // Back to the box, or the next scan would press this button.
+            inputRef.current?.focus()
+          }}
+        />
+        <p className="basis-full text-xs text-muted-foreground">
+          {fabricTarget === 'order'
+            ? 'Fabric goes on the open order, or a new order if that one already has its fabric.'
+            : 'Fabric is sold by length, without a tailoring order.'}{' '}
+          Scanning a product again adds another unit.
+        </p>
+      </div>
       <CameraScannerDialog
         open={cameraOpen}
         onOpenChange={(open) => {

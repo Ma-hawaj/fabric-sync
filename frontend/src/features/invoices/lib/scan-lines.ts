@@ -1,14 +1,21 @@
+import { fabricInRange } from '@/features/packages/types/package'
 import type { Product } from '@/features/products/types/product'
 import type { Material } from '../types/materials'
 import { materialStockAvailable } from '../types/materials'
 import {
+  createEmptyCustomer,
   createEmptyMaterialLine,
+  createEmptyOrder,
   createEmptyProductLine,
 } from '../types/invoice-form'
 import type {
+  InvoiceCustomerDraft,
   InvoiceMaterialDraft,
+  InvoiceOrderDraft,
+  InvoicePackageDraft,
   InvoiceProductDraft,
 } from '../types/invoice-form'
+import type { DesignDefaults } from './design-slots'
 
 export interface ScannedLines<T> {
   lines: T[]
@@ -108,8 +115,98 @@ export function addScannedProduct(
   return placeLine(lines, filled, isBlank)
 }
 
+export interface ScannedOrder {
+  customers: InvoiceCustomerDraft[]
+  customerIndex: number
+  orderKey: string
+  /** `filled`: an order waiting for its fabric took it; `added`: a new order did. */
+  outcome: 'filled' | 'added'
+  /**
+   * The package whose thobe was still waiting for a fabric but can't take this
+   * one, so staff can be told it is charged separately.
+   */
+  outsidePackage?: string
+}
+
+interface ScanOrderOptions {
+  /** The order open on the form, which the scan goes to first. */
+  activeOrderKey?: string | null
+  packages?: readonly InvoicePackageDraft[]
+  designDefaults?: DesignDefaults
+}
+
 /**
- * Put a scanned fabric on the invoice. Fabric sells by length, so a second
+ * Put a scanned fabric on a tailoring order: the open one if it has no fabric
+ * yet, else the same customer's first order without one, else a new order for
+ * that customer. An order that already has a fabric is never changed, so
+ * scanning the same fabric twice makes two orders. With no order open, the
+ * last customer is the one being served.
+ */
+export function addScannedOrder(
+  customers: InvoiceCustomerDraft[],
+  material: Material,
+  { activeOrderKey, packages = [], designDefaults = {} }: ScanOrderOptions = {},
+): ScannedOrder | ScanUnavailable {
+  if (!material.locations.some(materialStockAvailable)) {
+    return { outcome: 'unavailable', stock: 0 }
+  }
+  const blocks = customers.length
+    ? customers
+    : [{ ...createEmptyCustomer(designDefaults), orders: [] }]
+  const activeCustomer = blocks.findIndex((customer) =>
+    customer.orders.some((order) => order.key === activeOrderKey),
+  )
+  const customerIndex =
+    activeCustomer === -1 ? blocks.length - 1 : activeCustomer
+  const { orders } = blocks[customerIndex]
+
+  const packageOf = (order: InvoiceOrderDraft) =>
+    packages.find((item) => item.key === order.packageKey)
+  const covered = (order: InvoiceOrderDraft) => {
+    if (!order.packageKey) return true
+    const item = packageOf(order)
+    return (
+      !!item &&
+      (item.keptMaterialIds.includes(material.id) ||
+        fabricInRange(item, material.normalPrice))
+    )
+  }
+  const waiting = orders.filter(
+    (order) => order.materialSource === 'shop' && !order.materialId,
+  )
+  const open = waiting.filter(covered)
+  const target =
+    open.find((order) => order.key === activeOrderKey) ?? open.at(0)
+  const refused = waiting.find((order) => !covered(order))
+
+  const order: InvoiceOrderDraft = {
+    ...(target ?? createEmptyOrder(designDefaults)),
+    materialId: material.id,
+    // The order's card picks the location from those that stock this fabric.
+    materialLocationId: '',
+  }
+  return {
+    customers: blocks.map((customer, index) =>
+      index === customerIndex
+        ? {
+            ...customer,
+            orders: target
+              ? orders.map((item) => (item === target ? order : item))
+              : [...orders, order],
+          }
+        : customer,
+    ),
+    customerIndex,
+    orderKey: order.key,
+    outcome: target ? 'filled' : 'added',
+    outsidePackage:
+      refused && !order.packageKey ? packageOf(refused)?.name : undefined,
+  }
+}
+
+/**
+ * Put a scanned fabric on the invoice to be sold by length, without a
+ * tailoring order. Fabric sells by length, so a second
  * scan of the same material doesn't add a metre: it points at the existing
  * line, where staff enter the quantity. Its block picks the location.
  */

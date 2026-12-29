@@ -2,6 +2,7 @@ import { SendGiftCardDialog } from '@/features/gift-cards/components/send-gift-c
 import { NotificationDialog } from '@/features/notifications/notification-dialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useForm } from '@tanstack/react-form'
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import {
   BoxesIcon,
@@ -46,7 +47,13 @@ import {
 import type { Material } from './types/materials'
 import { ProductBlock } from './components/invoice-form/product-block'
 import { ScanBar } from './components/invoice-form/scan-bar'
-import { addScannedMaterial, addScannedProduct } from './lib/scan-lines'
+import type { FabricScanTarget } from './components/invoice-form/scan-bar'
+import {
+  addScannedMaterial,
+  addScannedOrder,
+  addScannedProduct,
+} from './lib/scan-lines'
+import { orderLabels } from './lib/order-materials'
 import type { ScanMatch } from './lib/scan-lookup'
 import { useCreateInvoice } from './hooks/use-create-invoice'
 import { usePricing } from './hooks/use-pricing'
@@ -108,6 +115,7 @@ export function InvoiceForm({
   invoiceDate,
 }: InvoiceFormProps) {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const pricing = usePricing()
   const [pricingNeedsRefresh, setPricingNeedsRefresh] = useState(false)
   const candidateRate = editing
@@ -182,8 +190,19 @@ export function InvoiceForm({
     productLocationNamesRef.current.get(id) ??
     (id === stockDefault?.id ? stockDefault.name : null)
 
+  const customerName = (customerIndex: number) => {
+    const customer = form.state.values.customers.at(customerIndex)
+    return (
+      (customer?.mode === 'new'
+        ? customer.name
+        : pickedCustomersRef.current.get(customer?.existingCustomerId ?? '')
+            ?.name) || `Customer ${customerIndex + 1}`
+    )
+  }
+
   const addScanned = (
     match: Extract<ScanMatch, { kind: 'product' | 'material' }>,
+    fabricTarget: FabricScanTarget,
   ) => {
     if (match.kind === 'product') {
       const { product } = match
@@ -220,6 +239,40 @@ export function InvoiceForm({
       return
     }
     const { material } = match
+    if (fabricTarget === 'order') {
+      const result = addScannedOrder(form.state.values.customers, material, {
+        activeOrderKey,
+        packages: form.state.values.packages,
+        designDefaults,
+      })
+      if (result.outcome === 'unavailable') {
+        toast.error(`${material.name} is out of stock.`)
+        return
+      }
+      rememberMaterial(material)
+      // The order's card reads a fabric it didn't pick itself from this query.
+      queryClient.setQueryData(['materials', 'pricing', material.id], material)
+      form.setFieldValue('customers', result.customers)
+      setActiveOrderKey(result.orderKey)
+      const label = orderLabels(
+        result.customers[result.customerIndex].orders,
+      ).get(result.orderKey)
+      const place =
+        result.customers.length > 1
+          ? `${customerName(result.customerIndex)}, ${label}`
+          : label
+      toast.success(
+        result.outcome === 'added'
+          ? `${place} added in ${material.name}.`
+          : `${place}: ${material.name}.`,
+        result.outsidePackage
+          ? {
+              description: `This fabric isn't included in ${result.outsidePackage}, so it is charged separately.`,
+            }
+          : undefined,
+      )
+      return
+    }
     const result = addScannedMaterial(form.state.values.materials, material)
     if (result.outcome === 'unavailable') {
       toast.error(`${material.name} is out of stock.`)
@@ -231,7 +284,7 @@ export function InvoiceForm({
     toast.success(
       result.outcome === 'merged'
         ? `${material.name} is already on the invoice. Set its quantity there.`
-        : `Added ${material.name}. Enter the quantity sold.`,
+        : `Added ${material.name}. Enter the quantity and price.`,
     )
   }
 
@@ -503,17 +556,7 @@ export function InvoiceForm({
                           form={form as never}
                           packageIndex={index}
                           designDefaults={designDefaults}
-                          customerName={(customerIndex) => {
-                            const customer =
-                              form.state.values.customers.at(customerIndex)
-                            return (
-                              (customer?.mode === 'new'
-                                ? customer.name
-                                : pickedCustomersRef.current.get(
-                                    customer?.existingCustomerId ?? '',
-                                  )?.name) || `Customer ${customerIndex + 1}`
-                            )
-                          }}
+                          customerName={customerName}
                           onLocationPicked={rememberProductLocation}
                           locationLabelForId={productLocationLabel}
                           onRemove={() => {
