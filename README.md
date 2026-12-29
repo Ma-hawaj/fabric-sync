@@ -202,13 +202,16 @@ VITE_API_BASE_URL=http://localhost:8000 pnpm run dev
 
 On **New Invoice**, remove the tailoring customer block for a material-only
 sale, then select **Add Material**. Pick the material and **Sold From** stock
-location, enter a quantity and VAT-inclusive price per unit, and save. Materials
+location, enter a quantity and the VAT-inclusive price for that whole quantity,
+and save. Materials
 can also share an invoice with tailoring orders, products, and gift cards.
-Quantities and unit prices support two decimal places. The buyer is optional
+Quantities and prices support two decimal places. The saved unit price is only
+derived (total ÷ quantity); the printed invoice leaves it blank when it doesn't
+multiply back to the total. The buyer is optional
 for a sale without tailoring orders.
 
 Invoice create/update requests accept an optional `materials` array containing
-`materialId`, `branchId`, `quantity`, and `unitPrice`. Saving deducts stock in the
+`materialId`, `branchId`, `quantity`, and `lineTotal`. Saving deducts stock in the
 invoice transaction; editing restores the previous material lines before applying
 the replacements. Material lines do not create orders or measurements. Direct material sales also
 support fractional returns, discounted credits, cash or original gift-card refunds,
@@ -273,7 +276,7 @@ staff must enter a tailoring price before a customer-material order can be saved
 orders. Changing fabric source, material, quantity, designs, urgency, or the tailoring price reprices
 that order using the current catalog and configuration; new orders also use
 current prices. Notes, measurements, locations, and delivery details do not
-trigger repricing. Retail and direct-material unit prices remain editable and
+trigger repricing. Retail unit prices and direct-material line totals remain editable and
 are retained when quantities or stock locations change. Imported materials without tier prices must
 be configured before creating garment lines.
 

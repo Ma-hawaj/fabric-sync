@@ -268,7 +268,7 @@ async fn stock_screens_write_attributed_movements(pool: PgPool) {
 fn sale(f: &Fixture, material_line: f64, product_line: f64) -> serde_json::Value {
     json!({
         "expectedVatRate": 0.1, "discountUnit": "amount",
-        "materials": [{ "materialId": f.material, "branchId": f.shop, "quantity": material_line, "unitPrice": 11.0 }],
+        "materials": [{ "materialId": f.material, "branchId": f.shop, "quantity": material_line, "lineTotal": material_line * 11.0 }],
         "products": [{ "productId": f.product, "branchId": f.shop, "quantity": product_line, "unitPrice": 5.0 }],
     })
 }

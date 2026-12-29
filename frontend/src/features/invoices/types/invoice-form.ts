@@ -144,14 +144,14 @@ export interface InvoiceProductDraft {
   unitPrice: NumberInput
 }
 
-// Direct material sales use VAT-inclusive unit prices.
+// A direct material sale is priced for the whole quantity, VAT included.
 export interface InvoiceMaterialDraft {
   key: string
   originalItemId?: string
   materialId: string
   branchId: string
   quantity: NumberInput
-  unitPrice: NumberInput
+  lineTotal: NumberInput
 }
 
 export interface InvoiceGiftCardDraft {
@@ -362,6 +362,6 @@ export function createEmptyMaterialLine(): InvoiceMaterialDraft {
     materialId: '',
     branchId: '',
     quantity: 1,
-    unitPrice: '',
+    lineTotal: '',
   }
 }

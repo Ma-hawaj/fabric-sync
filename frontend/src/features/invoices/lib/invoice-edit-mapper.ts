@@ -311,7 +311,7 @@ export function mapInvoiceEditToForm(edit: InvoiceEdit): {
       materialId: line.materialId ?? '',
       branchId: line.branchId ?? '',
       quantity: line.quantity,
-      unitPrice: line.unitPrice,
+      lineTotal: line.lineTotal,
     }
   })
 

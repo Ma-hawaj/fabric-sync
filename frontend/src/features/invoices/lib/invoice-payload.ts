@@ -170,7 +170,7 @@ export function invoicePayload(values: InvoiceFormValues) {
       materialId: line.materialId,
       branchId: line.branchId,
       quantity: numberOrZero(line.quantity),
-      unitPrice: numberOrZero(line.unitPrice),
+      lineTotal: numberOrZero(line.lineTotal),
     })),
     products: values.products.map(productPayload),
     giftCards: values.giftCards.map(giftCardPayload),

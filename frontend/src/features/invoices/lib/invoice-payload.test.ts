@@ -189,7 +189,7 @@ it('sends direct material sales without customer or order payloads', () => {
       materialId: 'mat-1',
       branchId: 'loc-1',
       quantity: 2.5,
-      unitPrice: 11,
+      lineTotal: 27.5,
     },
   ]
   const payload = invoicePayload(values)
@@ -200,7 +200,7 @@ it('sends direct material sales without customer or order payloads', () => {
       materialId: 'mat-1',
       branchId: 'loc-1',
       quantity: 2.5,
-      unitPrice: 11,
+      lineTotal: 27.5,
     },
   ])
 })

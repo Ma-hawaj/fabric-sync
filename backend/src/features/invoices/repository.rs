@@ -2172,7 +2172,7 @@ pub async fn insert_material_item(
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_id: Uuid,
     line: &CreateMaterialLineInput,
-    line_total: f64,
+    unit_price: f64,
 ) -> Result<Uuid, sqlx::Error> {
     let row = sqlx::query!(
         r#"INSERT INTO invoice_items
@@ -2180,7 +2180,7 @@ pub async fn insert_material_item(
         SELECT $1, 'material', id, $3, name, unit, $4::float8, $5::float8, $6::float8
         FROM materials WHERE id = $2
         RETURNING id"#,
-        invoice_id, line.material_id, line.branch_id, line.quantity, line.unit_price, line_total,
+        invoice_id, line.material_id, line.branch_id, line.quantity, unit_price, line.line_total,
     ).fetch_optional(&mut **tx).await?;
     row.map(|row| row.id).ok_or(sqlx::Error::RowNotFound)
 }
@@ -2192,7 +2192,7 @@ async fn material_lines(
     sqlx::query_as!(InvoiceEditMaterialLine,
         r#"SELECT ii.id AS original_item_id, ii.material_id, ii.description AS material_name, ii.unit AS "unit!",
             ii.branch_id, b.name AS branch_name, ii.quantity::float8 AS "quantity!",
-            ii.unit_price::float8 AS "unit_price!", ms.quantity::float8 AS stock_quantity
+            ii.line_total::float8 AS "line_total!", ms.quantity::float8 AS stock_quantity
         FROM invoice_items ii
         LEFT JOIN branch b ON b.id = ii.branch_id
         LEFT JOIN material_stock ms ON ms.material_id = ii.material_id AND ms.branch_id = ii.branch_id
