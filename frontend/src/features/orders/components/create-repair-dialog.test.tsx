@@ -289,6 +289,19 @@ describe('CreateRepairDialog', () => {
       name: 'Garment',
     })
     act(() => typeSearchText(picker, 'INV-12'))
+    // The list first holds the unsearched rows, then clears while the search
+    // loads, so wait for the search itself before reading options.
+    await waitFor(() =>
+      expect(
+        vi
+          .mocked(apiClient.get)
+          .mock.calls.some(([url]) =>
+            new URL(String(url), 'http://localhost').searchParams
+              .get('filters')
+              ?.includes('invoiceNumber'),
+          ),
+      ).toBe(true),
+    )
     const none = await screen.findByRole('option', { name: /White Cap/ })
     expect(none.getAttribute('aria-disabled')).toBe('true')
     expect(none.textContent).toContain('None left to repair')
