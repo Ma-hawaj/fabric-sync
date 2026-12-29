@@ -1,11 +1,12 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
+import type { CollectionPayment } from '../lib/split-payments'
 import type { PaymentType } from '../types/invoices'
 
 interface CollectInvoiceInput {
   invoiceId: string
-  /** Omitted when nothing is left to pay — collecting a paid invoice takes no money. */
-  paymentType: PaymentType | null
+  /** One per method used, adding up to the balance; empty when nothing is owed. */
+  payments: CollectionPayment[]
 }
 
 interface CollectedInvoice {
@@ -19,11 +20,11 @@ interface CollectedInvoice {
 
 async function collectInvoice({
   invoiceId,
-  paymentType,
+  payments,
 }: CollectInvoiceInput): Promise<CollectedInvoice> {
   const { data } = await apiClient.post<CollectedInvoice>(
     `/invoices/${invoiceId}/collect`,
-    { paymentType },
+    { payments },
   )
   return data
 }

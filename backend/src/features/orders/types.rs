@@ -4,6 +4,7 @@ use uuid::Uuid;
 
 use crate::features::customers::types::Measurement;
 
+use crate::features::invoices::types::CreatePaymentInput;
 pub use crate::features::invoices::types::PaymentType;
 
 /// What a checklist entry can be set to. `Pending` is not a stored value — it
@@ -338,17 +339,16 @@ pub struct OrderDetail {
 }
 
 /// Body for `POST /orders/:id/collect` — marks the order collected and records
-/// the payment taken at that pickup. `amount` may be zero (collect with no
-/// money); when it is positive a `payment_type` is required. The invoice is
-/// settled in full only once every order on it is collected *and* the balance
-/// reaches zero — see `collect_order`.
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// the payments taken at that pickup, one per method used. An empty list
+/// collects with no money. The invoice is settled in full only once every
+/// order on it is collected *and* the balance reaches zero — see
+/// `collect_order`. Unknown fields are refused so the old `amount` and
+/// `paymentType` can't be silently ignored.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CollectOrderInput {
     #[serde(default)]
-    pub amount: f64,
-    #[serde(default)]
-    pub payment_type: Option<PaymentType>,
+    pub payments: Vec<CreatePaymentInput>,
 }
 
 /// Only the production location is editable on an order; everything else is
@@ -456,16 +456,14 @@ pub struct UpdateRepairInput {
 }
 
 /// Body for `POST /orders/:id/repairs/:repairId/receive` — hands the repaired
-/// garment back to the customer after completion. `amount` may be zero (hand
-/// over with no money); when positive a `payment_type` is required. The money
-/// is a payment on the repair's invoice.
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// garment back to the customer after completion. `payments` are recorded on
+/// the repair's invoice, one per method used; an empty list hands the garment
+/// over with no money. Unknown fields are refused, as for `CollectOrderInput`.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ReceiveRepairInput {
     #[serde(default)]
-    pub amount: f64,
-    #[serde(default)]
-    pub payment_type: Option<PaymentType>,
+    pub payments: Vec<CreatePaymentInput>,
 }
 
 /// Body for `PUT /orders/:id/repairs/:repairId/measurement` — records the
