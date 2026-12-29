@@ -33,8 +33,8 @@ describe('soldProductOption', () => {
   })
 
   it('runs out once every piece is on the visit', () => {
-    expect(soldProductOption(product, 2, 'customer-1').hint).toBe(
-      'None left to repair',
-    )
+    const option = soldProductOption(product, 2, 'customer-1')
+    expect(option.disabled).toBe(true)
+    expect(option.hint).toBe('None left to repair')
   })
 })

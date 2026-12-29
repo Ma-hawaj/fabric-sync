@@ -618,6 +618,72 @@ async fn the_picker_finds_sold_products_that_can_still_be_repaired(db: PgPool) {
     assert_eq!(left.total, 0);
 }
 
+/// A visit's picker offers the customer's own sales and walk-in ones, which
+/// name nobody, by product or by invoice number.
+#[sqlx::test]
+async fn a_visit_can_add_the_customers_sales_and_walk_in_ones(db: PgPool) {
+    let named = sale(&db, 1.0, false).await;
+    let walk_in = invoices::service::create_invoice(
+        &named.state,
+        from_value(sale_body(named.product, named.branch, None, 1.0)).unwrap(),
+        "staff",
+    )
+    .await
+    .unwrap()
+    .id;
+    let walk_in_item = product_item(&db, walk_in).await;
+    let walk_in_number: i64 = sqlx::query_scalar("SELECT invoice_number FROM invoices WHERE id=$1")
+        .bind(walk_in)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    let other = customer(&db, "Buyer Junior", "33112233").await;
+    let pick = |customer: Uuid, text: String| {
+        let state = named.state.clone();
+        async move {
+            let params = parse(RawListParams {
+                page: None,
+                per_page: None,
+                sort: None,
+                filters: Some(
+                    json!([
+                        { "id": "repairableFor", "operator": "inArray",
+                          "value": [customer, "walk-in"], "variant": "multiSelect" },
+                        { "id": "searchText", "operator": "iLike", "value": text, "variant": "text" },
+                    ])
+                    .to_string(),
+                ),
+                join_operator: None,
+            })
+            .unwrap();
+            let page = service::list_sold_products(&state, &params).await.unwrap();
+            let mut ids: Vec<Uuid> = page.data.iter().map(|row| row.id).collect();
+            ids.sort();
+            ids
+        }
+    };
+    let mut both = vec![named.item, walk_in_item];
+    both.sort();
+    assert_eq!(pick(named.customer, "white thobe".into()).await, both);
+    assert_eq!(
+        pick(named.customer, format!("INV-{walk_in_number}")).await,
+        [walk_in_item]
+    );
+    // Same mobile and a similar name, but not their sale.
+    assert_eq!(pick(other, "white thobe".into()).await, [walk_in_item]);
+    // And the two really can share a visit.
+    let created = book(
+        &named,
+        json!({ "items": [
+            { "productItemId": named.item, "reason": "Hem" },
+            { "productItemId": walk_in_item, "reason": "Hem" },
+        ] }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(created.repair_ids.len(), 2);
+}
+
 #[sqlx::test]
 async fn a_tailored_garment_and_a_product_can_share_one_visit(db: PgPool) {
     let sale = sale(&db, 1.0, true).await;

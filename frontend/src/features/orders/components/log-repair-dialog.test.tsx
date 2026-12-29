@@ -53,14 +53,17 @@ vi.mock('@/components/form/async-combobox', () => ({
     value,
     onValueChange,
     onSelectRow,
+    filters,
   }: {
     id: string
+    filters?: unknown
     value: string | null
     onValueChange: (value: string | null) => void
     onSelectRow?: (row: unknown) => void
   }) => (
     <select
       id={id}
+      data-filters={JSON.stringify(filters)}
       value={value ?? ''}
       onChange={(event) => {
         onValueChange(event.target.value || null)
@@ -347,7 +350,16 @@ describe('LogRepairDialog for a premade item', () => {
         target: { value: choice },
       })
     }
-    // Same mobile, and "Ali Hasan" is part of the name.
+    expect(
+      JSON.parse(screen.getByLabelText('Add a premade item').dataset.filters!),
+    ).toEqual([
+      {
+        id: 'repairableFor',
+        value: ['customer-1', 'walk-in'],
+        variant: 'multiSelect',
+        operator: 'inArray',
+      },
+    ])
     add(named('customer-2', 'Ali Hasan Saleh'), 'branch-other')
     expect(screen.getAllByLabelText('Reason')).toHaveLength(1)
     add(named('customer-1', 'Ali Hasan'), 'branch-desk')

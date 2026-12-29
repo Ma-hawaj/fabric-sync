@@ -496,41 +496,23 @@ export function LogRepairDialog({
                         id="repair-extra-product"
                         endpoint="/repairs/products"
                         queryKey="repair-extra-product"
-                        searchField="productName"
-                        filters={
-                          // A walk-in sale names nobody, so stay on that sale.
-                          product?.customers.length === 0
-                            ? [
-                                {
-                                  id: 'invoiceNumber',
-                                  value: String(product.invoiceNumber),
-                                  variant: 'number',
-                                  operator: 'eq',
-                                },
-                              ]
-                            : [
-                                {
-                                  id: 'customerName',
-                                  value: customer.name,
-                                  variant: 'text',
-                                  operator: 'iLike',
-                                },
-                                {
-                                  id: 'customerMobile',
-                                  value: customer.mobileNo,
-                                  variant: 'text',
-                                  operator: 'iLike',
-                                },
-                              ]
-                        }
+                        searchField="searchText"
+                        filters={[
+                          // Their own sales, and walk-in ones: those name
+                          // nobody, so staff find them by invoice number.
+                          {
+                            id: 'repairableFor',
+                            value: [customer.id, 'walk-in'],
+                            variant: 'multiSelect',
+                            operator: 'inArray',
+                          },
+                        ]}
                         toOption={(row) =>
                           soldProductOption(row, piecesOf(row.id), customer.id)
                         }
                         value={null}
                         onValueChange={() => undefined}
                         onSelectRow={(row) => {
-                          // The search matches part of a name, so it can find
-                          // someone else's sale.
                           if (
                             !row ||
                             !soldTo(row, customer.id) ||
@@ -544,7 +526,7 @@ export function LogRepairDialog({
                           )
                           setOthers((rows) => [...rows, piece])
                         }}
-                        placeholder="Search premade items they bought..."
+                        placeholder="Search by product or invoice number..."
                         emptyMessage="No premade items for this customer."
                       />
                       <p className="text-xs text-muted-foreground">

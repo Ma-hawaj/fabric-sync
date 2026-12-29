@@ -639,6 +639,8 @@ const SOLD_PRODUCT_SPEC: ListSpec = ListSpec {
             party.customers,
             party.customer_names,
             party.customer_mobiles,
+            party.repairable_for,
+            'INV-' || i.invoice_number || ' ' || sold.description AS search_text,
             b.id AS branch_id,
             b.name AS branch_name
         FROM invoice_items sold
@@ -660,7 +662,10 @@ const SOLD_PRODUCT_SPEC: ListSpec = ListSpec {
                     'customerId', c.id, 'name', c.name, 'mobileNo', c.mobile_no
                 ) ORDER BY c.name, c.id), '[]') AS customers,
                 string_agg(c.name, ', ') AS customer_names,
-                string_agg(c.mobile_no, ', ') AS customer_mobiles
+                string_agg(c.mobile_no, ', ') AS customer_mobiles,
+                -- Who a piece can be repaired for: the people the sale names,
+                -- or anybody when it names nobody.
+                COALESCE(array_agg(c.id::text), ARRAY['walk-in']) AS repairable_for
             FROM customers c
             WHERE c.id = i.customer_id OR c.id IN (
                 SELECT m.customer_id FROM orders o
@@ -691,6 +696,14 @@ const SOLD_PRODUCT_SPEC: ListSpec = ListSpec {
         (
             "customerMobile",
             ColumnDef::new("customer_mobiles", ColumnKind::Text),
+        ),
+        (
+            "repairableFor",
+            ColumnDef::new("repairable_for", ColumnKind::TextArray),
+        ),
+        (
+            "searchText",
+            ColumnDef::new("search_text", ColumnKind::Text),
         ),
         ("available", ColumnDef::new("available", ColumnKind::Number)),
     ],
