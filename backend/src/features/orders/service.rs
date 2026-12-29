@@ -11,7 +11,7 @@ use crate::{
     state::AppState,
 };
 
-use crate::features::invoices::service::RepairLineInput;
+use crate::features::invoices::{service::RepairLineInput, types::CreatePaymentInput};
 
 use super::{
     repository,
@@ -199,9 +199,7 @@ fn validate_receive_amount(amount: f64, payment_type: Option<PaymentType>) -> Re
             "a repair payment cannot be negative".to_string(),
         ));
     }
-    // The ledger stores whole fils-of-a-dinar cents (NUMERIC(10,2)); an amount
-    // with finer precision would be validated at one value and stored at another.
-    if (amount * 100.0 - (amount * 100.0).round()).abs() > 1e-6 {
+    if !crate::features::invoices::service::is_whole_cents(amount) {
         return Err(AppError::BadRequest(
             "a repair payment can have at most two decimal places".to_string(),
         ));
@@ -706,7 +704,7 @@ pub(crate) async fn order_document_details(
     Ok((details, target_date))
 }
 
-/// Marks an order collected and records the payment taken at that pickup.
+/// Marks an order collected and records the payments taken at that pickup.
 /// The invoice's money state is derived from the ledger, so nothing is
 /// settled here explicitly: it simply becomes paid once every order on it is
 /// collected *and* the payments cover the balance.
@@ -717,21 +715,9 @@ pub(crate) async fn order_document_details(
 pub async fn collect_order(
     state: &AppState,
     order_id: Uuid,
-    amount: f64,
-    payment_type: Option<PaymentType>,
+    payments: &[CreatePaymentInput],
     actor: &str,
 ) -> Result<OrderListItem, AppError> {
-    if amount < 0.0 {
-        return Err(AppError::BadRequest(
-            "a pickup payment cannot be negative".to_string(),
-        ));
-    }
-    if amount > 0.0 && payment_type.is_none() {
-        return Err(AppError::BadRequest(
-            "a pickup payment needs a paymentType".to_string(),
-        ));
-    }
-
     let order = repository::get_order(state, order_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("order {order_id} not found")))?;
@@ -757,25 +743,14 @@ pub async fn collect_order(
     let invoice_id = locked.invoice_id;
     repository::mark_collected(&mut tx, order_id).await?;
 
-    if amount > 0.0 {
-        let payment_type = payment_type.expect("validated: payment type is set");
-        let balance = crate::features::returns::repository::settlement(&mut tx, invoice_id).await?;
-        crate::features::invoices::service::validate_payment_amount(
-            amount,
-            balance.net_total,
-            balance.net_gift_card_redeemed,
-            balance.net_amount_paid,
-        )?;
-        crate::features::invoices::repository::insert_payment(
-            &mut tx,
-            invoice_id,
-            Some(order_id),
-            amount,
-            Some(payment_type.as_str()),
-            actor,
-        )
-        .await?;
-    }
+    let amount = crate::features::invoices::service::record_collection_payments(
+        &mut tx,
+        invoice_id,
+        Some(order_id),
+        payments,
+        actor,
+    )
+    .await?;
 
     let invoice_settled = repository::invoice_fully_collected(&mut tx, invoice_id).await?;
 
@@ -1216,11 +1191,10 @@ pub async fn receive_order_repair(
     state: &AppState,
     order_id: Uuid,
     repair_id: Uuid,
-    amount: f64,
-    payment_type: Option<PaymentType>,
+    payments: &[CreatePaymentInput],
     actor: &str,
 ) -> Result<OrderListItem, AppError> {
-    receive_repair(state, repair_id, amount, payment_type, actor).await?;
+    receive_repair(state, repair_id, payments, actor).await?;
     load_order(state, order_id).await
 }
 
@@ -1534,12 +1508,9 @@ pub async fn update_repair(
 pub async fn receive_repair(
     state: &AppState,
     repair_id: Uuid,
-    amount: f64,
-    payment_type: Option<PaymentType>,
+    payments: &[CreatePaymentInput],
     actor: &str,
 ) -> Result<RepairListItem, AppError> {
-    validate_receive_amount(amount, payment_type)?;
-
     let (mut tx, _, locked) = repair_transaction(state, repair_id).await?;
 
     if locked.status == RepairStatus::Received.as_str() {
@@ -1554,9 +1525,17 @@ pub async fn receive_repair(
     }
 
     // Handover money goes through the repair invoice's own ledger.
-    if amount > 0.0 {
-        record_repair_payment(&mut tx, locked.invoice_id, amount, payment_type, actor).await?;
-    }
+    crate::features::invoices::repository::lock_invoice(&mut tx, locked.invoice_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("repair invoice not found".into()))?;
+    let amount = crate::features::invoices::service::record_collection_payments(
+        &mut tx,
+        locked.invoice_id,
+        None,
+        payments,
+        actor,
+    )
+    .await?;
 
     let received_at = repair_received_time(RepairStatus::Received, Utc::now())
         .expect("received status always stamps a time");
@@ -2527,6 +2506,53 @@ mod repair_collection_tests {
     use serde_json::{from_value, json};
 
     #[sqlx::test]
+    async fn a_pickup_can_be_paid_with_several_methods(pool: PgPool) {
+        let (invoice, garments, _, _) = test_support::invoice(&pool, 2, false).await;
+        let state = test_support::state(pool.clone(), None, None).await;
+
+        // Each part fits the balance of 200, but together they don't. Nothing
+        // is kept: neither the money nor the collection.
+        let over = test_support::paid(&[(150.0, PaymentType::Cash), (50.01, PaymentType::Card)]);
+        assert!(matches!(
+            collect_order(&state, garments[0], &over, "cashier").await,
+            Err(AppError::BadRequest(_))
+        ));
+        let detail = crate::features::invoices::service::get_invoice(&state, invoice)
+            .await
+            .unwrap();
+        assert!(detail.payments.is_empty());
+
+        let split = test_support::paid(&[(30.1, PaymentType::Cash), (20.2, PaymentType::Benefit)]);
+        let order = collect_order(&state, garments[0], &split, "cashier")
+            .await
+            .unwrap();
+        assert_eq!(order.status, "collected");
+        assert_eq!(order.invoice_balance_due, 149.7);
+        let detail = crate::features::invoices::service::get_invoice(&state, invoice)
+            .await
+            .unwrap();
+        let taken: Vec<_> = detail
+            .payments
+            .iter()
+            .map(|p| (p.amount, p.payment_type.as_deref(), p.order_id))
+            .collect();
+        assert_eq!(
+            taken,
+            [
+                (30.1, Some("cash"), Some(garments[0])),
+                (20.2, Some("benefit"), Some(garments[0])),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_old_single_payment_body_is_refused_rather_than_ignored() {
+        let old = json!({ "amount": 10.0, "paymentType": "cash" });
+        assert!(from_value::<super::super::types::CollectOrderInput>(old.clone()).is_err());
+        assert!(from_value::<super::super::types::ReceiveRepairInput>(old).is_err());
+    }
+
+    #[sqlx::test]
     async fn order_and_invoice_collection_payments_record_the_staff_taking_payment(pool: PgPool) {
         let (invoice, garment_ids, _, _) = test_support::invoice(&pool, 2, false).await;
         sqlx::query(
@@ -2540,8 +2566,7 @@ mod repair_collection_tests {
         collect_order(
             &state,
             garment_ids[0],
-            40.0,
-            Some(PaymentType::Cash),
+            &test_support::paid(&[(40.0, PaymentType::Cash)]),
             "pickup-cashier",
         )
         .await
@@ -2549,7 +2574,7 @@ mod repair_collection_tests {
         crate::features::invoices::service::collect_invoice(
             &state,
             invoice,
-            Some(PaymentType::Card),
+            &test_support::paid(&[(150.0, PaymentType::Card)]),
             "invoice-cashier",
         )
         .await
@@ -2635,9 +2660,7 @@ mod repair_collection_tests {
         )
         .await
         .unwrap();
-        collect_order(&state, order_id, 0.0, None, "staff")
-            .await
-            .unwrap();
+        collect_order(&state, order_id, &[], "staff").await.unwrap();
         // A repair is for a garment the customer already has.
         let updated = create_repair(&state, order_id, from_value(json!({
                 "reason": "Fit adjustment", "measurement": {"date": "2026-10-24", "type": "body", "fit": "medium", "chest": 50}
@@ -2662,7 +2685,7 @@ mod repair_collection_tests {
         )
         .await
         .unwrap();
-        receive_order_repair(&state, order_id, repair_id, 0.0, None, "test")
+        receive_order_repair(&state, order_id, repair_id, &[], "test")
             .await
             .unwrap();
         returns::service::create_return(
@@ -2762,8 +2785,7 @@ mod repair_collection_tests {
             &state,
             order_id,
             repair_id,
-            3.5,
-            Some(PaymentType::Cash),
+            &test_support::paid(&[(3.5, PaymentType::Cash)]),
             "test",
         )
         .await
@@ -2801,8 +2823,7 @@ mod repair_collection_tests {
                 &state,
                 order_id,
                 repair_id,
-                5.0,
-                Some(PaymentType::Card),
+                &test_support::paid(&[(5.0, PaymentType::Card)]),
                 "test"
             )
             .await,
@@ -3008,8 +3029,7 @@ mod repair_invoice_tests {
             &state,
             order_id,
             repair_id,
-            5.0,
-            Some(PaymentType::Cash),
+            &test_support::paid(&[(5.0, PaymentType::Cash)]),
             "test",
         )
         .await
@@ -3053,8 +3073,7 @@ mod repair_invoice_tests {
             &state,
             order_id,
             repair_id,
-            11.0,
-            Some(PaymentType::Cash),
+            &test_support::paid(&[(11.0, PaymentType::Cash)]),
             "test",
         )
         .await
@@ -3087,8 +3106,7 @@ mod repair_invoice_tests {
             &state,
             order_id,
             repair_id,
-            11.0,
-            Some(PaymentType::Cash),
+            &test_support::paid(&[(11.0, PaymentType::Cash)]),
             "test",
         )
         .await
@@ -3419,8 +3437,7 @@ mod repair_invoice_tests {
                 &state,
                 order_id,
                 repair_id,
-                12.0,
-                Some(PaymentType::Cash),
+                &test_support::paid(&[(12.0, PaymentType::Cash)]),
                 "test"
             )
             .await,
@@ -3430,13 +3447,32 @@ mod repair_invoice_tests {
             &state,
             order_id,
             repair_id,
-            11.0,
-            Some(PaymentType::Card),
+            &test_support::paid(&[(11.0, PaymentType::Card)]),
             "test",
         )
         .await
         .unwrap();
         let (_, balance, paid) = status(&db, repair.invoice_id).await;
+        assert_eq!((balance, paid.as_str()), (0.0, "paid"));
+    }
+
+    #[sqlx::test]
+    async fn a_repair_handover_can_be_paid_with_several_methods(pool: PgPool) {
+        let (state, order_id, repair_id, repair) = open_repair(&pool, 11.0).await;
+        update_order_repair(
+            &state,
+            order_id,
+            repair_id,
+            from_value(json!({ "status": "completed" })).unwrap(),
+            "test",
+        )
+        .await
+        .unwrap();
+        let split = test_support::paid(&[(6.0, PaymentType::Cash), (5.0, PaymentType::Card)]);
+        receive_order_repair(&state, order_id, repair_id, &split, "test")
+            .await
+            .unwrap();
+        let (_, balance, paid) = status(&pool, repair.invoice_id).await;
         assert_eq!((balance, paid.as_str()), (0.0, "paid"));
     }
 
@@ -3484,8 +3520,7 @@ mod repair_invoice_tests {
             &state,
             order_id,
             repair_id,
-            5.0,
-            Some(PaymentType::Cash),
+            &test_support::paid(&[(5.0, PaymentType::Cash)]),
             "test",
         )
         .await

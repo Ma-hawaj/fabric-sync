@@ -1,5 +1,3 @@
-import * as React from 'react'
-import { useState } from 'react'
 import { toast } from 'sonner'
 import {
   Dialog,
@@ -10,11 +8,13 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import { ApiError } from '@/lib/api'
 import { CURRENCY } from '@/lib/currency'
+import { SplitPaymentFields } from '@/features/invoices/components/split-payment-fields'
+import { useSplitPayments } from '@/features/invoices/hooks/use-split-payments'
 import { repairGarmentLabel } from '../lib/order-tracking'
 import { useReceiveRepair } from '../hooks/use-receive-repair'
-import { parsePaidAmount, RepairPaymentFields } from './repair-payment-fields'
-import type { PaymentType, RepairListItem } from '../types/orders'
+import type { RepairListItem } from '../types/orders'
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
   style: 'currency',
@@ -31,28 +31,14 @@ export function ReceiveRepairDialog({
   onOpenChange,
 }: ReceiveRepairDialogProps) {
   const receiveRepair = useReceiveRepair()
-  const [amount, setAmount] = useState('')
-  const [paymentType, setPaymentType] = useState<PaymentType | ''>('')
-
-  // Prefill with what is still owed on the repair invoice (VAT included) —
-  // staff collecting for the repair usually take exactly that, and a free
-  // rework just confirms with zero.
-  React.useEffect(() => {
-    setAmount(repair && repair.balanceDue > 0 ? String(repair.balanceDue) : '')
-    setPaymentType('')
-  }, [repair?.id])
-
-  const {
-    parsed: parsedAmount,
-    valid: amountValid,
-    needsMethod,
-  } = parsePaidAmount(amount)
+  // Starts with what is still owed on the repair invoice (VAT included) —
+  // staff usually take exactly that, and a free rework takes no payment.
+  const payments = useSplitPayments(repair?.id, repair?.balanceDue ?? 0)
 
   const canConfirm =
     repair &&
     repair.status === 'completed' &&
-    amountValid &&
-    (!needsMethod || paymentType) &&
+    payments.valid &&
     !receiveRepair.isPending
 
   const handleConfirm = async () => {
@@ -60,16 +46,18 @@ export function ReceiveRepairDialog({
 
     const pending = receiveRepair.mutateAsync({
       repairId: repair.id,
-      amount: parsedAmount,
-      paymentType: needsMethod ? (paymentType as PaymentType) : null,
+      payments: payments.payments,
     })
     toast.promise(pending, {
       loading: 'Marking repair collected...',
       success:
-        parsedAmount > 0
+        payments.total > 0
           ? 'Repair collected and payment recorded.'
           : 'Repair collected.',
-      error: 'Could not collect this repair. Please try again.',
+      error: (error) =>
+        error instanceof ApiError && error.status === 400
+          ? error.message
+          : 'Could not collect this repair. Please try again.',
     })
 
     try {
@@ -109,19 +97,18 @@ export function ReceiveRepairDialog({
               </div>
             </div>
 
-            <RepairPaymentFields
+            <SplitPaymentFields
               idPrefix="repair"
-              label="Collected Now"
-              amount={amount}
-              onAmountChange={setAmount}
-              paymentType={paymentType}
-              onPaymentTypeChange={setPaymentType}
+              payments={payments}
+              disabled={receiveRepair.isPending}
             />
 
-            <p className="text-sm text-muted-foreground">
-              Recorded as a payment on the repair invoice. Leave the amount
-              empty to hand the garment over and collect the balance later.
-            </p>
+            {repair.balanceDue > 0 && (
+              <p className="text-sm text-muted-foreground">
+                Recorded on the repair invoice. Leave the amount empty to hand
+                the garment over and collect the balance later.
+              </p>
+            )}
 
             <DialogFooter>
               <Button
