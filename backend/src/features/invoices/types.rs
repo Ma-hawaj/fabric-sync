@@ -209,7 +209,9 @@ pub struct CreateMaterialLineInput {
     pub material_id: Uuid,
     pub branch_id: Uuid,
     pub quantity: f64,
-    pub unit_price: f64,
+    /// The VAT-inclusive price of the whole quantity, not of one unit. The
+    /// stored unit price is only derived from it.
+    pub line_total: f64,
 }
 
 /// A gift card sold on this invoice. Selling stored value is not a taxable
@@ -473,7 +475,7 @@ pub struct InvoiceEditMaterialLine {
     pub branch_id: Option<Uuid>,
     pub branch_name: Option<String>,
     pub quantity: f64,
-    pub unit_price: f64,
+    pub line_total: f64,
     pub stock_quantity: Option<f64>,
 }
 

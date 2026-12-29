@@ -595,7 +595,7 @@ it('includes direct material sales in the summary and VAT total', () => {
             materialId: 'mat-1',
             branchId: 'loc-1',
             quantity: 2.5,
-            unitPrice: 11,
+            lineTotal: 27.5,
           },
         ],
       })}

@@ -979,10 +979,10 @@ it('adds direct material lines after removing the tailoring customer block', asy
   fireEvent.change(screen.getByLabelText('Quantity'), {
     target: { value: '2.5' },
   })
-  fireEvent.change(screen.getByLabelText(/Price per unit/), {
-    target: { value: '11' },
+  fireEvent.change(screen.getByLabelText(/Total price/), {
+    target: { value: '27.5' },
   })
-  expect(await screen.findByText(/Line total:.*27\.50/)).toBeTruthy()
+  expect(await screen.findByText(/net .*25\.00 \+ VAT/)).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: 'Save invoice' }))
   expect(await screen.findByText('Pick a material.')).toBeTruthy()
   expect(
@@ -1003,7 +1003,7 @@ it('saves material and gift-card sales together and includes materials in both i
       materialId: 'material-1',
       branchId: 'store-1',
       quantity: 2.5,
-      unitPrice: 11,
+      lineTotal: 27.5,
     },
   ]
   values.giftCards = [

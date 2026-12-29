@@ -836,7 +836,7 @@ describe('direct material sales', () => {
     materialId: 'mat-1',
     branchId: 'loc-1',
     quantity: 2.5,
-    unitPrice: 11,
+    lineTotal: 27.5,
   }
   it('accepts material-only invoices without measurements or orders', () => {
     expect(
@@ -879,10 +879,10 @@ describe('direct material sales', () => {
     expect(blankQuantity?.path).toEqual(['materials', 0, 'quantity'])
     expect(blankQuantity?.message).toBe('Enter a quantity of at least 0.01.')
     const blankPrice = firstErrorFor(
-      values({ materials: [{ ...material, unitPrice: '' }] }),
+      values({ materials: [{ ...material, lineTotal: '' }] }),
     )
-    expect(blankPrice?.path).toEqual(['materials', 0, 'unitPrice'])
-    expect(blankPrice?.message).toBe('Enter a unit price.')
+    expect(blankPrice?.path).toEqual(['materials', 0, 'lineTotal'])
+    expect(blankPrice?.message).toBe('Enter a total price.')
 
     for (const quantity of [0, -1, '', Infinity, NaN, 0.001, 1.234] as const) {
       expect(
@@ -891,16 +891,16 @@ describe('direct material sales', () => {
         ).success,
       ).toBe(false)
     }
-    for (const unitPrice of [-1, '', Infinity, NaN, 1.234] as const) {
+    for (const lineTotal of [-1, '', Infinity, NaN, 1.234] as const) {
       expect(
         invoiceFormSchema.safeParse(
-          values({ materials: [{ ...material, unitPrice }] }),
+          values({ materials: [{ ...material, lineTotal }] }),
         ).success,
       ).toBe(false)
     }
     expect(
       invoiceFormSchema.safeParse(
-        values({ materials: [{ ...material, unitPrice: 0 }] }),
+        values({ materials: [{ ...material, lineTotal: 0 }] }),
       ).success,
     ).toBe(true)
   })

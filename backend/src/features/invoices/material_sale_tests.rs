@@ -12,7 +12,7 @@ use uuid::Uuid;
 fn sale(material: Uuid, branch: Uuid, quantity: f64) -> CreateInvoiceInput {
     serde_json::from_value(json!({
         "expectedVatRate": 0.1, "discountUnit": "amount",
-        "materials": [{ "materialId": material, "branchId": branch, "quantity": quantity, "unitPrice": 11.0 }],
+        "materials": [{ "materialId": material, "branchId": branch, "quantity": quantity, "lineTotal": quantity * 11.0 }],
     })).unwrap()
 }
 
@@ -238,6 +238,7 @@ async fn material_sales_database() {
     );
     assert_eq!(stock(&pool, material, branch).await, 4.0);
     mixed.materials[0].quantity = 2.0;
+    mixed.materials[0].line_total = 22.0;
     let mixed_created = service::create_invoice(&state, mixed, "material-sale-test")
         .await
         .unwrap();
@@ -264,20 +265,23 @@ async fn material_sales_database() {
         .materials
         .is_empty());
 
-    // Persist the exact rounded line total used by pricing; independently
-    // rounding the float multiplication in SQL can yield a different cent.
-    let mut rounding_sale = sale(material, other, 1.15);
-    rounding_sale.materials[0].unit_price = 0.1;
+    // The entered total is what is saved, even when no two-decimal unit price
+    // multiplies out to it; an edit reads the same total back.
+    let mut rounding_sale = sale(material, other, 3.0);
+    rounding_sale.materials[0].line_total = 10.0;
     let rounding_created = service::create_invoice(&state, rounding_sale, "material-sale-test")
         .await
         .unwrap();
     let rounding_detail = service::get_invoice(&state, rounding_created.id)
         .await
         .unwrap();
-    assert_eq!(
-        rounding_created.total_price,
-        rounding_detail.lines[0].line_total
-    );
+    assert_eq!(rounding_created.total_price, 10.0);
+    assert_eq!(rounding_detail.lines[0].line_total, 10.0);
+    assert_eq!(rounding_detail.lines[0].unit_price, 3.33);
+    let rounding_edit = service::get_invoice_for_edit(&state, rounding_created.id)
+        .await
+        .unwrap();
+    assert_eq!(rounding_edit.materials[0].line_total, 10.0);
     assert_eq!(
         rounding_created.total_price,
         rounding_detail.totals.subtotal
