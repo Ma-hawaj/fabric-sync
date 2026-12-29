@@ -2,11 +2,10 @@ import type { PresetRule, TablePreset } from '@/lib/table-presets'
 
 /**
  * The Invoices page's quick filters: the money ones. What a customer owes is
- * the invoice's, so these live here rather than on Orders. Both count sale
- * and repair invoices alike, oldest sale first.
+ * the invoice's, so these live here rather than on Orders. Oldest sale first.
  */
 
-export type InvoicePresetId = 'unpaid' | 'ready-owing'
+export type InvoicePresetId = 'unpaid' | 'ready-owing' | 'collected-owing'
 
 const owing: PresetRule = {
   id: 'paymentStatus',
@@ -35,6 +34,25 @@ export const INVOICE_PRESETS: (TablePreset & { id: InvoicePresetId })[] = [
       {
         id: 'readinessStatus',
         value: ['ready', 'partially_ready'],
+        variant: 'multiSelect',
+        operator: 'inArray',
+      },
+      owing,
+    ],
+    sort: [{ id: 'date', desc: false }],
+  },
+  {
+    // Every garment has gone home and the balance still isn't settled: money
+    // to chase with nothing left at the counter to hold. Readiness reads only
+    // the invoice's tailoring orders, so retail-only and repair invoices (no
+    // orders of their own) are left to Unpaid.
+    id: 'collected-owing',
+    label: 'Collected, owes money',
+    tone: 'danger',
+    rules: () => [
+      {
+        id: 'readinessStatus',
+        value: ['collected'],
         variant: 'multiSelect',
         operator: 'inArray',
       },

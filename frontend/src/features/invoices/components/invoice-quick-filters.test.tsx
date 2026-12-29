@@ -75,12 +75,17 @@ function renderBar(counts: Partial<Record<string, number>>) {
 
 describe('invoice quick filters', () => {
   it('shows the money presets with their counts', () => {
-    renderBar({ unpaid: 7, 'ready-owing': 1 })
+    renderBar({ unpaid: 7, 'ready-owing': 1, 'collected-owing': 2 })
     expect(
       screen.getByRole('button', { name: 'Unpaid, 7 invoices' }),
     ).toBeTruthy()
     expect(
       screen.getByRole('button', { name: 'Ready, owes money, 1 invoice' }),
+    ).toBeTruthy()
+    expect(
+      screen.getByRole('button', {
+        name: 'Collected, owes money, 2 invoices',
+      }),
     ).toBeTruthy()
   })
 

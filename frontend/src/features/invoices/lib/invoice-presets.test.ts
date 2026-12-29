@@ -48,6 +48,23 @@ describe('invoice presets', () => {
     ])
   })
 
+  it('finds invoices whose garments have all gone home still owing', () => {
+    expect(request('collected-owing')).toEqual([
+      {
+        id: 'readinessStatus',
+        value: ['collected'],
+        variant: 'multiSelect',
+        operator: 'inArray',
+      },
+      {
+        id: 'paymentStatus',
+        value: ['unpaid', 'partial'],
+        variant: 'multiSelect',
+        operator: 'inArray',
+      },
+    ])
+  })
+
   it('lists the oldest sale first', () => {
     for (const preset of INVOICE_PRESETS) {
       expect(preset.sort).toEqual([{ id: 'date', desc: false }])
