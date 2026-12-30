@@ -2,17 +2,20 @@ import type { Cell, Row } from 'write-excel-file/browser'
 
 import { toCsv } from './csv'
 import type { CsvCell } from './csv'
+import { serializeFilterDate } from './filter-date'
 
 export type ExportFormat = 'xlsx' | 'csv'
 
 /**
  * How a column is written. `text` stays text in Excel (a SKU like "0012"
  * keeps its zeros), `money` shows three decimals (BHD is a fils currency),
- * `boolean` reads Yes/No.
+ * `boolean` reads Yes/No, `date` and `datetime` are real Excel dates (so they
+ * sort and filter by month), written as the user's own local day and time.
  */
-export type ColumnKind = 'text' | 'number' | 'money' | 'boolean'
+export type ColumnKind =
+  'text' | 'number' | 'money' | 'boolean' | 'date' | 'datetime'
 
-export type SheetCell = CsvCell
+export type SheetCell = CsvCell | Date
 
 export interface SheetColumn {
   header: string
@@ -33,6 +36,9 @@ export interface ExportSheet {
 }
 
 const MONEY_FORMAT = '#,##0.000'
+// The month is spelled out, so 03/04 can't be read the wrong way round.
+const DATE_FORMAT = 'dd mmm yyyy'
+const DATETIME_FORMAT = 'dd mmm yyyy hh:mm'
 const HEADER_BACKGROUND = '#E7E6E6'
 const HIGHLIGHT_BACKGROUND = '#FCE4E4'
 const MIN_WIDTH = 8
@@ -44,6 +50,8 @@ const ALIGN = {
   number: 'right',
   money: 'right',
   boolean: 'center',
+  date: 'left',
+  datetime: 'left',
 } as const
 const MAX_WIDTH = 40
 
@@ -66,8 +74,35 @@ export function uniqueHeaders(columns: SheetColumn[]): string[] {
   })
 }
 
+/** `YYYY-MM-DD`, with ` HH:mm` for a datetime, in the user's time zone. */
+function csvDate(date: Date, kind: ColumnKind): string {
+  if (Number.isNaN(date.getTime())) return ''
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const day = serializeFilterDate(date)
+  return kind === 'datetime'
+    ? `${day} ${pad(date.getHours())}:${pad(date.getMinutes())}`
+    : day
+}
+
 export function sheetToCsv(sheet: ExportSheet): string {
-  return toCsv([uniqueHeaders(sheet.columns), ...sheet.rows])
+  const rows = sheet.rows.map((row) =>
+    row.map((cell, index) =>
+      cell instanceof Date ? csvDate(cell, sheet.columns[index].kind) : cell,
+    ),
+  )
+  return toCsv([uniqueHeaders(sheet.columns), ...rows])
+}
+
+/**
+ * The local wall-clock time as if it were UTC. Excel dates carry no time zone
+ * and the writer stores a Date's UTC fields, which would put an evening
+ * invoice hours off and a local midnight on the day before.
+ */
+function excelDate(date: Date, kind: ColumnKind): Date {
+  const time = kind === 'datetime' ? [date.getHours(), date.getMinutes()] : []
+  return new Date(
+    Date.UTC(date.getFullYear(), date.getMonth(), date.getDate(), ...time),
+  )
 }
 
 function xlsxCell(
@@ -94,6 +129,18 @@ function xlsxCell(
       ? { value, type: Number, format: MONEY_FORMAT, align: 'right', ...style }
       : { value, type: Number, align: 'right', ...style }
   }
+  if (value instanceof Date) {
+    if (Number.isNaN(value.getTime())) {
+      return backgroundColor ? { ...style } : null
+    }
+    return {
+      value: excelDate(value, kind),
+      type: Date,
+      format: kind === 'datetime' ? DATETIME_FORMAT : DATE_FORMAT,
+      align: 'left',
+      ...style,
+    }
+  }
   // `@` marks the cell as text, so Excel doesn't turn "3-4" into a date.
   // Left-aligned explicitly: Excel right-aligns Arabic text by default,
   // which runs an Arabic name into the next column's value.
@@ -103,6 +150,9 @@ function xlsxCell(
 function displayLength(value: SheetCell, kind: ColumnKind): number {
   if (value == null) return 0
   if (typeof value === 'boolean') return 3
+  if (value instanceof Date) {
+    return (kind === 'datetime' ? DATETIME_FORMAT : DATE_FORMAT).length
+  }
   if (typeof value === 'number') {
     // Money is shown as #,##0.000, separators included.
     return kind === 'money'

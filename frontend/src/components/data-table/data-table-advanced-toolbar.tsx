@@ -29,6 +29,8 @@ interface DataTableAdvancedToolbarProps<TData, TColumnId extends string> {
   className?: string
   defaultSearchColumnId?: TColumnId
   quickFilter?: { columnId: TColumnId; allLabel: string }
+  /** Page buttons, placed before Display. */
+  actions?: React.ReactNode
 }
 
 export function DataTableAdvancedToolbar<
@@ -45,6 +47,7 @@ export function DataTableAdvancedToolbar<TData>({
   className,
   defaultSearchColumnId,
   quickFilter,
+  actions,
 }: DataTableAdvancedToolbarProps<TData, string>) {
   const tableColumns = table.getAllColumns()
   const definitions = React.useMemo(
@@ -250,7 +253,8 @@ export function DataTableAdvancedToolbar<TData>({
           </Select>
         )}
         <DataTableFilterList table={table} align="start" />
-        <div className="ms-auto">
+        <div className="ms-auto flex items-center gap-2">
+          {actions}
           <DataTableViewOptions table={table} align="end" />
         </div>
       </div>
