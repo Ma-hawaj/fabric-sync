@@ -299,6 +299,29 @@ async fn measurements_are_saved_for_the_customer_and_printed_on_the_slip(db: PgP
 }
 
 #[sqlx::test]
+async fn a_slip_without_its_own_measurements_prints_the_customers_latest(db: PgPool) {
+    let sale = sale(&db, 1.0, false).await;
+    // Entered out of order: the newest visit is by date, not by entry.
+    for (date, chest) in [("2026-12-02", 54.0), ("2026-11-01", 51.0)] {
+        sqlx::query(
+            "INSERT INTO measurements (customer_id, measurement_date, chest) VALUES ($1, $2::date, $3)",
+        )
+        .bind(sale.customer)
+        .bind(chrono::NaiveDate::parse_from_str(date, "%Y-%m-%d").unwrap())
+        .bind(chest)
+        .execute(&db)
+        .await
+        .unwrap();
+    }
+    let created = book(&sale, one(sale.item)).await.unwrap();
+    let html = super::repair_document::render_repair_document(&sale.state, created.repair_ids[0])
+        .await
+        .unwrap();
+    assert!(html.contains("recorded on 2026-12-02"));
+    assert!(html.contains(r#"class="thob-value">54</text>"#));
+}
+
+#[sqlx::test]
 async fn a_product_in_repair_cannot_be_returned_until_it_is_finished(db: PgPool) {
     let sale = sale(&db, 2.0, false).await;
     let created = book(&sale, one(sale.item)).await.unwrap();

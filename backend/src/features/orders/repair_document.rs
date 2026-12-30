@@ -224,11 +224,24 @@ pub async fn render_repair_document(
         Some(id) => crate::features::customers::repository::get_measurement(state, id).await?,
         None => None,
     };
+    // The slip always carries measurements: a premade product booked in
+    // without any shows the customer's latest record.
+    let on_file = match (&original, &fixed) {
+        (None, None) => {
+            crate::features::customers::repository::latest_customer_measurement(
+                state,
+                repair.customer_id,
+            )
+            .await?
+        }
+        _ => None,
+    };
 
     render_slip(
         &repair,
         original.as_ref(),
         fixed.as_ref(),
+        on_file.as_ref(),
         state.invoice_branding(),
         state.timezone()?,
     )
@@ -238,6 +251,7 @@ fn render_slip(
     repair: &RepairListItem,
     original: Option<&Measurement>,
     fixed: Option<&Measurement>,
+    on_file: Option<&Measurement>,
     branding: &InvoiceBranding,
     timezone: chrono_tz::Tz,
 ) -> Result<String, AppError> {
@@ -246,16 +260,19 @@ fn render_slip(
         .iter()
         .map(|change| (change.field, change))
         .collect();
-    // With nothing to compare to, every recorded value the drawing has no slot
-    // for still has to reach the workshop.
-    let recorded = match original {
-        None => measurement_changes(&Measurement::default(), fixed),
-        Some(_) => Vec::new(),
-    };
-    let off_sheet: Vec<_> = changes
+    let drawn = fixed.or(original).or(on_file);
+    // Every recorded value the drawing has no slot for still has to reach the
+    // workshop, changed or not.
+    let recorded = measurement_changes(&Measurement::default(), drawn);
+    let off_sheet_changes: Vec<_> = changes
         .iter()
-        .chain(&recorded)
         .filter(|change| !document::has_thobe_slot(change.field))
+        .collect();
+    let off_sheet_values: Vec<_> = recorded
+        .iter()
+        .filter(|value| {
+            !document::has_thobe_slot(value.field) && !by_field.contains_key(value.field)
+        })
         .collect();
 
     let env = environment(branding)?;
@@ -275,8 +292,10 @@ fn render_slip(
             .map(|value| format_datetime(value, timezone)),
         measurement_changes => minijinja::Value::from_serialize(&changes),
         thob_changes => minijinja::Value::from_serialize(&by_field),
-        off_sheet_changes => minijinja::Value::from_serialize(&off_sheet),
-        thob_values => fixed.or(original).map(document::formatted_measurement),
+        off_sheet_changes => minijinja::Value::from_serialize(&off_sheet_changes),
+        off_sheet_values => minijinja::Value::from_serialize(&off_sheet_values),
+        thob_values => drawn.map(document::formatted_measurement),
+        on_file_date => on_file.map(|m| m.date.to_string()),
         has_fix => fixed.is_some(),
         is_premade => original.is_none(),
         ..document::thobe_drawing()
@@ -366,6 +385,14 @@ mod tests {
     }
 
     fn slip(before: Option<Measurement>, after: Option<Measurement>) -> String {
+        slip_with(before, after, None)
+    }
+
+    fn slip_with(
+        before: Option<Measurement>,
+        after: Option<Measurement>,
+        on_file: Option<Measurement>,
+    ) -> String {
         let repair = RepairListItem {
             id: Uuid::nil(),
             order_id: before.as_ref().map(|_| Uuid::nil()),
@@ -408,6 +435,7 @@ mod tests {
             &repair,
             before.as_ref(),
             after.as_ref(),
+            on_file.as_ref(),
             &branding,
             chrono_tz::Asia::Bahrain,
         )
@@ -478,9 +506,32 @@ mod tests {
     }
 
     #[test]
-    fn a_premade_product_without_measurements_prints_no_drawing() {
+    fn unchanged_values_without_a_slot_are_printed_plainly() {
+        let mut before = measurement(Some(108.0), None);
+        before.mobile_pocket_length_by_width = Some("6 x 4".into());
+        let mut after = before.clone();
+        after.chest = Some(110.0);
+        for html in [
+            slip(Some(before.clone()), None),
+            slip(Some(before), Some(after)),
+        ] {
+            assert!(html.contains("Mobile Pocket L×W: <bdi>6 x 4</bdi>"));
+        }
+    }
+
+    #[test]
+    fn a_premade_product_without_its_own_measurements_shows_the_ones_on_file() {
+        let html = slip_with(None, None, Some(measurement(Some(108.0), None)));
+        assert!(html.contains(r#"class="thob-value">108</text>"#));
+        assert!(html.contains("recorded on 2026-07-01"));
+        assert!(!html.contains("Fit to these measurements"));
+    }
+
+    #[test]
+    fn a_customer_never_measured_gets_a_note_instead_of_a_drawing() {
         let html = slip(None, None);
         assert!(html.contains("Too tight"));
+        assert!(html.contains("No measurements on file for this customer."));
         assert_eq!(html.matches("<svg ").count(), 0);
     }
 }

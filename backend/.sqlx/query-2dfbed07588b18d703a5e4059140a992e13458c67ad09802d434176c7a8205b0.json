@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n            to_jsonb(m) || jsonb_build_object(\n                'readable_id', readable_measurement_id(c.customer_number, m.measurement_number)\n            ) AS \"measurement!: Json<Measurement>\"\n        FROM measurements m\n        JOIN customers c ON c.id = m.customer_id\n        WHERE m.customer_id = $1\n        ORDER BY m.measurement_date DESC, m.id DESC\n        LIMIT 1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "measurement!: Json<Measurement>",
+        "type_info": "Jsonb"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2dfbed07588b18d703a5e4059140a992e13458c67ad09802d434176c7a8205b0"
+}

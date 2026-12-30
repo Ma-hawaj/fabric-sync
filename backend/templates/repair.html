@@ -25,10 +25,13 @@
     company  — COMPANY_* env vars (see config.rs InvoiceBranding)
     measurement_changes — before→after diff for the fix: field, label,
                before, after (only changed fields; empty when no fix)
-    thob_values — the measurements to sew to: the fix, or the original
-               snapshot when there is no fix
+    thob_values — the measurements printed: the fix, else the original
+               snapshot, else (a premade item) the customer's latest record;
+               none when the customer was never measured
+    on_file_date — the date of that latest record, only when it is the one shown
     thob_changes — measurement_changes keyed by field, for the diagram
     off_sheet_changes — the changes the drawing has no slot for
+    off_sheet_values — the unchanged values it has no slot for: label, after
     thob_*   — the drawing's geometry, used by thob-sheet.html
     has_fix  — true once a measurement fix has been recorded
 #}
@@ -290,14 +293,18 @@
       <div class="notes">{{ repair.notes }}</div>
     {% endif %}
 
-    {# A premade product was cut to nobody's measurements, so its slip shows
-       the ones to fit it to, or no drawing when none were recorded. #}
-    {% if has_fix or not is_premade %}
+    {# The measurements are always printed. A premade product was cut to
+       nobody's: it shows the ones recorded for this repair, or the customer's
+       latest on file, which are for reference rather than a fix. #}
     <section>
-      <h2>{{ 'Fit to these measurements · القياسات المطلوبة' if is_premade else 'Measurement fixes · تعديلات القياس' }}</h2>
+      <h2>{{ 'Measurement fixes · تعديلات القياس' if not is_premade else 'Fit to these measurements · القياسات المطلوبة' if has_fix else 'Customer measurements · قياسات العميل' }}</h2>
       <p class="fix-note">
-        {% if is_premade %}
+        {% if is_premade and has_fix %}
           The customer's measurements to alter this product to.
+        {% elif on_file_date %}
+          The customer's latest measurements, recorded on {{ on_file_date }}. None were added for this repair.
+        {% elif is_premade %}
+          No measurements on file for this customer.
         {% elif measurement_changes %}
           <span class="fix-key">New</span> changed measurement, with the old value <s>struck through</s>.
         {% elif has_fix %}
@@ -306,16 +313,20 @@
           No measurement changes recorded for this repair. Showing the original measurements.
         {% endif %}
       </p>
-      {% include "thob-sheet.html" %}
-      {% if off_sheet_changes %}
+      {% if thob_values %}
+        {% include "thob-sheet.html" %}
+      {% endif %}
+      {% if off_sheet_changes or off_sheet_values %}
         <ul class="off-sheet">
           {% for change in off_sheet_changes %}
-            <li>{{ change.label }}: {% if is_premade %}<bdi>{{ change.after }}</bdi>{% else %}<bdi class="fix-key">{{ change.after }}</bdi> <s><bdi>{{ change.before }}</bdi></s>{% endif %}</li>
+            <li>{{ change.label }}: <bdi class="fix-key">{{ change.after }}</bdi> <s><bdi>{{ change.before }}</bdi></s></li>
+          {% endfor %}
+          {% for value in off_sheet_values %}
+            <li>{{ value.label }}: <bdi>{{ value.after }}</bdi></li>
           {% endfor %}
         </ul>
       {% endif %}
     </section>
-    {% endif %}
 
     <footer>
       <div class="sign">Staff signature · توقيع الموظف</div>

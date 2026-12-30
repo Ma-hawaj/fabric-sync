@@ -548,6 +548,12 @@ export function LogRepairDialog({
                       }
                       columns={2}
                     />
+                    {product && !updateMeasurement && (
+                      <p className="text-sm text-muted-foreground">
+                        The slip prints the customer’s latest measurements, if
+                        they have any.
+                      </p>
+                    )}
                     {updateMeasurement && !measurementsReady && (
                       <p
                         role={customerQuery.isError ? 'alert' : 'status'}

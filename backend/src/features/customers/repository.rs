@@ -138,6 +138,32 @@ pub async fn get_measurement(
     Ok(row.map(|row| row.measurement.0))
 }
 
+/// The customer's newest measurement record, or `None` when they were never
+/// measured. The repair slip falls back to it for a premade product.
+pub async fn latest_customer_measurement(
+    state: &AppState,
+    customer_id: Uuid,
+) -> Result<Option<Measurement>, sqlx::Error> {
+    let row = sqlx::query!(
+        r#"
+        SELECT
+            to_jsonb(m) || jsonb_build_object(
+                'readable_id', readable_measurement_id(c.customer_number, m.measurement_number)
+            ) AS "measurement!: Json<Measurement>"
+        FROM measurements m
+        JOIN customers c ON c.id = m.customer_id
+        WHERE m.customer_id = $1
+        ORDER BY m.measurement_date DESC, m.id DESC
+        LIMIT 1
+        "#,
+        customer_id,
+    )
+    .fetch_optional(state.db())
+    .await?;
+
+    Ok(row.map(|row| row.measurement.0))
+}
+
 // Also used by the invoices feature, which records a measurement snapshot per
 // customer inside its own transaction and needs the new row's id for orders.
 pub async fn insert_measurement(
