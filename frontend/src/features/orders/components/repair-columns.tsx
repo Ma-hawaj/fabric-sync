@@ -56,6 +56,26 @@ export interface RepairColumnHandlers {
   onSetStatus: (repair: RepairListItem, status: RepairStatus) => void
 }
 
+/** A premade item has no order; its sale invoice is where it came from. */
+function SaleLink({ repair }: { repair: RepairListItem }) {
+  const label = `INV-${repair.invoiceNumber}`
+  return (
+    <PermissionGuard
+      method="GET"
+      path="/invoices/:id"
+      fallback={<span className="font-mono">{label}</span>}
+    >
+      <Link
+        to="/invoices/$invoiceId"
+        params={{ invoiceId: repair.invoiceId }}
+        className="font-mono text-info hover:underline"
+      >
+        {label}
+      </Link>
+    </PermissionGuard>
+  )
+}
+
 export function getRepairColumns({
   onReceive,
   onPrintInvoice,
@@ -68,25 +88,51 @@ export function getRepairColumns({
       header: ({ column }) => (
         <DataTableColumnHeader column={column} label="Order" />
       ),
-      cell: ({ row }) => (
-        <Link
-          to="/orders/$orderId"
-          params={{ orderId: row.original.orderId }}
-          className="font-mono font-medium text-info hover:underline"
-        >
-          ORD-{row.getValue<number>('orderNumber')}
-        </Link>
-      ),
+      cell: ({ row }) => {
+        const { orderId, orderNumber } = row.original
+        return orderId ? (
+          <Link
+            to="/orders/$orderId"
+            params={{ orderId }}
+            className="font-mono font-medium text-info hover:underline"
+          >
+            ORD-{orderNumber}
+          </Link>
+        ) : (
+          <SaleLink repair={row.original} />
+        )
+      },
       enableSorting: true,
       enableColumnFilter: true,
       filterFn: (row, columnId, filterValue) => {
-        const val = row.getValue<number>(columnId)
+        const val = row.getValue<number | null>(columnId)
         return String(val).includes(String(filterValue))
       },
       meta: {
         label: 'Order',
         placeholder: 'Filter order...',
         variant: 'number',
+      },
+    },
+    {
+      accessorKey: 'garment',
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} label="Garment" />
+      ),
+      cell: ({ row }) => (
+        <div className="max-w-56">
+          <div className="truncate">{row.original.garment}</div>
+          {row.original.productItemId && (
+            <div className="text-xs text-muted-foreground">Premade</div>
+          )}
+        </div>
+      ),
+      enableSorting: true,
+      enableColumnFilter: true,
+      meta: {
+        label: 'Garment',
+        placeholder: 'Filter garment...',
+        variant: 'text',
       },
     },
     {
@@ -311,10 +357,7 @@ export function getRepairColumns({
         }
         if (repair.status === 'completed') {
           return (
-            <PermissionGuard
-              method="POST"
-              path="/orders/:id/repairs/:repairId/receive"
-            >
+            <PermissionGuard method="POST" path="/repairs/:repairId/receive">
               <Button size="sm" onClick={() => onReceive(repair)}>
                 Collect
               </Button>
@@ -336,22 +379,34 @@ export function getRepairColumns({
         return (
           <RowActions
             items={[
-              {
-                label: 'Open order',
-                icon: LinkIcon,
-                render: (
-                  <Link
-                    to="/orders/$orderId"
-                    params={{ orderId: repair.orderId }}
-                  />
-                ),
-              },
+              repair.orderId
+                ? {
+                    label: 'Open order',
+                    icon: LinkIcon,
+                    render: (
+                      <Link
+                        to="/orders/$orderId"
+                        params={{ orderId: repair.orderId }}
+                      />
+                    ),
+                  }
+                : {
+                    label: 'Open sale invoice',
+                    permission: { method: 'GET', path: '/invoices/:id' },
+                    icon: LinkIcon,
+                    render: (
+                      <Link
+                        to="/invoices/$invoiceId"
+                        params={{ invoiceId: repair.invoiceId }}
+                      />
+                    ),
+                  },
               {
                 label: 'Start work',
                 role: 'production',
                 permission: {
                   method: 'PATCH',
-                  path: '/orders/:id/repairs/:repairId',
+                  path: '/repairs/:repairId',
                 },
                 icon: PlayIcon,
                 disabled: repair.status !== 'open',
@@ -363,7 +418,7 @@ export function getRepairColumns({
                 role: 'production',
                 permission: {
                   method: 'PATCH',
-                  path: '/orders/:id/repairs/:repairId',
+                  path: '/repairs/:repairId',
                 },
                 icon: CheckIcon,
                 disabled:
@@ -374,7 +429,7 @@ export function getRepairColumns({
                 label: 'Mark as Collected',
                 permission: {
                   method: 'POST',
-                  path: '/orders/:id/repairs/:repairId/receive',
+                  path: '/repairs/:repairId/receive',
                 },
                 icon: CheckIcon,
                 disabled: !canReceive,
@@ -385,7 +440,7 @@ export function getRepairColumns({
                 role: 'sales',
                 permission: {
                   method: 'PATCH',
-                  path: '/orders/:id/repairs/:repairId',
+                  path: '/repairs/:repairId',
                 },
                 icon: XIcon,
                 disabled: isRepairFinished(repair.status),

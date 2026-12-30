@@ -66,7 +66,7 @@ async fn shop(pool: &PgPool) -> Shop {
 /// location first: the order a transfer the other way locks them against.
 fn sale(shop: &Shop) -> Value {
     let product = |branch| json!({"productId": shop.product, "branchId": branch, "quantity": 1, "unitPrice": 20});
-    let material = |branch| json!({"materialId": shop.material, "branchId": branch, "quantity": 1, "unitPrice": 2});
+    let material = |branch| json!({"materialId": shop.material, "branchId": branch, "quantity": 1, "lineTotal": 2});
     json!({
         "expectedVatRate": 0.1, "discountUnit": "amount", "issuingBranchId": shop.first,
         "branchId": shop.first, "collectionMethod": "pickup",

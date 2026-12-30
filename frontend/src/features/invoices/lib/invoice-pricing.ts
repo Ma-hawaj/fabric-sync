@@ -3,6 +3,7 @@ import type {
   InvoiceGiftCardDraft,
   InvoiceCustomerDraft,
   InvoiceFormValues,
+  InvoiceMaterialDraft,
   InvoiceOrderDraft,
   InvoiceProductDraft,
   NumberInput,
@@ -52,8 +53,7 @@ export function computeUrgentCharges(
   )
 }
 
-// Retail products and direct material sales are priced per unit. Round each
-// line before adding it to the invoice, matching the stored backend total.
+// Retail products are priced per unit. Round each line before adding it to the invoice, matching the stored backend total.
 // The unit price is gross (VAT included), like an order price.
 export function computeProductLineTotal(
   line: Pick<InvoiceProductDraft, 'quantity' | 'unitPrice'>,
@@ -62,6 +62,15 @@ export function computeProductLineTotal(
   const unitPrice = typeof line.unitPrice === 'number' ? line.unitPrice : 0
   return quantity > 0 && unitPrice > 0
     ? Math.round(quantity * unitPrice * 100) / 100
+    : 0
+}
+
+// A direct material sale is entered as one price for the whole quantity.
+export function computeMaterialLineTotal(
+  line: Pick<InvoiceMaterialDraft, 'lineTotal'>,
+): number {
+  return typeof line.lineTotal === 'number' && line.lineTotal > 0
+    ? line.lineTotal
     : 0
 }
 
@@ -223,10 +232,15 @@ export function computeDraftTotals(
         ),
       computePackageTotal(values.packages),
     ),
-    productTotal: [...values.products, ...values.materials].reduce(
-      (sum, line) => sum + computeProductLineTotal(line),
-      0,
-    ),
+    productTotal:
+      values.products.reduce(
+        (sum, line) => sum + computeProductLineTotal(line),
+        0,
+      ) +
+      values.materials.reduce(
+        (sum, line) => sum + computeMaterialLineTotal(line),
+        0,
+      ),
     giftCardSales: values.giftCards.reduce(
       (sum, line) => sum + computeGiftCardLineTotal(line),
       0,

@@ -127,7 +127,8 @@ export interface InvoiceEditMaterialLine {
   branchId: string | null
   branchName: string | null
   quantity: number
-  unitPrice: number
+  /** The price of the whole quantity, VAT included. */
+  lineTotal: number
   stockQuantity: number | null
 }
 

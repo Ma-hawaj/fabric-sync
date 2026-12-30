@@ -13,3 +13,6 @@ pub(crate) mod service;
 pub(crate) mod types;
 
 pub use routes::router;
+
+#[cfg(test)]
+mod product_repair_tests;

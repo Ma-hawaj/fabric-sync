@@ -849,10 +849,10 @@ fn diff_materials(
         );
         change(
             changes,
-            format!("{path}.unitPrice"),
-            "Unit price",
-            num(line.unit_price).as_deref(),
-            num(updated.unit_price).as_deref(),
+            format!("{path}.lineTotal"),
+            "Total price",
+            num(line.line_total).as_deref(),
+            num(updated.line_total).as_deref(),
         );
         change(
             changes,

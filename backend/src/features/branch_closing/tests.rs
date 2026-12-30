@@ -209,7 +209,6 @@ async fn repair_payments_are_reported_apart_from_sales(db: PgPool) {
         test_support::repair(&shop.db, shop.order, "Shorten sleeve", 15.0, "completed").await;
     orders::receive_repair(
         &shop.state,
-        shop.order,
         repair,
         &test_support::paid(&[(15.0, PaymentType::Card)]),
         Some(shop.other),

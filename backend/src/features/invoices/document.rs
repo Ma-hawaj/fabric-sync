@@ -25,7 +25,7 @@ use crate::{
 
 use super::{
     designs, service,
-    types::{InvoiceDetail, InvoiceParty, OrderDesignValues},
+    types::{InvoiceDetail, InvoiceDetailLine, InvoiceLineKind, InvoiceParty, OrderDesignValues},
 };
 
 /// The copy of the template compiled into the binary, used unless
@@ -417,10 +417,7 @@ fn formatted_amounts(detail: &InvoiceDetail) -> std::collections::BTreeMap<Strin
     );
 
     for (index, line) in detail.lines.iter().enumerate() {
-        amounts.insert(
-            format!("line{index}UnitPrice"),
-            format_amount(line.unit_price),
-        );
+        amounts.insert(format!("line{index}UnitPrice"), unit_price_amount(line));
         amounts.insert(format!("line{index}Total"), format_amount(line.line_total));
         amounts.insert(
             format!("line{index}UrgentCharge"),
@@ -442,8 +439,29 @@ fn formatted_amounts(detail: &InvoiceDetail) -> std::collections::BTreeMap<Strin
     amounts
 }
 
+/// A direct material sale is priced for the whole quantity, so its derived
+/// unit price is left blank when it doesn't multiply back to the line total.
+fn unit_price_amount(line: &InvoiceDetailLine) -> String {
+    let exact = (line.quantity * line.unit_price - line.line_total).abs() < 1e-6;
+    if matches!(line.kind, InvoiceLineKind::Material) && !exact {
+        return String::new();
+    }
+    format_amount(line.unit_price)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_material_unit_price_prints_only_when_it_multiplies_out() {
+        let mut line = customer_line("Ali", "33000000");
+        assert_eq!(unit_price_amount(&line), "20.000");
+        line.kind = InvoiceLineKind::Material;
+        (line.quantity, line.unit_price, line.line_total) = (2.5, 11.0, 27.5);
+        assert_eq!(unit_price_amount(&line), "11.000");
+        (line.quantity, line.unit_price, line.line_total) = (3.0, 3.33, 10.0);
+        assert_eq!(unit_price_amount(&line), "");
+    }
+
     #[test]
     fn vat_percent_keeps_fractional_rates() {
         assert_eq!(super::format_vat_percent(0.1), "10");
@@ -460,6 +478,7 @@ mod tests {
         use super::super::types::{InvoiceDetailLine, InvoiceLineKind, InvoiceParty};
         InvoiceDetailLine {
             kind: InvoiceLineKind::Order,
+            item_id: None,
             order_id: Some(uuid::Uuid::nil()),
             package_id: None,
             description: "Cotton".to_string(),

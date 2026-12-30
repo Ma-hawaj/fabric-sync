@@ -675,7 +675,11 @@ function RepairRow({ repair, today }: { repair: RepairListItem; today: Date }) {
   return (
     <TableRow>
       <TableCell>
-        <OrderCell id={repair.orderId} number={repair.orderNumber} />
+        {repair.orderId !== null && repair.orderNumber !== null ? (
+          <OrderCell id={repair.orderId} number={repair.orderNumber} />
+        ) : (
+          <span className="text-muted-foreground">Premade</span>
+        )}
       </TableCell>
       <TableCell className="max-w-44">
         <CustomerLink
@@ -685,7 +689,7 @@ function RepairRow({ repair, today }: { repair: RepairListItem; today: Date }) {
           {repair.customerName}
         </CustomerLink>
         <span className="block truncate text-xs text-muted-foreground">
-          {repair.material}
+          {repair.garment}
         </span>
       </TableCell>
       <TableCell className="max-w-48">

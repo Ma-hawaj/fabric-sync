@@ -202,7 +202,7 @@ async fn repair_source(
     let card = ready_image::ReadyCard::new(
         vec![repair.name.clone()],
         repair.measurement.clone().into_iter().collect(),
-        format!("ORD-{}", repair.order_number),
+        repair.reference.clone(),
         format!("{} BHD", crate::document::format_amount(repair.balance)),
         crate::document::format_date(&completed_at.with_timezone(&state.timezone()?).date_naive()),
     );
@@ -217,7 +217,7 @@ async fn repair_source(
         snapshot: Snapshot {
             repair_id: Some(repair_id),
             invoice_number: Some(repair.invoice_number),
-            invoice_kind: None,
+            invoice_kind: Some(repair.invoice_kind.clone()),
             partial_readiness: None,
             source_hash,
             revision,

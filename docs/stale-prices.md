@@ -4,11 +4,11 @@ Staff can open the invoice form, take a few minutes with the customer, and save.
 
 ## What is protected today
 
-| Price                              | Where it comes from on save      | Stale-price check                                                                                                                    |
-| ---------------------------------- | -------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| VAT rate                           | `VAT_RATE`                       | Yes. The form sends `expectedVatRate`; a mismatch is a 409 ("VAT rate has changed…").                                                |
-| Delivery charge                    | `DELIVERY_CHARGE`                | Yes. The form sends `expectedDeliveryCharge` (see [delivery-pricing.md](delivery-pricing.md)).                                       |
-| Retail products and material lines | The `unitPrice` the form submits | Not needed. The list price only prefills the form, and the backend saves the submitted price, so the invoice matches what staff saw. |
+| Price                              | Where it comes from on save                                            | Stale-price check                                                                                                                    |
+| ---------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| VAT rate                           | `VAT_RATE`                                                             | Yes. The form sends `expectedVatRate`; a mismatch is a 409 ("VAT rate has changed…").                                                |
+| Delivery charge                    | `DELIVERY_CHARGE`                                                      | Yes. The form sends `expectedDeliveryCharge` (see [delivery-pricing.md](delivery-pricing.md)).                                       |
+| Retail products and material lines | The `unitPrice` (products) or `lineTotal` (materials) the form submits | Not needed. The list price only prefills the form, and the backend saves the submitted price, so the invoice matches what staff saw. |
 
 ## What is not protected
 

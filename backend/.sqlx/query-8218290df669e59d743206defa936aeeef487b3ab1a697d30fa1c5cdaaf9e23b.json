@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT id FROM invoice_items\n        WHERE invoice_package_id = $1 AND product_id = $2\n        ORDER BY (branch_id IS NOT DISTINCT FROM $3) DESC, quantity DESC, id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8218290df669e59d743206defa936aeeef487b3ab1a697d30fa1c5cdaaf9e23b"
+}
