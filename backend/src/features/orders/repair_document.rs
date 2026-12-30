@@ -18,10 +18,7 @@ use crate::{
     state::AppState,
 };
 
-use super::{
-    document, repository, service,
-    types::{OrderDetail, OrderRepair},
-};
+use super::{document, repository, service, types::RepairListItem};
 
 /// The copy of the template compiled into the binary, used unless
 /// `INVOICE_TEMPLATE_DIR` points somewhere else (all documents live in the
@@ -211,53 +208,71 @@ fn environment(branding: &InvoiceBranding) -> Result<Environment<'static>, AppEr
 
 pub async fn render_repair_document(
     state: &AppState,
-    order_id: uuid::Uuid,
     repair_id: uuid::Uuid,
 ) -> Result<String, AppError> {
-    if !repository::repair_belongs_to_order(state, repair_id, order_id).await? {
-        return Err(AppError::NotFound(format!(
-            "repair {repair_id} not found on order {order_id}"
-        )));
-    }
-
-    let detail = service::get_order(state, order_id).await?;
-    let repair = detail
-        .order
-        .repairs
-        .iter()
-        .find(|repair| repair.id == repair_id)
-        .cloned()
+    let repair = repository::get_repair(state, repair_id)
+        .await?
         .ok_or_else(|| AppError::NotFound(format!("repair {repair_id} not found")))?;
 
+    // A tailored garment was cut to a snapshot the fix is compared with. A
+    // premade product was cut to nobody's measurements, so there is no before.
+    let original = match repair.order_id {
+        Some(order_id) => Some(service::get_order(state, order_id).await?.measurement),
+        None => None,
+    };
     let fixed = match repair.fixed_measurement_id {
         Some(id) => crate::features::customers::repository::get_measurement(state, id).await?,
         None => None,
     };
+    // The slip always carries measurements: a premade product booked in
+    // without any shows the customer's latest record.
+    let on_file = match (&original, &fixed) {
+        (None, None) => {
+            crate::features::customers::repository::latest_customer_measurement(
+                state,
+                repair.customer_id,
+            )
+            .await?
+        }
+        _ => None,
+    };
 
     render_slip(
-        &detail,
         &repair,
+        original.as_ref(),
         fixed.as_ref(),
+        on_file.as_ref(),
         state.invoice_branding(),
         state.timezone()?,
     )
 }
 
 fn render_slip(
-    detail: &OrderDetail,
-    repair: &OrderRepair,
+    repair: &RepairListItem,
+    original: Option<&Measurement>,
     fixed: Option<&Measurement>,
+    on_file: Option<&Measurement>,
     branding: &InvoiceBranding,
     timezone: chrono_tz::Tz,
 ) -> Result<String, AppError> {
-    let changes = measurement_changes(&detail.measurement, fixed);
+    let changes = original.map_or_else(Vec::new, |before| measurement_changes(before, fixed));
     let by_field: BTreeMap<_, _> = changes
         .iter()
         .map(|change| (change.field, change))
         .collect();
-    let off_sheet: Vec<_> = changes
+    let drawn = fixed.or(original).or(on_file);
+    // Every recorded value the drawing has no slot for still has to reach the
+    // workshop, changed or not.
+    let recorded = measurement_changes(&Measurement::default(), drawn);
+    let off_sheet_changes: Vec<_> = changes
         .iter()
         .filter(|change| !document::has_thobe_slot(change.field))
+        .collect();
+    let off_sheet_values: Vec<_> = recorded
+        .iter()
+        .filter(|value| {
+            !document::has_thobe_slot(value.field) && !by_field.contains_key(value.field)
+        })
         .collect();
 
     let env = environment(branding)?;
@@ -265,7 +280,6 @@ fn render_slip(
 
     Ok(template.render(context! {
         repair => minijinja::Value::from_serialize(repair),
-        order => minijinja::Value::from_serialize(detail),
         company => minijinja::Value::from_serialize(branding),
         reported_on => repair.reported_on.to_string(),
         completed_at => repair
@@ -278,9 +292,12 @@ fn render_slip(
             .map(|value| format_datetime(value, timezone)),
         measurement_changes => minijinja::Value::from_serialize(&changes),
         thob_changes => minijinja::Value::from_serialize(&by_field),
-        off_sheet_changes => minijinja::Value::from_serialize(&off_sheet),
-        thob_values => document::formatted_measurement(fixed.unwrap_or(&detail.measurement)),
+        off_sheet_changes => minijinja::Value::from_serialize(&off_sheet_changes),
+        off_sheet_values => minijinja::Value::from_serialize(&off_sheet_values),
+        thob_values => drawn.map(document::formatted_measurement),
+        on_file_date => on_file.map(|m| m.date.to_string()),
         has_fix => fixed.is_some(),
+        is_premade => original.is_none(),
         ..document::thobe_drawing()
     })?)
 }
@@ -367,11 +384,29 @@ mod tests {
         assert!(measurement_changes(&before, Some(&after)).is_empty());
     }
 
-    fn slip(before: Measurement, after: Option<Measurement>) -> String {
-        let repair = OrderRepair {
+    fn slip(before: Option<Measurement>, after: Option<Measurement>) -> String {
+        slip_with(before, after, None)
+    }
+
+    fn slip_with(
+        before: Option<Measurement>,
+        after: Option<Measurement>,
+        on_file: Option<Measurement>,
+    ) -> String {
+        let repair = RepairListItem {
             id: Uuid::nil(),
+            order_id: before.as_ref().map(|_| Uuid::nil()),
+            order_number: before.as_ref().map(|_| 12),
+            product_item_id: before.is_none().then(Uuid::nil),
             invoice_id: Uuid::nil(),
-            invoice_number: 4,
+            invoice_number: 7,
+            repair_invoice_id: Uuid::nil(),
+            repair_invoice_number: 4,
+            pickup_invoice_id: Uuid::nil(),
+            customer_id: Uuid::nil(),
+            customer_name: "Ali".into(),
+            customer_mobile: "39001234".into(),
+            garment: "White Thobe L".into(),
             reason: "Too tight".into(),
             reported_on: NaiveDate::from_ymd_opt(2026, 8, 1).unwrap(),
             charge: 0.0,
@@ -383,11 +418,6 @@ mod tests {
             received_at: None,
             fixed_measurement_id: after.as_ref().map(|m| m.id),
             notes: None,
-        };
-        let detail = OrderDetail {
-            order: document::services_order(),
-            invoice_number: 7,
-            measurement: before,
         };
         let branding = InvoiceBranding {
             name_en: "Fabric Sync".into(),
@@ -402,9 +432,10 @@ mod tests {
             template_dir: None,
         };
         render_slip(
-            &detail,
             &repair,
+            before.as_ref(),
             after.as_ref(),
+            on_file.as_ref(),
             &branding,
             chrono_tz::Asia::Bahrain,
         )
@@ -416,7 +447,7 @@ mod tests {
         let before = measurement(Some(108.0), Some(96.0));
         let mut after = measurement(Some(110.0), Some(96.0));
         after.hip = Some(50.0);
-        let html = slip(before, Some(after));
+        let html = slip(Some(before), Some(after));
 
         assert_eq!(html.matches("<svg ").count(), 1);
         assert!(!html.contains("<table"));
@@ -433,7 +464,7 @@ mod tests {
     #[test]
     fn a_cleared_measurement_still_shows_on_the_diagram() {
         let html = slip(
-            measurement(Some(108.0), None),
+            Some(measurement(Some(108.0), None)),
             Some(measurement(None, None)),
         );
         assert!(html.contains(r#"class="thob-before">108</text>"#));
@@ -445,7 +476,7 @@ mod tests {
         let before = measurement(Some(108.0), None);
         let mut after = before.clone();
         after.mobile_pocket_length_by_width = Some("6 <x> 4".into());
-        let html = slip(before, Some(after));
+        let html = slip(Some(before), Some(after));
 
         assert!(html.contains("Mobile Pocket L×W"));
         assert!(html.contains("6 &lt;x&gt; 4"));
@@ -454,9 +485,53 @@ mod tests {
 
     #[test]
     fn without_a_fix_the_original_measurements_are_drawn() {
-        let html = slip(measurement(Some(108.0), None), None);
+        let html = slip(Some(measurement(Some(108.0), None)), None);
         assert!(html.contains("No measurement changes recorded"));
         assert!(html.contains(r#"class="thob-value">108</text>"#));
         assert!(!html.contains(r#"class="thob-before">"#));
+    }
+
+    #[test]
+    fn a_premade_product_shows_its_name_and_the_measurements_to_fit_plainly() {
+        let mut target = measurement(Some(110.0), None);
+        target.mobile_pocket_length_by_width = Some("6 x 4".into());
+        let html = slip(None, Some(target));
+        assert!(html.contains("White Thobe L"));
+        assert!(!html.contains("ORD-"));
+        assert!(html.contains(r#"class="thob-value">110</text>"#));
+        assert!(html.contains("6 x 4"));
+        // It was cut to nobody's measurements: nothing was changed or struck.
+        assert!(!html.contains(r#"class="thob-before">"#));
+        assert!(!html.contains("<s>"));
+    }
+
+    #[test]
+    fn unchanged_values_without_a_slot_are_printed_plainly() {
+        let mut before = measurement(Some(108.0), None);
+        before.mobile_pocket_length_by_width = Some("6 x 4".into());
+        let mut after = before.clone();
+        after.chest = Some(110.0);
+        for html in [
+            slip(Some(before.clone()), None),
+            slip(Some(before), Some(after)),
+        ] {
+            assert!(html.contains("Mobile Pocket L×W: <bdi>6 x 4</bdi>"));
+        }
+    }
+
+    #[test]
+    fn a_premade_product_without_its_own_measurements_shows_the_ones_on_file() {
+        let html = slip_with(None, None, Some(measurement(Some(108.0), None)));
+        assert!(html.contains(r#"class="thob-value">108</text>"#));
+        assert!(html.contains("recorded on 2026-07-01"));
+        assert!(!html.contains("Fit to these measurements"));
+    }
+
+    #[test]
+    fn a_customer_never_measured_gets_a_note_instead_of_a_drawing() {
+        let html = slip(None, None);
+        assert!(html.contains("Too tight"));
+        assert!(html.contains("No measurements on file for this customer."));
+        assert_eq!(html.matches("<svg ").count(), 0);
     }
 }

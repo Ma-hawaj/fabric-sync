@@ -5,8 +5,10 @@ use uuid::Uuid;
 
 #[derive(serde::Serialize, sqlx::FromRow)]
 pub struct RepairReadyContext {
-    pub order_number: i64,
+    /// `ORD-7` for a tailored order, `REP-3` for a premade product.
+    pub reference: String,
     pub invoice_number: i64,
+    pub invoice_kind: String,
     pub status: String,
     pub outcome: String,
     pub completed_at: Option<chrono::DateTime<chrono::Utc>>,
@@ -25,17 +27,16 @@ pub async fn repair_ready_context(
     repair: Uuid,
 ) -> Result<RepairReadyContext, AppError> {
     sqlx::query_as(
-        "SELECT o.order_number, i.invoice_number, r.status, oc.outcome, r.completed_at,
+        "SELECT g.reference, i.invoice_number, i.kind AS invoice_kind, r.status, g.outcome, r.completed_at,
                 COALESCE((SELECT balance_due::float8 FROM invoice_balances WHERE invoice_id = r.invoice_id), 0)::float8 AS balance,
                 b.name AS branch_name, c.id AS customer_id, c.name, c.mobile_no,
                 c.whatsapp_notifications_enabled AS enabled,
                 readable_measurement_id(c.customer_number, m.measurement_number) AS measurement
          FROM order_repairs r
-         JOIN orders o ON o.id = r.order_id
-         JOIN order_outcomes oc ON oc.order_id = o.id
-         JOIN invoices i ON i.id = o.invoice_id
-         JOIN measurements m ON m.id = o.measurement_id
-         JOIN customers c ON c.id = m.customer_id
+         JOIN repair_garments g ON g.repair_id = r.id
+         JOIN invoices i ON i.id = g.pickup_invoice_id
+         JOIN customers c ON c.id = g.customer_id
+         LEFT JOIN measurements m ON m.id = COALESCE(g.measurement_id, r.fixed_measurement_id)
          LEFT JOIN branch b ON b.id = i.branch_id
          WHERE r.id = $1 AND i.id = $2",
     )

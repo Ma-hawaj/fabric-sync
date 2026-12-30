@@ -1,11 +1,11 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
-import type { Order, RepairStatus } from '../types/orders'
+import type { RepairListItem, RepairStatus } from '../types/orders'
+import { invalidateRepairs } from './invalidate-repairs'
 
 // PATCH accepts any subset, so this serves both the Complete/Cancel actions
 // (which send only `status`) and any later edit of the reason or charge.
 interface UpdateRepairInput {
-  orderId: string
   repairId: string
   reason?: string
   charge?: number
@@ -14,12 +14,11 @@ interface UpdateRepairInput {
 }
 
 async function updateRepair({
-  orderId,
   repairId,
   ...changes
-}: UpdateRepairInput): Promise<Order> {
-  const { data } = await apiClient.patch<Order>(
-    `/orders/${orderId}/repairs/${repairId}`,
+}: UpdateRepairInput): Promise<RepairListItem> {
+  const { data } = await apiClient.patch<RepairListItem>(
+    `/repairs/${repairId}`,
     changes,
   )
   return data
@@ -31,9 +30,7 @@ export function useUpdateRepair() {
   return useMutation({
     mutationFn: updateRepair,
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['orders'] })
-      void queryClient.invalidateQueries({ queryKey: ['invoices'] })
-      void queryClient.invalidateQueries({ queryKey: ['repairs'] })
+      invalidateRepairs(queryClient)
       void queryClient.invalidateQueries({
         queryKey: ['notification-attention'],
       })
