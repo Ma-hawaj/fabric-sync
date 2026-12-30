@@ -7,13 +7,10 @@ import { printHtmlDocument } from '@/lib/print-document'
  * `orders/repair_document.rs`), so the request goes through `apiClient` and
  * carries an Authorization header.
  */
-export async function printRepairDocument(
-  orderId: string,
-  repairId: string,
-): Promise<void> {
+export async function printRepairDocument(repairId: string): Promise<void> {
   await printHtmlDocument(async () => {
     const { data: html } = await apiClient.get<string>(
-      `/orders/${orderId}/repairs/${repairId}/document`,
+      `/repairs/${repairId}/document`,
       { responseType: 'text' },
     )
     return html

@@ -12,6 +12,7 @@ import { ApiError } from '@/lib/api'
 import { CURRENCY } from '@/lib/currency'
 import { SplitPaymentFields } from '@/features/invoices/components/split-payment-fields'
 import { useSplitPayments } from '@/features/invoices/hooks/use-split-payments'
+import { repairGarmentLabel } from '../lib/order-tracking'
 import { useReceiveRepair } from '../hooks/use-receive-repair'
 import type { RepairListItem } from '../types/orders'
 
@@ -44,7 +45,6 @@ export function ReceiveRepairDialog({
     if (!repair || !canConfirm) return
 
     const pending = receiveRepair.mutateAsync({
-      orderId: repair.orderId,
       repairId: repair.id,
       payments: payments.payments,
     })
@@ -79,7 +79,7 @@ export function ReceiveRepairDialog({
             <DialogHeader>
               <DialogTitle>Mark as Collected</DialogTitle>
               <DialogDescription>
-                {repair.customerName} — ORD-{repair.orderNumber} ·{' '}
+                {repair.customerName} — {repairGarmentLabel(repair)} ·{' '}
                 {repair.reason}
               </DialogDescription>
             </DialogHeader>

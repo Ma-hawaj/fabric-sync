@@ -504,13 +504,16 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
     id: item.id,
     orderId: order.id,
     orderNumber: order.orderNumber,
+    productItemId: null,
     invoiceId: order.invoiceId,
     invoiceNumber: order.invoiceNumber,
+    pickupInvoiceId: order.invoiceId,
     repairInvoiceId: item.invoiceId,
     repairInvoiceNumber: item.invoiceNumber,
+    customerId: order.customerId,
     customerName: order.customerName,
     customerMobile: order.customerMobile,
-    material: order.material,
+    garment: order.material,
     reason: item.reason,
     reportedOn: item.reportedOn,
     charge: item.charge,
@@ -526,7 +529,6 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
 
   const setStatus = async (status: OrderRepair['status']) => {
     const pending = updateRepair.mutateAsync({
-      orderId: order.id,
       repairId: repair.id,
       status,
     })
@@ -545,7 +547,7 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
 
   const handlePrintSlip = () => {
     setIsPrinting(true)
-    const pending = printRepairDocument(order.id, repair.id).finally(() =>
+    const pending = printRepairDocument(repair.id).finally(() =>
       setIsPrinting(false),
     )
     toast.promise(pending, {
@@ -651,10 +653,7 @@ function RepairCard({ order, repair }: { order: Order; repair: OrderRepair }) {
           </PermissionGuard>
         )}
         {repair.status === 'completed' && (
-          <PermissionGuard
-            method="POST"
-            path="/orders/:id/repairs/:repairId/receive"
-          >
+          <PermissionGuard method="POST" path="/repairs/:repairId/receive">
             <Button
               size="sm"
               variant="ghost"

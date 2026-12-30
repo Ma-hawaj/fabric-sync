@@ -4,7 +4,6 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { CURRENCY } from '@/lib/currency'
 import { useOrder } from '../hooks/use-order'
-import type { OrderDetail } from '../types/orders'
 
 /** What staff have entered for one garment of the repair visit. */
 export interface GarmentDraft {
@@ -20,8 +19,8 @@ export const EMPTY_GARMENT: GarmentDraft = {
 }
 
 interface GarmentCardProps {
-  /** Loaded order; `undefined` while its detail is still being fetched. */
-  order: OrderDetail | undefined
+  /** Identifies the garment; `undefined` while an order is still being fetched. */
+  garmentId: string | undefined
   /** Set when the order's details could not be loaded. */
   loadError?: { retry: () => void }
   title: string
@@ -35,7 +34,7 @@ interface GarmentCardProps {
 
 /** One garment's repair details — identical for every garment in the visit. */
 export function RepairGarmentCard({
-  order,
+  garmentId,
   loadError,
   title,
   draft,
@@ -44,7 +43,7 @@ export function RepairGarmentCard({
   removeLabel = 'Remove',
   disabled,
 }: GarmentCardProps) {
-  const id = (name: string) => `repair-${order?.id ?? title}-${name}`
+  const id = (name: string) => `repair-${garmentId ?? title}-${name}`
 
   return (
     <div className="space-y-3 rounded-xl border p-4">
@@ -62,14 +61,14 @@ export function RepairGarmentCard({
           </Button>
         )}
       </div>
-      {!order && loadError ? (
+      {!garmentId && loadError ? (
         <div role="alert" className="space-y-2 text-sm text-destructive">
           <p>Could not load this order. Remove it or try again.</p>
           <Button type="button" variant="outline" onClick={loadError.retry}>
             Retry
           </Button>
         </div>
-      ) : !order ? (
+      ) : !garmentId ? (
         <p role="status" className="text-sm text-muted-foreground">
           Loading order details...
         </p>
@@ -115,15 +114,15 @@ export function RepairGarmentCard({
   )
 }
 
-/** A garment added to the visit: fetches its own order detail. */
-export function ExtraGarmentCard(
-  props: Omit<GarmentCardProps, 'order'> & { orderId: string },
+/** A tailored garment added to the visit: fetches its own order detail. */
+export function ExtraOrderCard(
+  props: Omit<GarmentCardProps, 'garmentId'> & { orderId: string },
 ) {
   const { data, isError, refetch } = useOrder(props.orderId)
   return (
     <RepairGarmentCard
       {...props}
-      order={data}
+      garmentId={data?.id}
       loadError={isError ? { retry: () => void refetch() } : undefined}
     />
   )

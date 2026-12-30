@@ -8,12 +8,14 @@ import {
 } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LogRepairDialog } from './log-repair-dialog'
-import type { OrderDetail } from '../types/orders'
+import type { OrderDetail, SoldProduct } from '../types/orders'
 
 const { mutateAsync } = vi.hoisted(() => ({ mutateAsync: vi.fn() }))
 vi.mock('../hooks/use-create-repair', () => ({
   useCreateRepair: () => ({ mutateAsync, isPending: false }),
 }))
+const { useCustomer } = vi.hoisted(() => ({ useCustomer: vi.fn() }))
+vi.mock('@/features/customers/hooks/use-customer', () => ({ useCustomer }))
 vi.mock('sonner', () => ({ toast: { promise: vi.fn() } }))
 vi.mock('@/features/notifications/notification-dialog', () => ({
   NotificationDialog: ({
@@ -41,6 +43,8 @@ const { defaultBranch } = vi.hoisted(() => ({
 vi.mock('@/features/locations/hooks/use-default-location', () => ({
   useApplicableDefaultLocation: defaultBranch,
 }))
+// The row the "add another garment" pickers hand back when one is picked.
+const { extraGarment } = vi.hoisted(() => ({ extraGarment: vi.fn() }))
 // The branch picker searches the server; here it is a plain select over the
 // branches the dialog could start from or be switched to.
 vi.mock('@/components/form/async-combobox', () => ({
@@ -48,15 +52,23 @@ vi.mock('@/components/form/async-combobox', () => ({
     id,
     value,
     onValueChange,
+    onSelectRow,
+    filters,
   }: {
     id: string
+    filters?: unknown
     value: string | null
     onValueChange: (value: string | null) => void
+    onSelectRow?: (row: unknown) => void
   }) => (
     <select
       id={id}
+      data-filters={JSON.stringify(filters)}
       value={value ?? ''}
-      onChange={(event) => onValueChange(event.target.value || null)}
+      onChange={(event) => {
+        onValueChange(event.target.value || null)
+        onSelectRow?.(extraGarment())
+      }}
     >
       <option value="" />
       <option value="branch-original">Original</option>
@@ -68,6 +80,7 @@ vi.mock('@/components/form/async-combobox', () => ({
 
 const order = {
   id: 'order-1',
+  customerId: 'customer-1',
   customerName: 'Test customer',
   material: 'Cotton',
   collectionMethod: 'pickup',
@@ -87,6 +100,9 @@ afterEach(cleanup)
 beforeEach(() => {
   mutateAsync.mockReset()
   mutateAsync.mockResolvedValue({ invoiceId: '' })
+  useCustomer.mockReset()
+  useCustomer.mockReturnValue({ data: undefined, isError: false })
+  extraGarment.mockReset()
   defaultBranch.mockReset()
   defaultBranch.mockReturnValue(null)
 })
@@ -234,5 +250,180 @@ describe('LogRepairDialog', () => {
       target: { value: 'branch-desk' },
     })
     expect(submit.disabled).toBe(false)
+  })
+})
+
+const product: SoldProduct = {
+  id: 'item-1',
+  invoiceId: 'sale-1',
+  invoiceNumber: 12,
+  invoiceDate: '2026-12-01T10:00:00Z',
+  productName: 'Black Bisht',
+  quantity: 1,
+  available: 1,
+  customers: [
+    { customerId: 'customer-1', name: 'Ali Hasan', mobileNo: '39001234' },
+  ],
+  branchId: 'branch-original',
+  branchName: 'Original',
+}
+
+describe('LogRepairDialog for a premade item', () => {
+  it('books it free against its sale line, where it was sold', async () => {
+    render(<LogRepairDialog product={product} onOpenChange={vi.fn()} />)
+    expect(screen.getByText('Black Bisht · INV-12')).toBeTruthy()
+    enterReason()
+    fireEvent.click(screen.getByRole('button', { name: 'Log Repair' }))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
+    expect(mutateAsync).toHaveBeenCalledWith({
+      items: [
+        {
+          productItemId: 'item-1',
+          reason: 'Adjust chest',
+          charge: 0,
+          notes: undefined,
+          measurement: undefined,
+        },
+      ],
+      amountPaid: 0,
+      paymentType: undefined,
+      branchId: 'branch-original',
+      customerId: 'customer-1',
+    })
+  })
+
+  it("starts optional measurements from the customer's latest visit", async () => {
+    useCustomer.mockReturnValue({
+      data: {
+        id: 'customer-1',
+        measurements: [
+          { ...order.measurement, id: 'latest', chest: 46 },
+          order.measurement,
+        ],
+      },
+      isError: false,
+    })
+    render(<LogRepairDialog product={product} onOpenChange={vi.fn()} />)
+    enterReason()
+    fireEvent.click(screen.getByRole('radio', { name: 'Add measurements' }))
+    const chest = screen.getByLabelText<HTMLInputElement>('Chest')
+    expect(chest.value).toBe('46')
+    fireEvent.change(chest, { target: { value: '45' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Log Repair' }))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
+    expect(mutateAsync.mock.calls[0][0].items[0].measurement.chest).toBe(45)
+  })
+
+  it('sends the measurements with every premade piece of the visit', async () => {
+    useCustomer.mockReturnValue({
+      data: { id: 'customer-1', measurements: [order.measurement] },
+      isError: false,
+    })
+    const pair = { ...product, quantity: 2, available: 2 }
+    extraGarment.mockReturnValue(pair)
+    render(<LogRepairDialog product={pair} onOpenChange={vi.fn()} />)
+    fireEvent.change(screen.getByLabelText('Add a premade item'), {
+      target: { value: 'branch-other' },
+    })
+    for (const reason of screen.getAllByLabelText('Reason'))
+      fireEvent.change(reason, { target: { value: 'Shorten' } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Add measurements' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Log Repair' }))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
+    const { items } = mutateAsync.mock.calls[0][0]
+    expect(items).toHaveLength(2)
+    expect(items[0].measurement.chest).toBe(42)
+    expect(items[1].measurement).toEqual(items[0].measurement)
+  })
+
+  it("adds a walk-in sale to the visit but not someone else's", () => {
+    const named = (customerId: string, name: string) => ({
+      ...product,
+      id: `item-${customerId}`,
+      productName: `Item of ${name}`,
+      customers: [{ customerId, name, mobileNo: '39001234' }],
+    })
+    render(<LogRepairDialog product={product} onOpenChange={vi.fn()} />)
+    const add = (row: SoldProduct, choice: string) => {
+      extraGarment.mockReturnValue(row)
+      fireEvent.change(screen.getByLabelText('Add a premade item'), {
+        target: { value: choice },
+      })
+    }
+    expect(
+      JSON.parse(screen.getByLabelText('Add a premade item').dataset.filters!),
+    ).toEqual([
+      {
+        id: 'repairableFor',
+        value: ['customer-1', 'walk-in'],
+        variant: 'multiSelect',
+        operator: 'inArray',
+      },
+    ])
+    add(named('customer-2', 'Ali Hasan Saleh'), 'branch-other')
+    expect(screen.getAllByLabelText('Reason')).toHaveLength(1)
+    add(named('customer-1', 'Ali Hasan'), 'branch-desk')
+    expect(screen.getAllByLabelText('Reason')).toHaveLength(2)
+    add({ ...product, id: 'item-walk-in', customers: [] }, 'branch-original')
+    expect(screen.getAllByLabelText('Reason')).toHaveLength(3)
+  })
+
+  it('waits for the measurements to load before they can be saved', () => {
+    render(<LogRepairDialog product={product} onOpenChange={vi.fn()} />)
+    enterReason()
+    fireEvent.click(screen.getByRole('radio', { name: 'Add measurements' }))
+    expect(screen.getByText('Loading measurements...')).toBeTruthy()
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Log Repair' })
+        .disabled,
+    ).toBe(true)
+  })
+
+  it('needs a customer when the sale was a walk-in', () => {
+    render(
+      <LogRepairDialog
+        product={{ ...product, customers: [] }}
+        onOpenChange={vi.fn()}
+      />,
+    )
+    enterReason()
+    expect(screen.getByLabelText('Customer')).toBeTruthy()
+    expect(screen.getByText(/walk-in sale/)).toBeTruthy()
+    expect(
+      screen.getByRole<HTMLButtonElement>('button', { name: 'Log Repair' })
+        .disabled,
+    ).toBe(true)
+  })
+
+  it('asks whose item it is when the sale names several customers', async () => {
+    render(
+      <LogRepairDialog
+        product={{
+          ...product,
+          customers: [
+            ...product.customers,
+            {
+              customerId: 'customer-2',
+              name: 'Omar Saleh',
+              mobileNo: '39005678',
+            },
+          ],
+        }}
+        onOpenChange={vi.fn()}
+      />,
+    )
+    enterReason()
+    fireEvent.click(document.getElementById('repair-customer') as HTMLElement)
+    const omar = await screen.findByRole('option', { name: /Omar Saleh/ })
+    fireEvent.pointerDown(omar, { pointerType: 'mouse' })
+    fireEvent.click(omar)
+    const submit = screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Log Repair',
+      hidden: true,
+    })
+    await waitFor(() => expect(submit.disabled).toBe(false))
+    fireEvent.click(submit)
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
+    expect(mutateAsync.mock.calls[0][0].customerId).toBe('customer-2')
   })
 })

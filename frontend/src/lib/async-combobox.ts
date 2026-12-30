@@ -25,7 +25,7 @@ export type SearchField =
 /** A static filter attached to every request, e.g. only stock-holding rows. */
 export interface PickerFilter {
   id: string
-  value: string | boolean | number
+  value: string | boolean | number | readonly string[]
   variant: string
   operator: string
 }

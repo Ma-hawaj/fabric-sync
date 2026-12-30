@@ -70,10 +70,17 @@ const repair = {
   orderNumber: 77,
   customerId: 'customer-9',
   customerName: 'Hamad Saleh',
-  material: 'Toyobo White',
+  garment: 'Toyobo White',
   reason: 'Shorten sleeves',
   reportedOn: '2026-12-01',
   status: 'in_progress',
+}
+const premadeRepair = {
+  ...repair,
+  id: 'repair-2',
+  orderId: null,
+  orderNumber: null,
+  garment: 'White Thobe L',
 }
 let lateDelay: Promise<void> | null = null
 
@@ -86,7 +93,9 @@ vi.mocked(apiClient.get).mockImplementation(async (url: string) => {
   const rules = JSON.parse(searchParams.get('filters') ?? '[]') as Rule[]
   if (pathname === '/repairs') {
     lastRepairRules = rules
-    const rows = rules.some((rule) => rule.id === 'reportedOn') ? [repair] : []
+    const rows = rules.some((rule) => rule.id === 'reportedOn')
+      ? [repair, premadeRepair]
+      : []
     return { data: { ...listResponse(rows), total: rows.length } }
   }
   if (lateDelay && rules.some((rule) => rule.id === 'invoiceDate')) {
@@ -209,8 +218,11 @@ describe('production dashboard', () => {
       .getByRole('heading', { name: /repairs waiting too long/i })
       .closest('section')!
     expect(await within(repairs).findByText('ORD-77')).toBeTruthy()
-    expect(within(repairs).getByText('Shorten sleeves')).toBeTruthy()
-    expect(within(repairs).getByText('In progress')).toBeTruthy()
+    // A premade item has no order number, so it goes by its name.
+    expect(within(repairs).getByText('Premade')).toBeTruthy()
+    expect(within(repairs).getByText('White Thobe L')).toBeTruthy()
+    expect(within(repairs).getAllByText('Shorten sleeves')).toHaveLength(2)
+    expect(within(repairs).getAllByText('In progress')).toHaveLength(2)
     expect(within(repairs).getByText(/more than 5 days ago/)).toBeTruthy()
     expect(lastRepairRules.map((rule) => rule.id)).toEqual([
       'reportedOn',

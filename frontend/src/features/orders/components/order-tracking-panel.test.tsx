@@ -75,7 +75,6 @@ describe('repair ready notification', () => {
       ),
     )
     expect(mutateAsync).toHaveBeenCalledWith({
-      orderId: 'order-1',
       repairId: 'repair-1',
       status: 'completed',
     })

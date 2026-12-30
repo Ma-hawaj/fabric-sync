@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE order_repairs r SET product_item_id = target.id\n            FROM invoice_items target\n            WHERE r.id = $1 AND target.id = (\n                SELECT ii.id FROM invoice_items ii\n                WHERE ii.id = ANY($2) AND ii.product_id = $3\n                    AND (\n                        r.status NOT IN ('open', 'in_progress', 'completed')\n                        OR ii.quantity >= 1 + (\n                            SELECT count(*) FROM order_repairs other\n                            WHERE other.product_item_id = ii.id\n                                AND other.status IN ('open', 'in_progress', 'completed')\n                        )\n                    )\n                ORDER BY array_position($2, ii.id) LIMIT 1\n            )\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6806078bc6251c03219febf3bd6283bb1c7f9ae810f5489757670bc9a7f2a084"
+}
