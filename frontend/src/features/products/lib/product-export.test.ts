@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { Product } from '../types/product'
-import { productExportSheet } from './product-export'
+import { columnsInTable } from '@/lib/export-columns'
+import { getProductColumns } from '../components/product-columns'
+import { PRODUCT_EXPORT_COLUMNS, productExportSheet } from './product-export'
 
 const PRODUCTS: Product[] = [
   {
@@ -33,7 +35,12 @@ const PRODUCTS: Product[] = [
 ]
 
 describe('productExportSheet', () => {
-  const sheet = productExportSheet(PRODUCTS)
+  const tableIds = getProductColumns([], {} as never).map((column) => column.id)
+  // What an untouched table starts the export with.
+  const sheet = productExportSheet(
+    PRODUCTS,
+    columnsInTable(PRODUCT_EXPORT_COLUMNS, tableIds),
+  )
 
   it('names the product, its price and status, then stock by location', () => {
     expect(sheet.columns.map((column) => column.header)).toEqual([
@@ -52,5 +59,39 @@ describe('productExportSheet', () => {
       ['Ghutra', null, 12, 'Inactive', undefined, undefined, 0, false, ''],
     ])
     expect(sheet.highlight).toEqual([true, false])
+  })
+  it('writes only the picked columns', () => {
+    const picked = productExportSheet(PRODUCTS, ['totalQuantity', 'name'])
+    expect(picked.columns.map((column) => column.header)).toEqual([
+      'Product',
+      'Total quantity',
+    ])
+    expect(picked.rows).toEqual([
+      ['Cufflinks', 22],
+      ['Ghutra', 0],
+    ])
+  })
+
+  it("offers a size's family and whether it has its own price", () => {
+    const size = {
+      ...PRODUCTS[0],
+      familyId: 'f1',
+      familyName: 'Studs',
+      priceOverridden: false,
+    }
+    expect(
+      productExportSheet([size, PRODUCTS[1]], ['familyName', 'ownPrice']).rows,
+    ).toEqual([
+      ['Studs', false],
+      [null, null],
+    ])
+  })
+
+  it('offers every column of the table that holds data', () => {
+    const ids = PRODUCT_EXPORT_COLUMNS.map((column) => column.id)
+    expect(tableIds.filter((id) => !ids.includes(id))).toEqual([
+      'expand',
+      'actions',
+    ])
   })
 })

@@ -8,6 +8,11 @@ export interface ExportColumnOption {
   header: string
   /** The dialog's heading it is listed under. */
   group: string
+  /**
+   * The table column that shows this value when it isn't the one named `id`:
+   * a table's Price cell can hold several exported prices.
+   */
+  tableColumn?: string
 }
 
 /** One column a list can be exported with. */
@@ -17,7 +22,10 @@ export interface ExportColumn<T, TContext = void> extends ExportColumnOption {
   value: (row: T, context: TContext) => SheetCell
 }
 
-/** The picked columns as a sheet, always in the order the list declares them. */
+/**
+ * The picked columns as a sheet, always in the order the list declares them.
+ * Columns sharing an id are picked together (one quantity per location).
+ */
 export function pickedColumnsSheet<T, TContext>(
   name: string,
   columns: ExportColumn<T, TContext>[],
@@ -31,6 +39,16 @@ export function pickedColumnsSheet<T, TContext>(
     columns: chosen.map(({ header, kind }) => ({ header, kind })),
     rows: rows.map((row) => chosen.map((column) => column.value(row, context))),
   }
+}
+
+/** The export columns whose values the table is showing. */
+export function columnsInTable(
+  columns: ExportColumnOption[],
+  tableColumns: string[],
+): string[] {
+  return columns
+    .filter(({ id, tableColumn = id }) => tableColumns.includes(tableColumn))
+    .map(({ id }) => id)
 }
 
 const storageKey = (name: string) => `fabric-sync:export-columns:${name}`

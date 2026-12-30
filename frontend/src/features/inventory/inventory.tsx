@@ -2,7 +2,8 @@ import { PermissionGuard } from '@/components/permission-guard'
 import { useMemo, useState } from 'react'
 import { getExpandedRowModel } from '@tanstack/react-table'
 import { LayersIcon, PlusIcon } from 'lucide-react'
-import { ExportMenu } from '@/components/export-menu'
+import { ExportColumnsDialog } from '@/components/export-columns-dialog'
+import { INVENTORY_EXPORT_COLUMNS } from './lib/inventory-export'
 import { useDataTable } from '@/hooks/use-data-table'
 import { Button } from '@/components/ui/button'
 import { DataTable } from '@/components/data-table/data-table'
@@ -127,15 +128,6 @@ export function InventoryPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <ExportMenu
-            onExport={(format) =>
-              exportInventory.mutateAsync({ searchParams, format })
-            }
-            pending={exportInventory.isPending}
-            describe={(count) =>
-              `${count.toLocaleString()} ${count === 1 ? 'material' : 'materials'}`
-            }
-          />
           <PermissionGuard method="POST" path="/materials">
             <Button variant="outline" onClick={() => setNewMaterialOpen(true)}>
               <LayersIcon className="h-4 w-4" />
@@ -158,7 +150,30 @@ export function InventoryPage() {
       </div>
 
       <DataTable isLoading={isLoading} isFetching={isFetching} table={table}>
-        <DataTableAdvancedToolbar table={table} defaultSearchColumnId="name" />
+        <DataTableAdvancedToolbar
+          table={table}
+          defaultSearchColumnId="name"
+          actions={
+            <ExportColumnsDialog
+              name="inventory"
+              noun={{ one: 'material', other: 'materials' }}
+              columns={INVENTORY_EXPORT_COLUMNS}
+              tableColumns={table
+                .getVisibleLeafColumns()
+                .map((column) => column.id)}
+              total={total}
+              grouped
+              pending={exportInventory.isPending}
+              onExport={(format, picked) =>
+                exportInventory.mutateAsync({
+                  searchParams,
+                  format,
+                  columns: picked,
+                })
+              }
+            />
+          }
+        />
       </DataTable>
 
       <AddStockDialog

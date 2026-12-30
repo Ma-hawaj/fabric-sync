@@ -141,9 +141,7 @@ describe('ProductsPage', () => {
 
     expect(await screen.findByText('Cufflinks')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: 'Export' }))
-    fireEvent.click(
-      await screen.findByRole('menuitem', { name: 'Excel (.xlsx)' }),
-    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Export Excel' }))
     await vi.waitFor(() => expect(click).toHaveBeenCalled())
 
     expect(filenames[0]).toMatch(/^products-\d{4}-\d{2}-\d{2}\.xlsx$/)

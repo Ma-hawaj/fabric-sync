@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import type { Material, MaterialGroup } from '../types/inventory'
+import { columnsInTable } from '@/lib/export-columns'
+import { getInventoryColumns } from '../components/inventory-columns'
 import {
+  INVENTORY_EXPORT_COLUMNS,
   colourFilterRequest,
   inventoryExportSheet,
   keepMatching,
@@ -76,7 +79,12 @@ const GROUPS: MaterialGroup[] = [
 ]
 
 describe('inventoryExportSheet', () => {
-  const sheet = inventoryExportSheet(GROUPS)
+  const tableIds = getInventoryColumns([], {} as never).map(
+    (column) => column.id,
+  )
+  // What an untouched table starts the export with.
+  const all = columnsInTable(INVENTORY_EXPORT_COLUMNS, tableIds)
+  const sheet = inventoryExportSheet(GROUPS, all)
 
   it('has one quantity column per stocked location, sorted by name', () => {
     expect(sheet.columns.map((column) => column.header)).toEqual([
@@ -149,7 +157,34 @@ describe('inventoryExportSheet', () => {
   })
 
   it('is just a header when nothing matches', () => {
-    expect(inventoryExportSheet([]).rows).toHaveLength(0)
+    expect(inventoryExportSheet([], all).rows).toHaveLength(0)
+  })
+})
+
+describe('picking inventory columns', () => {
+  it('keeps the picked ones, every location together', () => {
+    const sheet = inventoryExportSheet(GROUPS, ['locations', 'sku'])
+    expect(sheet.columns.map((column) => column.header)).toEqual([
+      'SKU',
+      'Branch',
+      'Main Store',
+    ])
+    expect(sheet.rows[0]).toEqual(['ZB-1', 2.2, 10.1])
+  })
+
+  it('follows a price column hidden in the table', () => {
+    expect(
+      columnsInTable(INVENTORY_EXPORT_COLUMNS, ['name', 'sku', 'lowStock']),
+    ).toEqual(['family', 'name', 'sku', 'lowStock', 'lowAt'])
+  })
+
+  it('offers every column of the table that holds data', () => {
+    const ids = INVENTORY_EXPORT_COLUMNS.map((column) => column.id)
+    expect(
+      getInventoryColumns([], {} as never)
+        .map((column) => column.id)
+        .filter((id) => !ids.includes(id)),
+    ).toEqual(['expand', 'actions'])
   })
 })
 

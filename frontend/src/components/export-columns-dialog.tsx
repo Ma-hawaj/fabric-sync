@@ -13,7 +13,11 @@ import {
   DialogTitle,
   DialogTrigger,
 } from '@/components/ui/dialog'
-import { readExportColumns, saveExportColumns } from '@/lib/export-columns'
+import {
+  columnsInTable,
+  readExportColumns,
+  saveExportColumns,
+} from '@/lib/export-columns'
 import type { ExportColumnOption } from '@/lib/export-columns'
 import type { ExportFormat } from '@/lib/sheet-export'
 
@@ -26,6 +30,11 @@ interface ExportColumnsDialogProps {
   tableColumns: string[]
   /** How many rows the table's filters match. */
   total: number
+  /**
+   * The table's rows are families, exported as one row per member, so `total`
+   * isn't the number of rows the file will have.
+   */
+  grouped?: boolean
   pending: boolean
   /** Writes and downloads the file; resolves to the number of rows. */
   onExport: (format: ExportFormat, columns: string[]) => Promise<number>
@@ -41,15 +50,14 @@ export function ExportColumnsDialog({
   columns,
   tableColumns,
   total,
+  grouped = false,
   pending,
   onExport,
 }: ExportColumnsDialogProps) {
   const [open, setOpen] = useState(false)
   const [picked, setPicked] = useState<string[]>([])
 
-  const shown = columns
-    .map(({ id }) => id)
-    .filter((id) => tableColumns.includes(id))
+  const shown = columnsInTable(columns, tableColumns)
   const groups = [...new Set(columns.map((column) => column.group))]
   const describe = (count: number) =>
     `${count.toLocaleString()} ${count === 1 ? noun.one : noun.other}`
@@ -90,7 +98,7 @@ export function ExportColumnsDialog({
           <DialogDescription>
             {total === 0
               ? `No ${noun.other} match the table's filters.`
-              : `${describe(total)} matching the table's filters, on every page. Choose the columns to include.`}
+              : `${grouped ? `Every ${noun.one}` : describe(total)} matching the table's filters, on every page. Choose the columns to include.`}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-wrap items-center gap-2">
