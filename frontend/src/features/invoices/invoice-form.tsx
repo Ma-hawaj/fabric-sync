@@ -47,14 +47,17 @@ import {
 import type { Material } from './types/materials'
 import { ProductBlock } from './components/invoice-form/product-block'
 import { ScanBar } from './components/invoice-form/scan-bar'
-import type { FabricScanTarget } from './components/invoice-form/scan-bar'
+import type {
+  FabricScanTarget,
+  FoundMatch,
+  ScanResult,
+} from './components/invoice-form/scan-bar'
 import {
   addScannedMaterial,
   addScannedOrder,
   addScannedProduct,
 } from './lib/scan-lines'
 import { orderLabels } from './lib/order-materials'
-import type { ScanMatch } from './lib/scan-lookup'
 import { useCreateInvoice } from './hooks/use-create-invoice'
 import { usePricing } from './hooks/use-pricing'
 import { InvoiceVatRateContext } from './components/invoice-form/vat-rate-context'
@@ -99,6 +102,22 @@ interface InvoiceFormProps {
    * target. Omitted on create, where the sale is happening today.
    */
   invoiceDate?: string
+}
+
+/** Scrolls to what a scan changed, unless its top is already in view. */
+function revealScanned(target: Element) {
+  const bar = document.querySelector('[data-slot=scan-bar]')
+  const top = (bar?.getBoundingClientRect().bottom ?? 0) + 12
+  const bounds = target.getBoundingClientRect()
+  if (bounds.top >= top && bounds.top <= window.innerHeight * 0.6) return
+  const scroller = target.closest('[data-slot=workspace-page]')?.parentElement
+  // The bar is pinned once the page scrolls, so what lands goes just below it.
+  const pinned = (bar?.clientHeight ?? 0) + 12
+  const scrollerTop = scroller?.getBoundingClientRect().top ?? 0
+  scroller?.scrollBy({
+    top: bounds.top - scrollerTop - pinned,
+    behavior: 'smooth',
+  })
 }
 
 /** Edit and validate invoice lines, fulfilment charges, and tender before saving. */
@@ -200,10 +219,26 @@ export function InvoiceForm({
     )
   }
 
+  // A scan can land below the fold; bring it into view, but leave the page
+  // still when it is already there. The scan box keeps the focus throughout.
+  const [landed, setLanded] = useState<{ fieldId: string } | null>(null)
+  useEffect(() => {
+    if (!landed) return
+    const timer = window.setTimeout(() => {
+      const field = document.getElementById(landed.fieldId)
+      // An order's card, header included; a line is found by its picker.
+      const target = landed.fieldId.endsWith('.editor')
+        ? field?.closest('section')
+        : field
+      if (target) revealScanned(target)
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [landed])
+
   const addScanned = (
-    match: Extract<ScanMatch, { kind: 'product' | 'material' }>,
+    match: FoundMatch,
     fabricTarget: FabricScanTarget,
-  ) => {
+  ): ScanResult => {
     if (match.kind === 'product') {
       const { product } = match
       const label = productOptionLabel(product)
@@ -213,12 +248,13 @@ export function InvoiceForm({
         held: editing ? defaultValues.products : [],
       })
       if (result.outcome === 'unavailable') {
-        toast.error(
-          result.stock > 0
-            ? `${label}: all ${result.stock} in stock are already on this invoice.`
-            : `${label} is out of stock.`,
-        )
-        return
+        return {
+          ok: false,
+          message:
+            result.stock > 0
+              ? `${label}: all ${result.stock} in stock are already on this invoice.`
+              : `${label} is out of stock.`,
+        }
       }
       rememberProduct(product)
       scannedProductsRef.current.set(product.id, product)
@@ -226,17 +262,15 @@ export function InvoiceForm({
         productLocationNamesRef.current.set(stock.locationId, stock.location)
       }
       form.setFieldValue('products', result.lines)
+      setLanded({ fieldId: `products[${result.index}].productId` })
       const line = result.lines[result.index]
-      if (result.outcome === 'merged') {
-        toast.success(`${label}: quantity ${line.quantity}.`)
-      } else {
-        toast.success(
-          line.branchId
-            ? `Added ${label}.`
-            : `Added ${label}. Choose where it is sold from.`,
-        )
+      return {
+        ok: true,
+        item: label,
+        detail: line.branchId
+          ? `Quantity ${line.quantity}`
+          : `Quantity ${line.quantity}. Choose where it is sold from.`,
       }
-      return
     }
     const { material } = match
     if (fabricTarget === 'order') {
@@ -246,46 +280,51 @@ export function InvoiceForm({
         designDefaults,
       })
       if (result.outcome === 'unavailable') {
-        toast.error(`${material.name} is out of stock.`)
-        return
+        return { ok: false, message: `${material.name} is out of stock.` }
       }
       rememberMaterial(material)
       // The order's card reads a fabric it didn't pick itself from this query.
       queryClient.setQueryData(['materials', 'pricing', material.id], material)
       form.setFieldValue('customers', result.customers)
       setActiveOrderKey(result.orderKey)
-      const label = orderLabels(
-        result.customers[result.customerIndex].orders,
-      ).get(result.orderKey)
-      const place =
-        result.customers.length > 1
-          ? `${customerName(result.customerIndex)}, ${label}`
-          : label
-      toast.success(
-        result.outcome === 'added'
-          ? `${place} added in ${material.name}.`
-          : `${place}: ${material.name}.`,
-        result.outsidePackage
-          ? {
-              description: `This fabric isn't included in ${result.outsidePackage}, so it is charged separately.`,
-            }
-          : undefined,
+      const { orders } = result.customers[result.customerIndex]
+      const orderIndex = orders.findIndex(
+        (order) => order.key === result.orderKey,
       )
-      return
+      setLanded({
+        fieldId: `customers[${result.customerIndex}].orders[${orderIndex}].editor`,
+      })
+      const label = orderLabels(orders).get(result.orderKey)
+      const place = [
+        result.customers.length > 1 && customerName(result.customerIndex),
+        result.outcome === 'added' ? `${label} (new)` : label,
+      ]
+        .filter(Boolean)
+        .join(', ')
+      return {
+        ok: true,
+        item: material.name,
+        detail: result.outsidePackage
+          ? `${place}. Not included in ${result.outsidePackage}, so charged separately.`
+          : place,
+      }
     }
     const result = addScannedMaterial(form.state.values.materials, material)
     if (result.outcome === 'unavailable') {
-      toast.error(`${material.name} is out of stock.`)
-      return
+      return { ok: false, message: `${material.name} is out of stock.` }
     }
     rememberMaterial(material)
     scannedMaterialsRef.current.set(material.id, material)
     form.setFieldValue('materials', result.lines)
-    toast.success(
-      result.outcome === 'merged'
-        ? `${material.name} is already on the invoice. Set its quantity there.`
-        : `Added ${material.name}. Enter the quantity and price.`,
-    )
+    setLanded({ fieldId: `materials[${result.index}].materialId` })
+    return {
+      ok: true,
+      item: material.name,
+      detail:
+        result.outcome === 'merged'
+          ? 'Already on the invoice. Set its quantity there.'
+          : 'Enter the quantity and price.',
+    }
   }
 
   const schema = editing ? invoiceFormSchema : invoiceCreateFormSchema
@@ -481,10 +520,6 @@ export function InvoiceForm({
                 : 'Loading VAT pricing...'}
             </p>
           )}
-          <ScanBar
-            onMatch={addScanned}
-            disabled={mutation.isPending || savedInvoice !== null}
-          />
           <form
             onSubmit={(event) => {
               event.preventDefault()
@@ -505,6 +540,10 @@ export function InvoiceForm({
             className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]"
           >
             <div className="min-w-0 space-y-5">
+              <ScanBar
+                onMatch={addScanned}
+                disabled={mutation.isPending || savedInvoice !== null}
+              />
               <form.Field name="customers" mode="array">
                 {(customersField) => (
                   <div className="space-y-5">

@@ -8,6 +8,7 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }))
 
+const added = { ok: true, item: 'Cufflinks', detail: 'Quantity 1' } as const
 const product = { id: 'p-1', name: 'Cufflinks', sku: 'CL-1' } as Product
 
 function scan(value: string) {
@@ -20,7 +21,7 @@ function scan(value: string) {
 describe('ScanBar', () => {
   it('looks up the code on Enter and hands over the match', async () => {
     const lookup = vi.fn().mockResolvedValue({ kind: 'product', product })
-    const onMatch = vi.fn()
+    const onMatch = vi.fn().mockReturnValue(added)
     render(<ScanBar onMatch={onMatch} lookup={lookup} />)
 
     const input = scan('CL-1')
@@ -55,7 +56,7 @@ describe('ScanBar', () => {
       .fn()
       .mockResolvedValueOnce({ kind: 'none', code: 'X' })
       .mockResolvedValueOnce({ kind: 'ambiguous', code: 'Y' })
-    const onMatch = vi.fn()
+    const onMatch = vi.fn().mockReturnValue(added)
     render(<ScanBar onMatch={onMatch} lookup={lookup} />)
 
     scan('X')
@@ -73,6 +74,17 @@ describe('ScanBar', () => {
     expect(onMatch).not.toHaveBeenCalled()
   })
 
+  it('raises a scan that could not be added, not only on the bar', async () => {
+    const lookup = vi.fn().mockResolvedValue({ kind: 'product', product })
+    const message = 'Cufflinks is out of stock.'
+    render(<ScanBar onMatch={() => ({ ok: false, message })} lookup={lookup} />)
+
+    scan('CL-1')
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(message))
+    expect(screen.getByRole('status').textContent).toBe(message)
+  })
+
   it('ignores an empty Enter', () => {
     const lookup = vi.fn()
     render(<ScanBar onMatch={vi.fn()} lookup={lookup} />)
@@ -85,7 +97,7 @@ describe('ScanBar', () => {
   it('sends fabric to an order unless staff choose to sell it alone', async () => {
     const match = { kind: 'material', material: { id: 'm-1' } }
     const lookup = vi.fn().mockResolvedValue(match)
-    const onMatch = vi.fn()
+    const onMatch = vi.fn().mockReturnValue(added)
     render(<ScanBar onMatch={onMatch} lookup={lookup} />)
 
     scan('F-1')

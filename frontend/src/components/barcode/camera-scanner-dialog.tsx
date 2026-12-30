@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import { Loader2Icon } from 'lucide-react'
+import { CameraOffIcon, Loader2Icon } from 'lucide-react'
 
+import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
@@ -8,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { cn } from '@/lib/utils'
 
 interface CameraScannerDialogProps {
   open: boolean
@@ -54,11 +56,13 @@ export function CameraScannerDialog({
   onOpenChange,
   onDetected,
   title = 'Scan with camera',
-  description = 'Fill the box with the barcode or QR code and hold it steady.',
+  description = 'Hold the barcode or QR code inside the frame.',
 }: CameraScannerDialogProps) {
   const videoRef = useRef<HTMLVideoElement>(null)
   const [state, setState] = useState<CameraState>({ status: 'starting' })
   const [slow, setSlow] = useState(false)
+  // Bumped by "Try again", which restarts the camera.
+  const [attempt, setAttempt] = useState(0)
   // Kept in a ref so a re-rendered parent doesn't restart the camera.
   const onDetectedRef = useRef(onDetected)
   onDetectedRef.current = onDetected
@@ -138,6 +142,8 @@ export function CameraScannerDialog({
           video,
           (code) => {
             stopCamera()
+            // Felt on a phone, where the eyes are on the label.
+            if ('vibrate' in navigator) navigator.vibrate(60)
             onDetectedRef.current(code)
             onOpenChangeRef.current(false)
           },
@@ -156,7 +162,7 @@ export function CameraScannerDialog({
       window.cancelAnimationFrame(frame)
       stopCamera()
     }
-  }, [open])
+  }, [open, attempt])
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -166,11 +172,21 @@ export function CameraScannerDialog({
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
         {state.status === 'error' ? (
-          <p role="alert" className="text-sm text-destructive">
-            {state.message}
-          </p>
+          <div className="flex flex-col items-center gap-3 rounded-lg bg-muted px-6 py-10 text-center">
+            <CameraOffIcon className="size-8 text-muted-foreground" />
+            <p role="alert" className="text-sm">
+              {state.message}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setAttempt((count) => count + 1)}
+            >
+              Try again
+            </Button>
+          </div>
         ) : (
-          <div className="relative aspect-[4/3] overflow-hidden rounded-lg bg-black">
+          <div className="relative aspect-square overflow-hidden rounded-lg bg-black sm:aspect-[4/3]">
             <video
               ref={videoRef}
               className="size-full object-cover"
@@ -178,25 +194,60 @@ export function CameraScannerDialog({
               playsInline
               aria-label="Camera preview"
             />
-            {/* A target box: decoding uses the whole frame, but people aim better with one. */}
-            <div
-              aria-hidden
-              className="pointer-events-none absolute inset-x-[12%] inset-y-[25%] rounded-md border-2 border-white/80"
-            />
-            {state.status === 'starting' && (
-              <div className="absolute inset-0 flex items-center justify-center gap-2 text-sm text-white">
-                <Loader2Icon className="size-4 animate-spin" />
-                Starting camera...
-              </div>
+            {/* A target box: decoding uses the whole frame, but people aim
+                better with one. The strips dim everything outside it. */}
+            {state.status === 'scanning' && (
+              <>
+                {[
+                  'inset-x-0 top-0 h-1/4',
+                  'inset-x-0 bottom-0 h-1/4',
+                  'inset-y-1/4 start-0 w-[12%]',
+                  'inset-y-1/4 end-0 w-[12%]',
+                ].map((strip) => (
+                  <div
+                    key={strip}
+                    aria-hidden
+                    className={cn(
+                      'pointer-events-none absolute bg-black/45',
+                      strip,
+                    )}
+                  />
+                ))}
+                <div
+                  aria-hidden
+                  className="pointer-events-none absolute inset-x-[12%] inset-y-1/4"
+                >
+                  {[
+                    'start-0 top-0 border-s-4 border-t-4',
+                    'end-0 top-0 border-e-4 border-t-4',
+                    'start-0 bottom-0 border-s-4 border-b-4',
+                    'end-0 bottom-0 border-e-4 border-b-4',
+                  ].map((corner) => (
+                    <span
+                      key={corner}
+                      className={cn('absolute size-8 border-white', corner)}
+                    />
+                  ))}
+                  <span className="absolute inset-x-4 top-1/2 h-0.5 rounded-full bg-white/80 motion-safe:animate-pulse" />
+                </div>
+              </>
             )}
+            <p
+              role="status"
+              className="absolute inset-x-3 bottom-3 mx-auto flex w-fit items-center gap-2 rounded-lg bg-black/70 px-3 py-1.5 text-center text-xs text-white"
+            >
+              {state.status === 'starting' ? (
+                <>
+                  <Loader2Icon className="size-3.5 animate-spin" />
+                  Starting camera...
+                </>
+              ) : slow ? (
+                'Still looking. Move the label a little further away and avoid glare, or close this and type the SKU.'
+              ) : (
+                'Looking for a code...'
+              )}
+            </p>
           </div>
-        )}
-        {state.status === 'scanning' && slow && (
-          <p role="status" className="text-sm text-muted-foreground">
-            Still looking. If the picture is blurry, move the label a little
-            further away, and avoid glare. QR codes are easier for a camera to
-            read than barcodes. You can also close this and type the SKU.
-          </p>
         )}
       </DialogContent>
     </Dialog>
