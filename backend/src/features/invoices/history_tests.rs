@@ -391,3 +391,54 @@ async fn an_imported_collection_with_no_date_does_not_break_the_history(db: PgPo
         .collect();
     assert_eq!(collected, vec![orders[1]]);
 }
+
+#[sqlx::test]
+async fn an_edit_keeps_the_sheet_print_and_shows_when_it_is_out_of_date(db: PgPool) {
+    let (invoice, _, _, _) = test_support::invoice(&db, 1, false).await;
+    let state = test_support::state(db.clone(), None, None).await;
+    let save = |notes: &'static str| {
+        let state = state.clone();
+        async move {
+            let edit = service::get_invoice_for_edit(&state, invoice)
+                .await
+                .unwrap();
+            let order = edit.customers[0].orders[0].original_order_id;
+            let payload = serde_json::from_value(edit_payload(&edit, order, notes)).unwrap();
+            service::update_invoice(&state, invoice, payload, "staff", true)
+                .await
+                .unwrap();
+        }
+    };
+    let version = || async {
+        sqlx::query_as::<_, (String, Option<String>)>(
+            "SELECT order_sheet_version(o, i), p.sheet_version
+             FROM orders o
+             JOIN invoices i ON i.id = o.invoice_id
+             LEFT JOIN order_sheet_prints p ON p.order_number = o.order_number
+             WHERE i.id = $1",
+        )
+        .bind(invoice)
+        .fetch_one(&db)
+        .await
+        .unwrap()
+    };
+    save("Long sleeves").await;
+    sqlx::query(
+        "INSERT INTO order_sheet_prints(order_number, sheet_version, printed_at)
+         SELECT o.order_number, order_sheet_version(o, i), now()
+         FROM orders o JOIN invoices i ON i.id = o.invoice_id WHERE i.id = $1",
+    )
+    .bind(invoice)
+    .execute(&db)
+    .await
+    .unwrap();
+
+    // Saving rebuilds the order under a new id; the same content is the same sheet.
+    save("Long sleeves").await;
+    let (now, printed) = version().await;
+    assert_eq!(printed.as_ref(), Some(&now));
+
+    save("Short sleeves").await;
+    let (now, printed) = version().await;
+    assert!(printed.is_some_and(|printed| printed != now));
+}

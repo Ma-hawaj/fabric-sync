@@ -1,12 +1,14 @@
 {# Self-contained production document. Orders sharing a measurement snapshot
    use one large diagram with the first order's designs, then compact order rows.
-   `sheets`: order (OrderDetail), invoiceDateTime, thobValues, rows.
+   `sheets`: order (OrderDetail), invoiceDateTime, targetDate, thobValues, rows.
+   One page can hold sheets from several invoices, so everything about the
+   invoice comes from the sheet, never from the page.
    Each row contains order, thobeType, designs and designNote.
    Each row also carries materialMeters, the pre-formatted fabric length.
    One design cut from several materials prints its designs once: a later
    material has sameDesignsAs (the order number whose designs it shares), and
    showDesigns says whether a compact row is followed by its designs strip.
-   `target_date` is the invoice's formatted promised date, or absent (the box is then omitted).
+   Each sheet's targetDate is the invoice's formatted promised date, or absent (the box is then omitted).
    The collection branch is the first order's receivingLocation (all orders on a sheet share one invoice);
    a delivery invoice prints "Delivery" instead, without the address.
    Each sheet carries balanceDue, the invoice's pre-formatted outstanding balance; `currency` is its code. #}
@@ -41,6 +43,12 @@
 {%- endmacro -%}
 {%- macro order_note(row) -%}
   <span class="design-note" dir="auto">{{ row.designNote or row.order.closureReason or '—' }}{% if row.designNote and row.order.closureReason %}<span class="closure-reason">{{ row.order.closureReason }}</span>{% endif %}</span>
+{%- endmacro -%}
+{#- Whose order this is, on every order after the first: a page after the first
+    carries no header, so a loose one is matched to its customer by this. -#}
+{%- macro row_owner(item, position, total) -%}
+  <span class="owner-numbers" dir="ltr">INV-{{ item.invoiceNumber }} · C-{{ item.customerNumber }}</span>
+  <span class="owner-order" dir="ltr"><strong>{{ position }} of {{ total }}</strong><bdi>{{ item.customerName }}</bdi></span>
 {%- endmacro -%}
 <!doctype html>
 <html lang="en" dir="ltr">
@@ -132,6 +140,20 @@
       .compact-type-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px; }
       .compact-material { display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; }
       .compact-note { display: flex; align-items: baseline; gap: 8px; }
+      /* The owner runs up the side so it adds no height. It is out of the flow:
+         the order sets the row's height, and a long name is cut to it. */
+      .compact-order { position: relative; padding-left: 24px; }
+      .row-owner { position: absolute; inset: 0 auto 0 0; width: 24px; display: flex; justify-content: center; overflow: hidden; border-right: 1px solid var(--rule); }
+      .row-owner > div { writing-mode: vertical-rl; transform: rotate(180deg); height: 100%; padding: 2px 0; text-align: center; font-size: 9px; line-height: 1.2; white-space: nowrap; }
+      .row-owner span, .row-owner-inline span { display: block; overflow: hidden; text-overflow: ellipsis; }
+      .owner-numbers { font-weight: 700; }
+      /* The name is cut on its own, so an Arabic one keeps its first name. */
+      .row-owner .owner-order, .row-owner-inline .owner-order { display: flex; justify-content: center; gap: 4px; }
+      .row-owner-inline .owner-order { justify-content: flex-end; }
+      .owner-order strong { flex-shrink: 0; }
+      .owner-order bdi { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+      /* A row with no designs under it is too short for sideways text. */
+      .row-owner-inline { flex-shrink: 0; max-width: 150px; margin-left: auto; text-align: right; font-size: 9px; line-height: 1.2; white-space: nowrap; }
       .same-designs { display: block; margin-top: 2px; color: var(--accent); font-size: 9px; font-weight: 700; }
       .compact-designs { display: grid; grid-template-columns: repeat(var(--design-count, 1), minmax(0, 1fr)); }
       .compact-designs .design-cell { padding: 2px 5px; }
@@ -147,7 +169,8 @@
       .urgent { color: var(--accent); }
       .closure-reason { display: block; color: var(--muted); font-size: 9px; white-space: pre-wrap; overflow-wrap: anywhere; }
       footer { margin-top: 4px; color: var(--muted); font-size: 8px; }
-      @media print { body { padding: 0; } .production-sheet + .production-sheet { margin-top: 0; } }
+      /* Without the 1px, browsers clip the right-hand border at the page margin. */
+      @media print { body { padding: 0; } .production-sheet { padding-right: 1px; } .production-sheet + .production-sheet { margin-top: 0; } }
     </style>
   </head>
   <body>
@@ -170,7 +193,7 @@
             <span class="doc-date">{{ sheet.invoiceDateTime }}</span>
             <span class="balance-due"><span>Balance</span><strong dir="ltr">{{ currency }} {{ sheet.balanceDue }}</strong></span>
           </div>
-          {% if target_date %}<div class="target-date"><span>Target date</span><strong dir="ltr">{{ target_date }}</strong></div>{% endif %}
+          {% if sheet.targetDate %}<div class="target-date"><span>Target date</span><strong dir="ltr">{{ sheet.targetDate }}</strong></div>{% endif %}
         </div>
       </header>
       <section class="sheet-summary">
@@ -199,10 +222,12 @@
             </div>
           </div>
           {% else %}
+          <div class="compact-order">
+          <div class="row-owner">{% if row.showDesigns %}<div>{{ row_owner(item, loop.index, sheet.rows | length) }}</div>{% endif %}</div>
           <div class="compact-heading">
             <div class="compact-type">{{ thobe_type(row, true) }}{% if row.sameDesignsAs %}<span class="same-designs">Same designs as ORD-{{ row.sameDesignsAs }}</span>{% endif %}</div>
             <div class="compact-material" dir="auto">{{ material_name(row) }}</div>
-            <div class="compact-note"><span class="note-label">More details</span>{{ order_note(row) }}</div>
+            <div class="compact-note"><span class="note-label">More details</span>{{ order_note(row) }}{% if not row.showDesigns %}<div class="row-owner-inline">{{ row_owner(item, loop.index, sheet.rows | length) }}</div>{% endif %}</div>
           </div>
           {% if row.showDesigns %}
           <div class="compact-designs" style="--design-count: {{ row.designs | length or 1 }}">
@@ -210,6 +235,7 @@
             {% else %}<span class="empty-design">No design choices recorded</span>{% endif %}
           </div>
           {% endif %}
+          </div>
           {% endif %}
         </article>
         {% endfor %}

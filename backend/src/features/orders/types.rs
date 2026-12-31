@@ -162,6 +162,12 @@ pub struct OrderRow {
     pub emd: Option<String>,
     pub more_details: Option<String>,
     pub design_group: Option<Uuid>,
+    /// Fingerprint of what this order's production sheet says now.
+    pub sheet_version: String,
+    /// `not_printed`, `changed` (edited since it was printed) or `printed`.
+    pub sheet_status: String,
+    pub sheet_printed_at: Option<DateTime<Utc>>,
+    pub sheet_printed_by: Option<String>,
     pub production_location_id: Option<Uuid>,
     pub production_location: Option<String>,
     pub material_location_id: Option<Uuid>,
@@ -293,6 +299,17 @@ pub struct OrderListItem {
     /// Set on each order of one design cut from several materials (see
     /// `orders.design_group`); the production sheet prints their designs once.
     pub design_group: Option<Uuid>,
+    /// Fingerprint of what this order's production sheet says now. Only handed
+    /// out with a rendered sheet (`OrderSheets`), so it can't be confirmed as
+    /// printed by a page that never rendered it.
+    #[serde(skip)]
+    pub sheet_version: String,
+    /// `not_printed`, `changed` (edited since it was printed) or `printed`.
+    pub sheet_status: String,
+    /// When and by whom it was last printed. Both null when it never was, or
+    /// was in work before prints were recorded.
+    pub sheet_printed_at: Option<DateTime<Utc>>,
+    pub sheet_printed_by: Option<String>,
     /// Where the garment is made. Only when this differs from the receiving
     /// location does a delivery stage apply. An explicit assignment (via PATCH)
     /// always wins; absent one, a material stocked at exactly one location is
@@ -552,4 +569,38 @@ pub struct RepairListItem {
     pub received_at: Option<DateTime<Utc>>,
     pub fixed_measurement_id: Option<Uuid>,
     pub notes: Option<String>,
+}
+
+/// The most orders one request can ask sheets for.
+pub const MAX_SHEET_ORDERS: usize = 50;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct OrderSheetsInput {
+    pub order_ids: Vec<Uuid>,
+}
+
+/// Production sheets ready to print, and every order that is on them: a sheet
+/// covers all of a customer's orders on an invoice, so it can hold more orders
+/// than were asked for.
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderSheets {
+    pub html: String,
+    pub orders: Vec<SheetOrder>,
+}
+
+/// One order on a printed sheet, as it was when the sheet was rendered. Named
+/// by its number, which survives an invoice edit where its id does not.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct SheetOrder {
+    pub order_number: i64,
+    pub version: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RecordSheetPrintsInput {
+    pub orders: Vec<SheetOrder>,
 }

@@ -7,6 +7,7 @@ import { getOrderColumns } from './components/order-columns'
 import { CollectOrderDialog } from './components/collect-order-dialog'
 import { OrderManageDialog } from './components/order-manage-dialog'
 import { OrderQuickFilters } from './components/order-quick-filters'
+import { PrintQueueButton } from './components/sheet-status'
 import { useAllInventory } from '@/features/inventory/hooks/use-inventory'
 import { useOrderStages } from '@/features/order-stages/hooks/use-order-stages'
 import { useAllLocations } from '@/features/locations/hooks/use-locations'
@@ -114,16 +115,19 @@ export function OrdersPage() {
       {/* Below xl the top bar's breadcrumb already names the page and the
           table footer counts the records, so the title gives its room to
           the table (kept for screen readers). */}
-      <div className="sr-only xl:not-sr-only">
-        <h1 className="text-2xl font-semibold leading-tight tracking-tight">
-          Orders{' '}
-          <span className="ms-2 align-middle text-xs font-normal text-muted-foreground tabular-nums">
-            {isLoading ? '…' : total.toLocaleString()} records
-          </span>
-        </h1>
-        <p className="mt-1.5 hidden text-sm leading-relaxed text-muted-foreground sm:block">
-          Production, collection and payment status at a glance.
-        </p>
+      <div className="contents xl:flex xl:items-start xl:justify-between xl:gap-3">
+        <div className="sr-only xl:not-sr-only">
+          <h1 className="text-2xl font-semibold leading-tight tracking-tight">
+            Orders{' '}
+            <span className="ms-2 align-middle text-xs font-normal text-muted-foreground tabular-nums">
+              {isLoading ? '…' : total.toLocaleString()} records
+            </span>
+          </h1>
+          <p className="mt-1.5 hidden text-sm leading-relaxed text-muted-foreground sm:block">
+            Production, collection and payment status at a glance.
+          </p>
+        </div>
+        <PrintQueueButton today={new Date()} />
       </div>
 
       <DataTable isLoading={isLoading} isFetching={isFetching} table={table}>

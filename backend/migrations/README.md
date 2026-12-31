@@ -95,6 +95,11 @@ Later changes are ordinary migrations on top of the baseline:
    instead of an order (exactly one of `order_id`/`product_item_id`), adds the
    `repair_garments` view that resolves both kinds, and replaces
    `lock_order_invoice()` to match.
+8. `0008_order_sheet_prints.sql` adds `order_sheet_prints`, the production sheet
+   each order was last printed on (keyed by order number, which survives an
+   invoice edit), and `order_sheet_version`, the fingerprint that tells whether
+   the order has changed since. Orders already in work when it runs are recorded
+   as printed at an unknown time.
 
 The core schema also holds the stock ledger: `stock_movements` (one
 append-only table for materials and products: signed change, resulting balance,

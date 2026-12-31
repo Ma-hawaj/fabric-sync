@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::features::customers;
@@ -18,8 +18,8 @@ use super::{
     types::{
         AssignStageInput, AssignmentRow, CreateRepairItemInput, CreateRepairsInput, CreatedRepairs,
         MoveToStageInput, OrderDetail, OrderListItem, OrderRepair, OrderRow, OrderStageEntry,
-        PaymentType, ProgressRow, RepairListItem, RepairRow, RepairStatus, SetStageInput, StageRow,
-        StageStatus, UpdateOrderInput, UpdateRepairInput,
+        PaymentType, ProgressRow, RecordSheetPrintsInput, RepairListItem, RepairRow, RepairStatus,
+        SetStageInput, StageRow, StageStatus, UpdateOrderInput, UpdateRepairInput,
     },
 };
 
@@ -547,6 +547,10 @@ fn assemble_order(
         emd: row.emd,
         more_details: row.more_details,
         design_group: row.design_group,
+        sheet_version: row.sheet_version,
+        sheet_status: row.sheet_status,
+        sheet_printed_at: row.sheet_printed_at,
+        sheet_printed_by: row.sheet_printed_by,
         production_location_id,
         production_location,
         production_location_inferred,
@@ -669,14 +673,12 @@ pub(crate) async fn get_order(state: &AppState, order_id: Uuid) -> Result<OrderD
 }
 
 /// All production orders for the selected customer on the selected invoice.
-/// Keep each garment's own snapshot so documents can group matching diagrams,
-/// together with the invoice's promised target date.
+/// Keep each garment's own snapshot so documents can group matching diagrams.
 pub(crate) async fn order_document_details(
     state: &AppState,
     order_id: Uuid,
-) -> Result<(Vec<OrderDetail>, Option<NaiveDate>), AppError> {
+) -> Result<Vec<OrderDetail>, AppError> {
     let selected = get_order(state, order_id).await?;
-    let target_date = repository::invoice_target_date(state, selected.order.invoice_id).await?;
     let rows = repository::customer_invoice_orders(
         state,
         selected.order.invoice_id,
@@ -701,7 +703,27 @@ pub(crate) async fn order_document_details(
             order,
         });
     }
-    Ok((details, target_date))
+    Ok(details)
+}
+
+/// Records that staff have these sheets on paper. The versions are the ones the
+/// sheets were rendered from, so an order edited while its sheet was printing
+/// reads as changed rather than printed.
+pub async fn record_sheet_prints(
+    state: &AppState,
+    input: RecordSheetPrintsInput,
+    actor: &str,
+) -> Result<(), AppError> {
+    if input.orders.is_empty() {
+        return Err(AppError::BadRequest("no printed orders were given".into()));
+    }
+    let (numbers, versions): (Vec<i64>, Vec<String>) = input
+        .orders
+        .into_iter()
+        .map(|order| (order.order_number, order.version))
+        .unzip();
+    repository::record_sheet_prints(state, &numbers, &versions, actor).await?;
+    Ok(())
 }
 
 /// Marks an order collected and records the payments taken at that pickup.

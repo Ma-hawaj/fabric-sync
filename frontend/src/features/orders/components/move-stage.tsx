@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useOrderStages } from '@/features/order-stages/hooks/use-order-stages'
 import { ApiError } from '@/lib/api'
+import { confirmWithoutSheet } from '../lib/order-sheets'
 import { useMoveOrder } from '../hooks/use-move-order'
 import {
   moveTargets,
@@ -46,6 +47,7 @@ export function useStageMove(order: Order) {
   const label = `ORD-${order.orderNumber}`
 
   const save = async (target: Target, reopen: boolean) => {
+    if (!reopen && !(await confirmWithoutSheet(order))) return
     const pending = mutation.mutateAsync({
       orderId: order.id,
       stageId: target?.stageId ?? null,

@@ -12,8 +12,8 @@ import { StaffName } from '@/features/users/components/staff-name'
 import { ReadOnlyMeasurement } from '@/features/customers/components/read-only-measurement'
 import {
   ArrowLeftIcon,
-  FileDownIcon,
   PackageCheckIcon,
+  PrinterIcon,
   Ruler,
   Shirt,
   Truck,
@@ -31,7 +31,8 @@ import { LogRepairDialog } from './components/log-repair-dialog'
 import { CollectOrderDialog } from './components/collect-order-dialog'
 import { UndoCollectionButton } from './components/undo-collection-button'
 import { useOrder } from './hooks/use-order'
-import { printOrderDocument } from './lib/print-order'
+import { SheetStatusBadge } from './components/sheet-status'
+import { PRINT_TOAST, needsSheet, printOrderSheets } from './lib/order-sheets'
 import { currentStageLabel } from './lib/order-tracking'
 import type { OrderDetail } from './types/orders'
 
@@ -98,6 +99,7 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
 
           <div className="mt-2 flex flex-wrap gap-2">
             {order.isUrgent && <StatusBadge tone="danger">Urgent</StatusBadge>}
+            {needsSheet(order) && <SheetStatusBadge order={order} />}
             <StatusBadge
               tone={
                 closed
@@ -143,7 +145,7 @@ export function OrderDetailPage({ orderId }: { orderId: string }) {
         )}
 
         <div className="flex items-center gap-2">
-          <ExportPdfButton order={order} />
+          <PrintSheetButton order={order} />
           {!closed && (
             <ReadinessControls
               id={order.id}
@@ -459,7 +461,7 @@ function DesignDetails({ order }: { order: OrderDetail }) {
   )
 }
 
-function ExportPdfButton({ order }: { order: OrderDetail }) {
+function PrintSheetButton({ order }: { order: OrderDetail }) {
   const [isPrinting, setIsPrinting] = useState(false)
 
   return (
@@ -468,18 +470,14 @@ function ExportPdfButton({ order }: { order: OrderDetail }) {
       disabled={isPrinting}
       onClick={() => {
         setIsPrinting(true)
-        const pending = printOrderDocument(order.id).finally(() =>
+        const pending = printOrderSheets([order.id]).finally(() =>
           setIsPrinting(false),
         )
-        toast.promise(pending, {
-          loading: 'Preparing the order...',
-          success: 'Order ready — choose "Save as PDF" to download it.',
-          error: 'Could not prepare this order document. Please try again.',
-        })
+        toast.promise(pending, PRINT_TOAST)
       }}
     >
-      <FileDownIcon className="h-4 w-4" />
-      Export PDF
+      <PrinterIcon className="h-4 w-4" />
+      Print Sheet
     </Button>
   )
 }

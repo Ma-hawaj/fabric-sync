@@ -355,6 +355,16 @@
     "roles": ["sales", "production"]
   },
   {
+    "method": "POST",
+    "path": "/orders/sheets",
+    "roles": ["sales", "production"]
+  },
+  {
+    "method": "POST",
+    "path": "/orders/sheet-prints",
+    "roles": ["sales", "production"]
+  },
+  {
     "method": "GET",
     "path": "/repairs",
     "roles": ["sales", "production"]

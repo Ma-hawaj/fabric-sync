@@ -179,6 +179,14 @@ export interface Order {
   targetDate?: string | null
   readyBy?: string | null
   /**
+   * Whether the workshop has this order's sheet on paper: never printed,
+   * edited since it was printed, or up to date.
+   */
+  sheetStatus?: 'not_printed' | 'changed' | 'printed'
+  /** Null when never printed, or printed before the app kept track. */
+  sheetPrintedAt?: string | null
+  sheetPrintedBy?: string | null
+  /**
    * The made-to-measure design choices, as stored on the order — the same
    * values the invoice PDF renders as chips per line. Null when the slot was
    * left blank. A value that matches no catalog id is a legacy free-text

@@ -16,6 +16,7 @@ import {
   openRepairCount,
 } from '../lib/order-tracking'
 import { NextStageCell } from './next-stage-cell'
+import { SheetStatusCell } from './sheet-status'
 import { StageBadge } from './stage-badge'
 import type { Order } from '../types/orders'
 import { parseFilterDate } from '@/lib/filter-date'
@@ -221,6 +222,25 @@ export function getOrderColumns(
       },
       enableSorting: true,
       enableColumnFilter: true,
+    },
+    {
+      accessorKey: 'sheetStatus',
+      size: 196,
+      header: ({ column }) => (
+        <DataTableColumnHeader column={column} label="Sheet" />
+      ),
+      cell: ({ row }) => <SheetStatusCell order={row.original} />,
+      enableSorting: true,
+      enableColumnFilter: true,
+      meta: {
+        label: 'Sheet',
+        variant: 'multiSelect',
+        options: [
+          { label: 'Not printed', value: 'not_printed' },
+          { label: 'Changed since print', value: 'changed' },
+          { label: 'Printed', value: 'printed' },
+        ],
+      },
     },
     {
       id: 'next',

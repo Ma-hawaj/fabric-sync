@@ -1,4 +1,4 @@
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 use uuid::Uuid;
 
 use crate::{
@@ -84,6 +84,15 @@ const SPEC: ListSpec = ListSpec {
             o.emd,
             o.more_details,
             o.design_group,
+            -- Whether the workshop has this order on paper as it stands now.
+            order_sheet_version(o, i) AS sheet_version,
+            CASE
+                WHEN sheet.order_number IS NULL THEN 'not_printed'
+                WHEN sheet.sheet_version = order_sheet_version(o, i) THEN 'printed'
+                ELSE 'changed'
+            END AS sheet_status,
+            sheet.printed_at AS sheet_printed_at,
+            sheet.printed_by AS sheet_printed_by,
             o.production_branch_id AS production_location_id,
             prod.name AS production_location,
             CASE WHEN o.material_source = 'shop' THEN o.material_stock_branch_id END AS material_location_id,
@@ -137,6 +146,7 @@ const SPEC: ListSpec = ListSpec {
         JOIN invoices i ON i.id = o.invoice_id
         JOIN measurements m ON m.id = o.measurement_id
         JOIN customers c ON c.id = m.customer_id
+        LEFT JOIN order_sheet_prints sheet ON sheet.order_number = o.order_number
         LEFT JOIN materials mat ON mat.id = o.material_id
         LEFT JOIN branch prod ON prod.id = o.production_branch_id
         LEFT JOIN branch origin ON origin.id = CASE WHEN o.material_source = 'shop' THEN o.material_stock_branch_id END
@@ -266,6 +276,11 @@ const SPEC: ListSpec = ListSpec {
             ColumnDef::new("payment_method", ColumnKind::Text),
         ),
         ("stage", ColumnDef::new("current_stage", ColumnKind::Text)),
+        // `not_printed`, `changed` or `printed`.
+        (
+            "sheetStatus",
+            ColumnDef::new("sheet_status", ColumnKind::Text),
+        ),
         (
             "receivingLocation",
             ColumnDef::new("receiving_location", ColumnKind::Text),
@@ -289,16 +304,34 @@ pub async fn get_order(state: &AppState, order_id: Uuid) -> Result<Option<OrderR
     list::fetch_by_id(state.db(), &SPEC, order_id).await
 }
 
-/// The promised date belongs to the invoice shared by the production orders.
-pub async fn invoice_target_date(
+/// Records the sheets staff confirmed printing, replacing each order's earlier
+/// print. Numbers with no order left (removed from its invoice meanwhile) are
+/// passed over.
+pub async fn record_sheet_prints(
     state: &AppState,
-    invoice_id: Uuid,
-) -> Result<Option<NaiveDate>, AppError> {
-    sqlx::query_scalar::<_, Option<NaiveDate>>("SELECT target_date FROM invoices WHERE id = $1")
-        .bind(invoice_id)
-        .fetch_optional(state.db())
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("invoice {invoice_id} not found")))
+    order_numbers: &[i64],
+    versions: &[String],
+    actor: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query!(
+        r#"
+        INSERT INTO order_sheet_prints (order_number, sheet_version, printed_at, printed_by)
+        SELECT DISTINCT ON (o.order_number) o.order_number, printed.version, now(), $3
+        FROM unnest($1::bigint[], $2::text[]) AS printed(order_number, version)
+        JOIN orders o ON o.order_number = printed.order_number
+        ORDER BY o.order_number
+        ON CONFLICT (order_number) DO UPDATE
+        SET sheet_version = EXCLUDED.sheet_version,
+            printed_at = EXCLUDED.printed_at,
+            printed_by = EXCLUDED.printed_by
+        "#,
+        order_numbers,
+        versions,
+        actor,
+    )
+    .execute(state.db())
+    .await?;
+    Ok(())
 }
 
 /// Unpaginated production rows for one customer on one invoice. Match the

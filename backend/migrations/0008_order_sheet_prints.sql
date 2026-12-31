@@ -1,0 +1,61 @@
+-- The production sheet each order was last printed on, so staff can see which
+-- orders have no paper in the workshop and which were changed after printing.
+
+-- A fingerprint of what the order's sheet tells the workshop: measurements,
+-- fabric, designs, notes, urgency, promised date and where it is collected.
+-- Money is left out on purpose — a payment changes the balance on the sheet but
+-- not the garment. Blank and NULL count as the same. The order list compares
+-- this with the printed one, so changing the fields here makes every sheet
+-- already printed read as changed.
+CREATE FUNCTION order_sheet_version(o orders, i invoices) RETURNS text
+LANGUAGE sql STABLE AS $$
+    SELECT md5(jsonb_build_array(
+        o.measurement_id,
+        o.material_source,
+        o.material_id,
+        NULLIF(btrim(o.customer_material_description), ''),
+        o.material_amount,
+        NULLIF(btrim(o.thobe_type), ''),
+        NULLIF(btrim(o.collar), ''),
+        NULLIF(btrim(o.sleeve), ''),
+        NULLIF(btrim(o.f_pocket), ''),
+        NULLIF(btrim(o.s_pocket), ''),
+        NULLIF(btrim(o.patti), ''),
+        NULLIF(btrim(o.emd), ''),
+        NULLIF(btrim(o.more_details), ''),
+        o.is_urgent,
+        i.target_date,
+        i.collection_method,
+        i.branch_id
+    )::text)
+$$;
+
+-- One row per order whose sheet staff confirmed printing; a reprint replaces
+-- it. Keyed by the order number, with no foreign key, because an invoice edit
+-- rebuilds its orders under new ids and only the number survives.
+CREATE TABLE order_sheet_prints (
+    order_number BIGINT PRIMARY KEY,
+    sheet_version TEXT NOT NULL,
+    -- NULL for an order that was already in work before prints were recorded.
+    printed_at TIMESTAMPTZ,
+    printed_by TEXT
+);
+
+-- Records the sheet of an order already in work as printed, at an unknown time.
+-- For orders this system never saw printed: those here before this migration,
+-- the dev seed, and imports. NULL covers every order.
+CREATE FUNCTION assume_started_order_sheets_printed(only_order UUID DEFAULT NULL)
+RETURNS void LANGUAGE sql AS $$
+    INSERT INTO order_sheet_prints (order_number, sheet_version)
+    SELECT o.order_number, order_sheet_version(o, i)
+    FROM orders o
+    JOIN invoices i ON i.id = o.invoice_id
+    WHERE (only_order IS NULL OR o.id = only_order)
+      AND (
+          o.status <> 'pending'
+          OR EXISTS (SELECT 1 FROM order_stage_progress p WHERE p.order_id = o.id)
+      )
+    ON CONFLICT (order_number) DO NOTHING
+$$;
+
+SELECT assume_started_order_sheets_printed();

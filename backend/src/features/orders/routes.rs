@@ -19,6 +19,11 @@ pub fn router() -> Router<AppState> {
         // browser prints to PDF today is what an unattended PDF renderer will
         // be handed later.
         .route("/orders/:id/document", get(handlers::order_document))
+        // Sheets for several orders at once, with what is needed to confirm
+        // afterwards that they printed. A POST only because the ids can be too
+        // many for a query string; it changes nothing.
+        .route("/orders/sheets", post(handlers::order_sheets))
+        .route("/orders/sheet-prints", post(handlers::record_sheet_prints))
         .route("/orders/:id/collect", post(handlers::collect_order))
         .route(
             "/orders/:id/undo-collection",

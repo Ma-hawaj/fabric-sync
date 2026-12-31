@@ -1,0 +1,172 @@
+import { apiClient } from '@/lib/api'
+import { toApiSearchParams } from '@/lib/list-params'
+import { printHtmlDocument } from '@/lib/print-document'
+import type { ListResponse } from '@/hooks/use-list-query'
+import { presetFilters, presetSort } from '@/lib/table-presets'
+import { TO_PRINT_PRESET } from './order-presets'
+import type { Order } from '../types/orders'
+
+/**
+ * Production sheets: which orders still need one, and the questions that go
+ * with printing them. A browser can't say whether paper came out or the print
+ * dialog was cancelled, so a sheet counts as printed only once staff confirm
+ * it.
+ *
+ * The questions live in this store rather than in the components that ask them:
+ * a print starts from table rows, dialogs and forms that may be gone by the
+ * time it is answered. `OrderSheetDialogs`, mounted once around the app's
+ * pages, shows them.
+ */
+
+/** The most orders one print covers, as the server allows. */
+export const MAX_SHEET_ORDERS = 50
+
+/** One order on a printed sheet, as it was when the sheet was rendered. */
+export interface SheetOrder {
+  orderNumber: number
+  version: string
+}
+
+type SheetSubject = Pick<
+  Order,
+  'id' | 'orderNumber' | 'sheetStatus' | 'status' | 'outcome'
+>
+
+/** An order still being made whose sheet is missing or out of date. */
+export function needsSheet(order: SheetSubject): boolean {
+  return (
+    order.status === 'pending' &&
+    order.outcome === 'active' &&
+    (order.sheetStatus === 'not_printed' || order.sheetStatus === 'changed')
+  )
+}
+
+export type SheetQuestion =
+  /** Sheets were sent to the printer: did they come out? */
+  | {
+      kind: 'confirm'
+      orders: SheetOrder[]
+      reprint: () => Promise<void>
+    }
+  /** An order is being moved on without a current sheet. */
+  | {
+      kind: 'warn'
+      order: SheetSubject
+      answer: (proceed: boolean) => void
+    }
+  /** An invoice was just saved with sheets to print. */
+  | { kind: 'offer'; orders: SheetSubject[]; invoiceNumber: number }
+
+let question: SheetQuestion | null = null
+const listeners = new Set<() => void>()
+
+export function currentQuestion() {
+  return question
+}
+
+export function subscribeToQuestions(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+export function ask(next: SheetQuestion | null) {
+  // A warning left behind by another question must not leave its caller waiting.
+  if (question?.kind === 'warn' && question !== next) question.answer(false)
+  question = next
+  listeners.forEach((listener) => listener())
+}
+
+/**
+ * Prints the sheets of these orders, then asks whether they came out. Takes the
+ * ids or a function that fetches them. Call it straight from the click handler:
+ * iOS only opens the print tab inside the user's gesture (see
+ * `printHtmlDocument`).
+ */
+export async function printOrderSheets(
+  ids: string[] | (() => Promise<string[]>),
+): Promise<void> {
+  let orders: SheetOrder[] = []
+  await printHtmlDocument(async () => {
+    const { data } = await apiClient.post<{
+      html: string
+      orders: SheetOrder[]
+    }>('/orders/sheets', {
+      orderIds: Array.isArray(ids) ? ids : await ids(),
+    })
+    orders = data.orders
+    return data.html
+  }, 'order sheets')
+  ask({ kind: 'confirm', orders, reprint: () => printOrderSheets(ids) })
+}
+
+/** Toast wording for a print started with `printOrderSheets`. */
+export const PRINT_TOAST = {
+  loading: 'Preparing the sheets...',
+  success: 'Sheets sent to the print dialog.',
+  error: (error: unknown) =>
+    error instanceof Error && error.message.includes('pop-ups')
+      ? error.message
+      : 'Could not prepare the sheets. Please try again.',
+}
+
+async function fetchToPrint(
+  today: Date,
+  invoiceId?: string,
+): Promise<ListResponse<Order>> {
+  const search = toApiSearchParams({
+    page: 1,
+    perPage: MAX_SHEET_ORDERS,
+    sorting: presetSort(TO_PRINT_PRESET),
+    filters: [
+      ...presetFilters(TO_PRINT_PRESET, today),
+      ...(invoiceId
+        ? [
+            {
+              id: 'invoiceId' as const,
+              value: invoiceId,
+              variant: 'text' as const,
+              operator: 'eq' as const,
+              filterId: 'invoiceId',
+            },
+          ]
+        : []),
+    ],
+    joinOperator: 'and',
+  })
+  const { data } = await apiClient.get<ListResponse<Order>>(`/orders?${search}`)
+  return data
+}
+
+/** The ids at the front of the print queue, most pressing first. */
+export async function nextToPrint(): Promise<string[]> {
+  const { data } = await fetchToPrint(new Date())
+  if (data.length === 0) {
+    throw new Error('Every order sheet has been printed.')
+  }
+  return data.map((order) => order.id)
+}
+
+/**
+ * Offers to print an invoice's sheets right after it is saved. Only a prompt:
+ * if it can't be shown, the orders are still in the print queue.
+ */
+export async function offerInvoiceSheets(invoiceId: string): Promise<void> {
+  try {
+    const { data: orders } = await fetchToPrint(new Date(), invoiceId)
+    if (orders.length === 0) return
+    ask({ kind: 'offer', orders, invoiceNumber: orders[0].invoiceNumber })
+  } catch {
+    return
+  }
+}
+
+/**
+ * Whether an order may move on. Asks first when its sheet is missing or out of
+ * date; resolves false when staff stop to print it, or cancel.
+ */
+export function confirmWithoutSheet(order: SheetSubject): Promise<boolean> {
+  if (!needsSheet(order)) return Promise.resolve(true)
+  return new Promise((resolve) => ask({ kind: 'warn', order, answer: resolve }))
+}

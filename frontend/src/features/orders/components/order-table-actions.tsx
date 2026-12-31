@@ -2,15 +2,15 @@ import { Link } from '@tanstack/react-router'
 import {
   CheckIcon,
   EyeIcon,
-  FileDownIcon,
   ListChecksIcon,
   PackageCheckIcon,
+  PrinterIcon,
   SkipForwardIcon,
   Undo2Icon,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { RowActions } from '@/components/data-table/row-actions'
-import { printOrderDocument } from '../lib/print-order'
+import { PRINT_TOAST, printOrderSheets } from '../lib/order-sheets'
 import { lastRecordedStage, nextStage } from '../lib/order-tracking'
 import { useRecordStage } from '../hooks/use-record-stage'
 import type { Order } from '../types/orders'
@@ -49,15 +49,11 @@ export function OrderTableActions({
           render: <Link to="/orders/$orderId" params={{ orderId: order.id }} />,
         },
         {
-          permission: { method: 'GET', path: '/orders/:id/document' },
-          label: 'Export PDF',
-          icon: FileDownIcon,
+          permission: { method: 'POST', path: '/orders/sheets' },
+          label: 'Print Sheet',
+          icon: PrinterIcon,
           onClick: () => {
-            toast.promise(printOrderDocument(order.id), {
-              loading: 'Preparing the order...',
-              success: 'Order ready to print.',
-              error: 'Could not prepare this order. Please try again.',
-            })
+            toast.promise(printOrderSheets([order.id]), PRINT_TOAST)
           },
         },
         {

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO order_sheet_prints (order_number, sheet_version, printed_at, printed_by)\n        SELECT DISTINCT ON (o.order_number) o.order_number, printed.version, now(), $3\n        FROM unnest($1::bigint[], $2::text[]) AS printed(order_number, version)\n        JOIN orders o ON o.order_number = printed.order_number\n        ORDER BY o.order_number\n        ON CONFLICT (order_number) DO UPDATE\n        SET sheet_version = EXCLUDED.sheet_version,\n            printed_at = EXCLUDED.printed_at,\n            printed_by = EXCLUDED.printed_by\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5cfb4a8e7951a15b004a8f99bb097d223b5af56ada3ef5df47f96a8cd118d526"
+}

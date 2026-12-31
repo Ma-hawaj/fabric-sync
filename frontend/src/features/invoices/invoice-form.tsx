@@ -55,6 +55,7 @@ import {
   invoiceCreateFormSchema,
   invoiceFormSchema,
 } from './lib/invoice-schema'
+import { offerInvoiceSheets } from '@/features/orders/lib/order-sheets'
 import { downloadInvoicePdf } from './lib/print-invoice'
 import {
   createEmptyCustomer,
@@ -356,6 +357,7 @@ export function InvoiceForm({
               invoiceId={savedInvoice?.id ?? null}
               kind={editing ? 'invoice_updated' : 'invoice_created'}
               onClose={() => {
+                if (savedInvoice) void offerInvoiceSheets(savedInvoice.id)
                 offerProductRepair()
                 setSavedInvoice(null)
                 void navigate({ to: '/invoices' })

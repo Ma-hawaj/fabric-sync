@@ -23,7 +23,10 @@ use crate::{
     state::AppState,
 };
 
-use super::{service, types::OrderDetail, types::OrderListItem};
+use super::{
+    service,
+    types::{OrderDetail, OrderListItem, OrderSheets, SheetOrder, MAX_SHEET_ORDERS},
+};
 
 /// The copy of the template compiled into the binary, used unless
 /// `INVOICE_TEMPLATE_DIR` points somewhere else (both documents live in the
@@ -225,6 +228,8 @@ fn format_meters(value: f64) -> String {
 struct ProductionSheet<'a> {
     order: &'a OrderDetail,
     invoice_date_time: String,
+    /// The invoice's promised date, formatted; absent leaves the box out.
+    target_date: Option<String>,
     /// The invoice's outstanding balance, pre-formatted (`180.000`) so the
     /// template cannot change how money is written.
     balance_due: String,
@@ -250,16 +255,18 @@ fn production_sheets<'a>(
             show_designs: true,
         };
         // Different snapshots must never share a diagram, even for the same
-        // customer. Preserve the order-number ordering supplied by the query.
-        if let Some(sheet) = sheets
-            .iter_mut()
-            .find(|sheet| sheet.order.measurement.id == detail.measurement.id)
-        {
+        // customer, nor may two invoices cut to the same snapshot share a
+        // sheet. Preserve the order-number ordering supplied by the query.
+        if let Some(sheet) = sheets.iter_mut().find(|sheet| {
+            sheet.order.measurement.id == detail.measurement.id
+                && sheet.order.order.invoice_id == detail.order.invoice_id
+        }) {
             sheet.rows.push(row);
         } else {
             sheets.push(ProductionSheet {
                 order: detail,
                 invoice_date_time: format_datetime(&detail.order.invoice_date, timezone),
+                target_date: detail.order.target_date.as_ref().map(format_date),
                 balance_due: format_amount(detail.order.invoice_balance_due),
                 thob_values: formatted_measurement(&detail.measurement),
                 rows: vec![row],
@@ -315,7 +322,40 @@ pub async fn render_order_document(
     state: &AppState,
     order_id: uuid::Uuid,
 ) -> Result<String, AppError> {
-    let (details, target_date) = service::order_document_details(state, order_id).await?;
+    let details = service::order_document_details(state, order_id).await?;
+    render_details(state, &details).await
+}
+
+/// One page holding the sheets of all these orders, in the order asked for. An
+/// order already on an earlier sheet isn't printed twice.
+pub async fn render_order_sheets(
+    state: &AppState,
+    order_ids: &[uuid::Uuid],
+) -> Result<OrderSheets, AppError> {
+    if order_ids.is_empty() || order_ids.len() > MAX_SHEET_ORDERS {
+        return Err(AppError::BadRequest(format!(
+            "choose between 1 and {MAX_SHEET_ORDERS} orders to print"
+        )));
+    }
+    let mut details: Vec<OrderDetail> = Vec::new();
+    for id in order_ids {
+        if !details.iter().any(|detail| detail.order.id == *id) {
+            details.extend(service::order_document_details(state, *id).await?);
+        }
+    }
+    Ok(OrderSheets {
+        html: render_details(state, &details).await?,
+        orders: details
+            .iter()
+            .map(|detail| SheetOrder {
+                order_number: detail.order.order_number,
+                version: detail.order.sheet_version.clone(),
+            })
+            .collect(),
+    })
+}
+
+async fn render_details(state: &AppState, details: &[OrderDetail]) -> Result<String, AppError> {
     // Resolve every order's catalog choices in a single batch.
     let pairs: HashSet<(String, String)> = details
         .iter()
@@ -323,11 +363,10 @@ pub async fn render_order_document(
         .collect();
     let catalog = design_catalog::lookup_map(state, &pairs).await?;
     render_document(
-        &details,
+        details,
         state.invoice_branding(),
         &catalog,
         state.timezone()?,
-        target_date,
     )
 }
 
@@ -336,7 +375,6 @@ fn render_document(
     branding: &InvoiceBranding,
     catalog: &HashMap<(String, String), CatalogAsset>,
     timezone: chrono_tz::Tz,
-    target_date: Option<chrono::NaiveDate>,
 ) -> Result<String, AppError> {
     let env = environment(branding)?;
     let template = env.get_template(TEMPLATE_NAME)?;
@@ -344,7 +382,6 @@ fn render_document(
         sheets => minijinja::Value::from_serialize(production_sheets(details, catalog, timezone)),
         company => minijinja::Value::from_serialize(branding),
         currency => CURRENCY,
-        target_date => target_date.as_ref().map(format_date),
         ..thobe_drawing()
     })?)
 }
@@ -842,17 +879,22 @@ mod tests {
                 (3, None, true),
             ]
         );
-        let html = render_document(
-            &details,
-            &branding(),
-            &empty_catalog(),
-            chrono_tz::UTC,
-            None,
-        )
-        .unwrap();
+        let html =
+            render_document(&details, &branding(), &empty_catalog(), chrono_tz::UTC).unwrap();
         // One strip for the group and one for ORD-3; ORD-1's sit by the diagram.
         assert_eq!(html.matches("class=\"compact-designs\"").count(), 2);
         assert_eq!(html.matches("Same designs as ORD-2").count(), 2);
+
+        // Every order after the first says whose it is, for a page that comes
+        // loose: up the side, or in the line when no designs give it height.
+        assert!(!html.contains(">1 of 5<"));
+        assert_eq!(html.matches("INV-7 · C-23<").count(), 4);
+        for position in 2..=5 {
+            let owner = format!(">{position} of 5<");
+            assert_eq!(html.matches(&owner).count(), 1, "{owner}");
+        }
+        assert_eq!(html.matches("<div class=\"row-owner\"><div>").count(), 2);
+        assert_eq!(html.matches("<div class=\"row-owner-inline\">").count(), 2);
 
         // A group led by the sheet's main row prints no strip at all.
         let led = vec![detail(1, group(0xa)), detail(2, group(0xa))];
@@ -971,12 +1013,13 @@ mod tests {
     }
 
     fn test_render(detail: &OrderDetail, branding: &InvoiceBranding) -> String {
+        let mut detail = detail.clone();
+        detail.order.target_date = chrono::NaiveDate::from_ymd_opt(2026, 8, 6);
         render_document(
-            std::slice::from_ref(detail),
+            &[detail],
             branding,
             &empty_catalog(),
             chrono_tz::Asia::Bahrain,
-            Some(chrono::NaiveDate::from_ymd_opt(2026, 8, 6).unwrap()),
         )
         .unwrap()
     }
@@ -1303,7 +1346,6 @@ mod tests {
             &branding(),
             &empty_catalog(),
             chrono_tz::Asia::Bahrain,
-            Some(chrono::NaiveDate::from_ymd_opt(2026, 8, 6).unwrap()),
         )
         .unwrap();
         assert_eq!(html.matches("<svg ").count(), 1);
@@ -1339,7 +1381,6 @@ mod tests {
             &branding(),
             &empty_catalog(),
             chrono_tz::Asia::Bahrain,
-            Some(chrono::NaiveDate::from_ymd_opt(2026, 8, 6).unwrap()),
         )
         .unwrap();
         let sheets: Vec<_> = html
@@ -1427,11 +1468,10 @@ mod tests {
         .await
         .unwrap();
 
-        let (details, saved_target_date) = service::order_document_details(&state, orders[0])
+        let details = service::order_document_details(&state, orders[0])
             .await
             .unwrap();
         assert_eq!(details.len(), 3);
-        assert_eq!(saved_target_date, Some(promised_date));
         assert!(details
             .iter()
             .all(|detail| detail.order.invoice_id == invoice));
@@ -1475,7 +1515,6 @@ mod tests {
             &branding(),
             &empty_catalog(),
             chrono_tz::Asia::Bahrain,
-            None,
         )
         .unwrap();
         assert!(!html.contains("class=\"target-date\""));
@@ -1494,7 +1533,6 @@ mod tests {
             &branding(),
             &empty_catalog(),
             chrono_tz::Asia::Bahrain,
-            None,
         )
         .unwrap();
         assert!(html.contains("class=\"balance-due\""));
@@ -1562,6 +1600,10 @@ pub(super) fn services_order() -> crate::features::orders::types::OrderListItem 
         emd: None,
         more_details: None,
         design_group: None,
+        sheet_version: String::new(),
+        sheet_status: "not_printed".into(),
+        sheet_printed_at: None,
+        sheet_printed_by: None,
         production_location_id: None,
         production_location: None,
         production_location_inferred: false,
