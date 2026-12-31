@@ -95,7 +95,8 @@ Later changes are ordinary migrations on top of the baseline:
    instead of an order (exactly one of `order_id`/`product_item_id`), adds the
    `repair_garments` view that resolves both kinds, and replaces
    `lock_order_invoice()` to match.
-8. `0008_order_sheet_prints.sql` adds `order_sheet_prints`, the production sheet
+9. `0009_order_sheet_prints.sql` (8 is left for the branch closing migration, which
+   is in review alongside it; either can be applied first) adds `order_sheet_prints`, the production sheet
    each order was last printed on (keyed by order number, which survives an
    invoice edit), and `order_sheet_version`, the fingerprint that tells whether
    the order has changed since. Orders already in work when it runs are recorded
