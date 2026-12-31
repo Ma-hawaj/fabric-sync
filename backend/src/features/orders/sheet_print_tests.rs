@@ -179,3 +179,57 @@ async fn the_list_filters_on_the_sheet_and_started_orders_can_be_assumed_printed
     assert_eq!(assumed.sheet_status, "printed");
     assert!(assumed.sheet_printed_at.is_none());
 }
+
+#[sqlx::test]
+async fn renaming_the_fabric_outdates_the_sheet_but_a_new_price_or_picture_does_not(db: PgPool) {
+    let (_, orders, _, _) = test_support::invoice(&db, 1, false).await;
+    let material: Uuid = sqlx::query_scalar(
+        "INSERT INTO materials(name,sku,unit,junior_price,normal_price,large_price)
+         VALUES('Zabrjad 1','ZAB-1','meter',10,20,30) RETURNING id",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE orders SET material_source='shop', material_id=$2,
+             customer_material_description=NULL, collar='x'
+         WHERE id=$1",
+    )
+    .bind(orders[0])
+    .bind(material)
+    .execute(&db)
+    .await
+    .unwrap();
+    let option: Uuid = sqlx::query_scalar(
+        "INSERT INTO design_options(category,slug,label) VALUES('neck','x','X') RETURNING id",
+    )
+    .fetch_one(&db)
+    .await
+    .unwrap();
+    let state = test_support::state(db.clone(), None, None).await;
+    let sheets = render_order_sheets(&state, &orders).await.unwrap();
+    confirm(&state, sheets).await;
+
+    run(
+        &db,
+        "UPDATE materials SET normal_price=25, name='Zabrjad one' WHERE id=$1",
+        material,
+    )
+    .await;
+    run(
+        &db,
+        "UPDATE design_options SET label='Y', image='\\x00', image_version=2 WHERE id=$1",
+        option,
+    )
+    .await;
+    assert_eq!(status(&state, orders[0]).await, "printed");
+
+    // The sheet names the fabric by its SKU, or by its name without one.
+    run(
+        &db,
+        "UPDATE materials SET sku='ZAB-01' WHERE id=$1",
+        material,
+    )
+    .await;
+    assert_eq!(status(&state, orders[0]).await, "changed");
+}

@@ -4,7 +4,11 @@
 -- A fingerprint of what the order's sheet tells the workshop: measurements,
 -- fabric, designs, notes, urgency, promised date and where it is collected.
 -- Money is left out on purpose — a payment changes the balance on the sheet but
--- not the garment. Blank and NULL count as the same. The order list compares
+-- not the garment. Blank and NULL count as the same. The fabric counts as it is
+-- written on the sheet (its SKU, or its name without one), since that is what the
+-- workshop looks for on the shelf. A design counts by its slug alone: a renamed
+-- option or a new picture of it is still the same design, and must not send
+-- every open order that uses it back to the printer. The order list compares
 -- this with the printed one, so changing the fields here makes every sheet
 -- already printed read as changed.
 CREATE FUNCTION order_sheet_version(o orders, i invoices) RETURNS text
@@ -13,6 +17,7 @@ LANGUAGE sql STABLE AS $$
         o.measurement_id,
         o.material_source,
         o.material_id,
+        (SELECT COALESCE(NULLIF(m.sku, ''), m.name) FROM materials m WHERE m.id = o.material_id),
         NULLIF(btrim(o.customer_material_description), ''),
         o.material_amount,
         NULLIF(btrim(o.thobe_type), ''),

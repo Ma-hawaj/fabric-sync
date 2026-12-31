@@ -1,18 +1,23 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import type { ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { OrderSheetDialogs } from './order-sheet-dialogs'
 import {
-  ask,
+  closeQuestion,
   confirmWithoutSheet,
+  currentQuestion,
   needsSheet,
   nextToPrint,
   offerInvoiceSheets,
   printOrderSheets,
 } from '../lib/order-sheets'
+import { PrintQueueButton } from './sheet-status'
 import type { Order } from '../types/orders'
 
-const { get, post, print } = vi.hoisted(() => ({
+const { get, post, print, info, failed } = vi.hoisted(() => ({
+  info: vi.fn(),
+  failed: vi.fn(),
   get: vi.fn(),
   post: vi.fn(),
   print: vi.fn(),
@@ -23,8 +28,18 @@ vi.mock('@/lib/print-document', () => ({
     print(await load())
   },
 }))
+vi.mock('@/components/permission-guard', () => ({
+  PermissionGuard: ({ children }: { children: ReactNode }) => children,
+}))
+vi.mock('@/hooks/use-preset-counts', () => ({
+  usePresetCounts: () => ({ 'to-print': 2 }),
+}))
 vi.mock('sonner', () => ({
   toast: {
+    loading: () => 'toast',
+    success: vi.fn(),
+    info,
+    error: failed,
     promise: (pending: Promise<unknown>) => void pending.catch(() => {}),
   },
 }))
@@ -44,7 +59,9 @@ const printed = [
 ]
 
 beforeEach(() => {
-  ask(null)
+  for (let open = currentQuestion(); open; open = currentQuestion()) {
+    closeQuestion(open)
+  }
   get.mockReset()
   print.mockReset()
   post.mockReset()
@@ -87,6 +104,38 @@ describe('printing order sheets', () => {
     await click('No, Not Printed')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(recorded()).toEqual([])
+  })
+
+  it('confirms overlapping prints one after the other', async () => {
+    await Promise.all([
+      printOrderSheets(['order-7']),
+      printOrderSheets(['order-9']),
+    ])
+    await click('Yes, Printed')
+    await waitFor(() => expect(recorded()).toHaveLength(1))
+    await waitFor(() =>
+      expect(
+        screen
+          .getByRole('button', { name: 'Yes, Printed' })
+          .hasAttribute('disabled'),
+      ).toBe(false),
+    )
+    await click('Yes, Printed')
+    await waitFor(() => expect(recorded()).toHaveLength(2))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('prints the same orders again after the queue moved on', async () => {
+    get.mockResolvedValueOnce({ data: { data: [order] } })
+    get.mockResolvedValue({ data: { data: [{ ...order, id: 'order-9' }] } })
+    await printOrderSheets(nextToPrint)
+    await click('Print Again')
+    await waitFor(() => expect(print).toHaveBeenCalledTimes(2))
+    const asked = post.mock.calls.filter(([url]) => url === '/orders/sheets')
+    expect(asked.map(([, body]) => body)).toEqual([
+      { orderIds: ['order-7'] },
+      { orderIds: ['order-7'] },
+    ])
   })
 
   it('keeps asking when the answer could not be saved', async () => {
@@ -153,6 +202,25 @@ describe('the print queue', () => {
     get.mockResolvedValue({ data: { data: [] } })
     await offerInvoiceSheets('invoice-3')
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('says so when someone else already printed the queue', async () => {
+    const client = new QueryClient()
+    const refresh = vi.spyOn(client, 'invalidateQueries')
+    render(
+      <QueryClientProvider client={client}>
+        <PrintQueueButton today={new Date()} />
+      </QueryClientProvider>,
+    )
+    get.mockResolvedValue({ data: { data: [] } })
+    await click('Print All 2 Orders')
+    await waitFor(() =>
+      expect(info).toHaveBeenCalledWith('Every order sheet has been printed.', {
+        id: 'toast',
+      }),
+    )
+    expect(refresh).toHaveBeenCalledWith({ queryKey: ['orders'] })
+    expect(failed).not.toHaveBeenCalled()
   })
 
   it('takes urgent orders first', async () => {

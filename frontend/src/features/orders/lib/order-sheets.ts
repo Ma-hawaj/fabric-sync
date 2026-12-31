@@ -57,11 +57,12 @@ export type SheetQuestion =
   /** An invoice was just saved with sheets to print. */
   | { kind: 'offer'; orders: SheetSubject[]; invoiceNumber: number }
 
-let question: SheetQuestion | null = null
+/** Asked one at a time, oldest first, so overlapping prints are each confirmed. */
+let questions: SheetQuestion[] = []
 const listeners = new Set<() => void>()
 
-export function currentQuestion() {
-  return question
+export function currentQuestion(): SheetQuestion | null {
+  return questions.at(0) ?? null
 }
 
 export function subscribeToQuestions(listener: () => void) {
@@ -71,11 +72,20 @@ export function subscribeToQuestions(listener: () => void) {
   }
 }
 
-export function ask(next: SheetQuestion | null) {
-  // A warning left behind by another question must not leave its caller waiting.
-  if (question?.kind === 'warn' && question !== next) question.answer(false)
-  question = next
+function setQuestions(next: SheetQuestion[]) {
+  questions = next
   listeners.forEach((listener) => listener())
+}
+
+function ask(question: SheetQuestion) {
+  setQuestions([...questions, question])
+}
+
+/** Closes a question, showing the next one waiting. */
+export function closeQuestion(question: SheetQuestion) {
+  // Closing an unanswered warning stops the move; its caller is waiting.
+  if (question.kind === 'warn') question.answer(false)
+  setQuestions(questions.filter((other) => other !== question))
 }
 
 /**
@@ -88,17 +98,18 @@ export async function printOrderSheets(
   ids: string[] | (() => Promise<string[]>),
 ): Promise<void> {
   let orders: SheetOrder[] = []
+  let orderIds: string[] = []
   await printHtmlDocument(async () => {
+    orderIds = Array.isArray(ids) ? ids : await ids()
     const { data } = await apiClient.post<{
       html: string
       orders: SheetOrder[]
-    }>('/orders/sheets', {
-      orderIds: Array.isArray(ids) ? ids : await ids(),
-    })
+    }>('/orders/sheets', { orderIds })
     orders = data.orders
     return data.html
   }, 'order sheets')
-  ask({ kind: 'confirm', orders, reprint: () => printOrderSheets(ids) })
+  // The same orders again: the queue may have moved on by then.
+  ask({ kind: 'confirm', orders, reprint: () => printOrderSheets(orderIds) })
 }
 
 /** Toast wording for a print started with `printOrderSheets`. */
@@ -139,11 +150,14 @@ async function fetchToPrint(
   return data
 }
 
+/** The print queue emptied since the page counted it, e.g. on another device. */
+export class NothingToPrintError extends Error {}
+
 /** The ids at the front of the print queue, most pressing first. */
 export async function nextToPrint(): Promise<string[]> {
   const { data } = await fetchToPrint(new Date())
   if (data.length === 0) {
-    throw new Error('Every order sheet has been printed.')
+    throw new NothingToPrintError('Every order sheet has been printed.')
   }
   return data.map((order) => order.id)
 }

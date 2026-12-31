@@ -47,7 +47,10 @@ export function useStageMove(order: Order) {
   const label = `ORD-${order.orderNumber}`
 
   const save = async (target: Target, reopen: boolean) => {
-    if (!reopen && !(await confirmWithoutSheet(order))) return
+    // A move back can still complete an earlier pending stage on the way.
+    const advances =
+      planStageMove(order, target?.stageId ?? null).complete.length > 0
+    if (advances && !(await confirmWithoutSheet(order))) return
     const pending = mutation.mutateAsync({
       orderId: order.id,
       stageId: target?.stageId ?? null,

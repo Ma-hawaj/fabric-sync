@@ -13,7 +13,7 @@ import {
 import { useRecordSheetPrints } from '../hooks/use-record-sheet-prints'
 import {
   PRINT_TOAST,
-  ask,
+  closeQuestion,
   currentQuestion,
   printOrderSheets,
   subscribeToQuestions,
@@ -41,11 +41,16 @@ export function OrderSheetDialogs() {
     <Dialog
       open={question !== null}
       onOpenChange={(open) => {
-        if (!open) ask(null)
+        if (!open && question) closeQuestion(question)
       }}
     >
       <DialogContent>
-        {shown?.kind === 'confirm' && <ConfirmPrinted question={shown} />}
+        {shown?.kind === 'confirm' && (
+          <ConfirmPrinted
+            key={shown.orders.map((order) => order.orderNumber).join()}
+            question={shown}
+          />
+        )}
         {shown?.kind === 'warn' && <WarnUnprinted question={shown} />}
         {shown?.kind === 'offer' && <OfferPrint question={shown} />}
       </DialogContent>
@@ -76,8 +81,7 @@ function ConfirmPrinted({ question }: { question: Asked<'confirm'> }) {
     } catch {
       return
     }
-    // Closed meanwhile, another question may be showing by now.
-    if (currentQuestion() === question) ask(null)
+    closeQuestion(question)
   }
 
   return (
@@ -93,7 +97,7 @@ function ConfirmPrinted({ question }: { question: Asked<'confirm'> }) {
         <Button
           variant="ghost"
           disabled={record.isPending}
-          onClick={() => ask(null)}
+          onClick={() => closeQuestion(question)}
         >
           No, Not Printed
         </Button>
@@ -102,7 +106,7 @@ function ConfirmPrinted({ question }: { question: Asked<'confirm'> }) {
           disabled={record.isPending}
           onClick={() => {
             const reprint = question.reprint()
-            ask(null)
+            closeQuestion(question)
             toast.promise(reprint, PRINT_TOAST)
           }}
         >
@@ -134,19 +138,21 @@ function WarnUnprinted({ question }: { question: Asked<'warn'> }) {
         </DialogDescription>
       </DialogHeader>
       <DialogFooter>
-        <Button variant="ghost" onClick={() => ask(null)}>
+        <Button variant="ghost" onClick={() => closeQuestion(question)}>
           Cancel
         </Button>
         <Button
           variant="outline"
           onClick={() => {
             answer(true)
-            ask(null)
+            closeQuestion(question)
           }}
         >
           Continue Anyway
         </Button>
-        <PrintButton orderIds={[order.id]}>Print Now</PrintButton>
+        <PrintButton question={question} orderIds={[order.id]}>
+          Print Now
+        </PrintButton>
       </DialogFooter>
     </>
   )
@@ -165,10 +171,13 @@ function OfferPrint({ question }: { question: Asked<'offer'> }) {
         </DialogDescription>
       </DialogHeader>
       <DialogFooter>
-        <Button variant="outline" onClick={() => ask(null)}>
+        <Button variant="outline" onClick={() => closeQuestion(question)}>
           Later
         </Button>
-        <PrintButton orderIds={question.orders.map((order) => order.id)}>
+        <PrintButton
+          question={question}
+          orderIds={question.orders.map((order) => order.id)}
+        >
           Print Sheets
         </PrintButton>
       </DialogFooter>
@@ -177,9 +186,11 @@ function OfferPrint({ question }: { question: Asked<'offer'> }) {
 }
 
 function PrintButton({
+  question,
   orderIds,
   children,
 }: {
+  question: SheetQuestion
   orderIds: string[]
   children: string
 }) {
@@ -187,7 +198,7 @@ function PrintButton({
     <Button
       onClick={() => {
         const pending = printOrderSheets(orderIds)
-        ask(null)
+        closeQuestion(question)
         toast.promise(pending, PRINT_TOAST)
       }}
     >

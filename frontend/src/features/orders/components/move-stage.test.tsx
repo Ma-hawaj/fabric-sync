@@ -3,6 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Button } from '@/components/ui/button'
 import { MoveStageMenu, useStageMove } from './move-stage'
+import { currentQuestion } from '../lib/order-sheets'
 import type { Order } from '../types/orders'
 
 const { mutateAsync } = vi.hoisted(() => ({ mutateAsync: vi.fn() }))
@@ -31,11 +32,11 @@ const order = {
   ),
 } as unknown as Order
 
-function Harness() {
-  const move = useStageMove(order)
+function Harness({ moved }: { moved: Order }) {
+  const move = useStageMove(moved)
   return (
     <>
-      <MoveStageMenu order={order} move={move} trigger={<Button />}>
+      <MoveStageMenu order={moved} move={move} trigger={<Button />}>
         Move
       </MoveStageMenu>
       {move.confirmDialog}
@@ -43,10 +44,10 @@ function Harness() {
   )
 }
 
-async function choose(name: RegExp) {
+async function choose(name: RegExp, moved = order) {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <Harness />
+      <Harness moved={moved} />
     </QueryClientProvider>,
   )
   fireEvent.click(screen.getByRole('button', { name: 'Move' }))
@@ -90,5 +91,21 @@ describe('MoveStageMenu', () => {
         reopen: true,
       }),
     )
+    expect(currentQuestion()).toBeNull()
+  })
+
+  it('warns about a missing sheet when a move back completes stages too', async () => {
+    const recorded = ['pending', 'pending', 'done', 'pending'] as const
+    await choose(/^Finishing.*Marks.*Reopens Finishing/, {
+      ...order,
+      sheetStatus: 'not_printed',
+      stages: order.stages.map((stage, index) => ({
+        ...stage,
+        status: recorded[index],
+      })),
+    })
+    fireEvent.click(await screen.findByRole('button', { name: 'Move Back' }))
+    expect(currentQuestion()?.kind).toBe('warn')
+    expect(mutateAsync).not.toHaveBeenCalled()
   })
 })

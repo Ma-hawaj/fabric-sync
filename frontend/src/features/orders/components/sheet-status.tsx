@@ -1,4 +1,5 @@
 import { PrinterCheckIcon, PrinterIcon } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { PermissionGuard } from '@/components/permission-guard'
 import { StatusBadge } from '@/components/status-badge'
@@ -7,6 +8,7 @@ import { usePresetCounts } from '@/hooks/use-preset-counts'
 import { StaffName } from '@/features/users/components/staff-name'
 import {
   MAX_SHEET_ORDERS,
+  NothingToPrintError,
   PRINT_TOAST,
   needsSheet,
   nextToPrint,
@@ -128,6 +130,7 @@ export function PrintQueueButton({ today }: { today: Date }) {
 }
 
 function PrintQueue({ today }: { today: Date }) {
+  const queryClient = useQueryClient()
   const count = usePresetCounts({
     queryName: 'orders',
     endpoint: '/orders',
@@ -135,11 +138,25 @@ function PrintQueue({ today }: { today: Date }) {
     today,
   })[TO_PRINT_PRESET.id]
   if (!count) return null
+
+  const print = async () => {
+    const pending = printOrderSheets(nextToPrint)
+    const id = toast.loading(PRINT_TOAST.loading)
+    try {
+      await pending
+      toast.success(PRINT_TOAST.success, { id })
+    } catch (error) {
+      if (error instanceof NothingToPrintError) {
+        toast.info(error.message, { id })
+        void queryClient.invalidateQueries({ queryKey: ['orders'] })
+      } else {
+        toast.error(PRINT_TOAST.error(error), { id })
+      }
+    }
+  }
+
   return (
-    <Button
-      className="self-end xl:self-auto"
-      onClick={() => toast.promise(printOrderSheets(nextToPrint), PRINT_TOAST)}
-    >
+    <Button className="self-end xl:self-auto" onClick={() => void print()}>
       <PrinterIcon />
       {count > MAX_SHEET_ORDERS
         ? `Print Next ${MAX_SHEET_ORDERS} of ${count} Orders`
