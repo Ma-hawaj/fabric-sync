@@ -1,6 +1,7 @@
 import { defineColumns } from '@/lib/define-columns'
 import { Link } from '@tanstack/react-router'
 import {
+  BarcodeIcon,
   ArrowRightLeftIcon,
   BellRingIcon,
   ChevronDownIcon,
@@ -32,6 +33,7 @@ export interface InventoryRowHandlers {
   onRemoveStock: (material: Material) => void
   onEditFamily: (family: MaterialGroup) => void
   onAddColour: (family: MaterialGroup) => void
+  onPrintLabels: (materials: Material[]) => void
 }
 
 /**
@@ -245,6 +247,19 @@ export const getInventoryColumns = (
                   icon: PaletteIcon,
                   onClick: () => handlers.onAddColour(item.group),
                 },
+                {
+                  // One label per colour: the family itself has no SKU.
+                  label: 'Print Labels',
+                  icon: BarcodeIcon,
+                  disabled: item.colours.length === 0,
+                  onClick: () =>
+                    handlers.onPrintLabels(
+                      item.colours.flatMap((colour) =>
+                        colour.kind === 'material' ? [colour.material] : [],
+                      ),
+                    ),
+                  separatorBefore: true,
+                },
               ]}
             />
           )
@@ -306,6 +321,12 @@ export const getInventoryColumns = (
                 icon: MinusIcon,
                 disabled: empty,
                 onClick: () => handlers.onRemoveStock(material),
+                separatorBefore: true,
+              },
+              {
+                label: 'Print Label',
+                icon: BarcodeIcon,
+                onClick: () => handlers.onPrintLabels([material]),
                 separatorBefore: true,
               },
             ]}

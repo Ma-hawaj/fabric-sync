@@ -2,6 +2,7 @@ import { SendGiftCardDialog } from '@/features/gift-cards/components/send-gift-c
 import { NotificationDialog } from '@/features/notifications/notification-dialog'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useForm } from '@tanstack/react-form'
+import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import {
   BoxesIcon,
@@ -23,6 +24,7 @@ import { useDesignOptions } from '@/features/design-options/hooks/use-design-opt
 import { designDefaultsFromOptions } from './lib/design-slots'
 import type { DesignDefaults } from './lib/design-slots'
 import type { Product } from '@/features/products/types/product'
+import { productOptionLabel } from '@/features/products/types/product'
 import { CURRENCY } from '@/lib/currency'
 import { CustomerBlock } from './components/invoice-form/customer-block'
 import { GiftCardBlock } from './components/invoice-form/gift-card-block'
@@ -46,6 +48,18 @@ import {
 } from './lib/invoice-packages'
 import type { Material } from './types/materials'
 import { ProductBlock } from './components/invoice-form/product-block'
+import { ScanBar } from './components/invoice-form/scan-bar'
+import type {
+  FabricScanTarget,
+  FoundMatch,
+  ScanResult,
+} from './components/invoice-form/scan-bar'
+import {
+  addScannedMaterial,
+  addScannedOrder,
+  addScannedProduct,
+} from './lib/scan-lines'
+import { orderLabels } from './lib/order-materials'
 import { useCreateInvoice } from './hooks/use-create-invoice'
 import { usePricing } from './hooks/use-pricing'
 import { InvoiceVatRateContext } from './components/invoice-form/vat-rate-context'
@@ -92,6 +106,22 @@ interface InvoiceFormProps {
   invoiceDate?: string
 }
 
+/** Scrolls to what a scan changed, unless its top is already in view. */
+function revealScanned(target: Element) {
+  const bar = document.querySelector('[data-slot=scan-bar]')
+  const top = (bar?.getBoundingClientRect().bottom ?? 0) + 12
+  const bounds = target.getBoundingClientRect()
+  if (bounds.top >= top && bounds.top <= window.innerHeight * 0.6) return
+  const scroller = target.closest('[data-slot=workspace-page]')?.parentElement
+  // The bar is pinned once the page scrolls, so what lands goes just below it.
+  const pinned = (bar?.clientHeight ?? 0) + 12
+  const scrollerTop = scroller?.getBoundingClientRect().top ?? 0
+  scroller?.scrollBy({
+    top: bounds.top - scrollerTop - pinned,
+    behavior: 'smooth',
+  })
+}
+
 /** Edit and validate invoice lines, fulfilment charges, and tender before saving. */
 export function InvoiceForm({
   defaultValues,
@@ -106,6 +136,7 @@ export function InvoiceForm({
   invoiceDate,
 }: InvoiceFormProps) {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const { user } = useAuth()
   const pricing = usePricing()
   const [pricingNeedsRefresh, setPricingNeedsRefresh] = useState(false)
@@ -147,6 +178,10 @@ export function InvoiceForm({
       pickedProductsRef.current.set(product.id, product)
     }
   }, [])
+  // Rows a scan brought in. A scanned line never went through its picker, so
+  // its block and label start from these instead.
+  const scannedProductsRef = useRef(new Map<string, Product>())
+  const scannedMaterialsRef = useRef(new Map<string, Material>())
   // Names of the locations products are sold from, so a line that starts at
   // another line's location can label it.
   const productLocationNamesRef = useRef(
@@ -176,6 +211,124 @@ export function InvoiceForm({
   const productLocationLabel = (id: string) =>
     productLocationNamesRef.current.get(id) ??
     (id === stockDefault?.id ? stockDefault.name : null)
+
+  const customerName = (customerIndex: number) => {
+    const customer = form.state.values.customers.at(customerIndex)
+    return (
+      (customer?.mode === 'new'
+        ? customer.name
+        : pickedCustomersRef.current.get(customer?.existingCustomerId ?? '')
+            ?.name) || `Customer ${customerIndex + 1}`
+    )
+  }
+
+  // A scan can land below the fold; bring it into view, but leave the page
+  // still when it is already there. The scan box keeps the focus throughout.
+  const [landed, setLanded] = useState<{ fieldId: string } | null>(null)
+  useEffect(() => {
+    if (!landed) return
+    const timer = window.setTimeout(() => {
+      const field = document.getElementById(landed.fieldId)
+      // An order's card, header included; a line is found by its picker.
+      const target = landed.fieldId.endsWith('.editor')
+        ? field?.closest('section')
+        : field
+      if (target) revealScanned(target)
+    }, 0)
+    return () => window.clearTimeout(timer)
+  }, [landed])
+
+  const addScanned = (
+    match: FoundMatch,
+    fabricTarget: FabricScanTarget,
+  ): ScanResult => {
+    if (match.kind === 'product') {
+      const { product } = match
+      const label = productOptionLabel(product)
+      const result = addScannedProduct(form.state.values.products, product, {
+        defaultLocationId: stockDefault?.id,
+        // Saving an edit hands the saved lines' stock back first.
+        held: editing ? defaultValues.products : [],
+      })
+      if (result.outcome === 'unavailable') {
+        return {
+          ok: false,
+          message:
+            result.stock > 0
+              ? `${label}: all ${result.stock} in stock are already on this invoice.`
+              : `${label} is out of stock.`,
+        }
+      }
+      rememberProduct(product)
+      scannedProductsRef.current.set(product.id, product)
+      for (const stock of product.locations) {
+        productLocationNamesRef.current.set(stock.locationId, stock.location)
+      }
+      form.setFieldValue('products', result.lines)
+      setLanded({ fieldId: `products[${result.index}].productId` })
+      const line = result.lines[result.index]
+      return {
+        ok: true,
+        item: label,
+        detail: line.branchId
+          ? `Quantity ${line.quantity}`
+          : `Quantity ${line.quantity}. Choose where it is sold from.`,
+      }
+    }
+    const { material } = match
+    if (fabricTarget === 'order') {
+      const result = addScannedOrder(form.state.values.customers, material, {
+        activeOrderKey,
+        packages: form.state.values.packages,
+        designDefaults,
+      })
+      if (result.outcome === 'unavailable') {
+        return { ok: false, message: `${material.name} is out of stock.` }
+      }
+      rememberMaterial(material)
+      // The order's card reads a fabric it didn't pick itself from this query.
+      queryClient.setQueryData(['materials', 'pricing', material.id], material)
+      form.setFieldValue('customers', result.customers)
+      setActiveOrderKey(result.orderKey)
+      const { orders } = result.customers[result.customerIndex]
+      const orderIndex = orders.findIndex(
+        (order) => order.key === result.orderKey,
+      )
+      setLanded({
+        fieldId: `customers[${result.customerIndex}].orders[${orderIndex}].editor`,
+      })
+      const label = orderLabels(orders).get(result.orderKey)
+      const place = [
+        result.customers.length > 1 && customerName(result.customerIndex),
+        result.outcome === 'added' ? `${label} (new)` : label,
+      ]
+        .filter(Boolean)
+        .join(', ')
+      return {
+        ok: true,
+        item: material.name,
+        detail: result.outsidePackage
+          ? `${place}. Not included in ${result.outsidePackage}, so charged separately.`
+          : place,
+      }
+    }
+    const result = addScannedMaterial(form.state.values.materials, material)
+    if (result.outcome === 'unavailable') {
+      return { ok: false, message: `${material.name} is out of stock.` }
+    }
+    rememberMaterial(material)
+    scannedMaterialsRef.current.set(material.id, material)
+    form.setFieldValue('materials', result.lines)
+    setLanded({ fieldId: `materials[${result.index}].materialId` })
+    return {
+      ok: true,
+      item: material.name,
+      detail:
+        result.outcome === 'merged'
+          ? 'Already on the invoice. Set its quantity there.'
+          : 'Enter the quantity and price.',
+    }
+  }
 
   // A premade item is often altered on the spot, so a new sale of one leads
   // on to the invoice page, where each product line has a Repair button.
@@ -417,6 +570,10 @@ export function InvoiceForm({
             className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]"
           >
             <div className="min-w-0 space-y-5">
+              <ScanBar
+                onMatch={addScanned}
+                disabled={mutation.isPending || savedInvoice !== null}
+              />
               <form.Field name="customers" mode="array">
                 {(customersField) => (
                   <div className="space-y-5">
@@ -468,17 +625,7 @@ export function InvoiceForm({
                           form={form as never}
                           packageIndex={index}
                           designDefaults={designDefaults}
-                          customerName={(customerIndex) => {
-                            const customer =
-                              form.state.values.customers.at(customerIndex)
-                            return (
-                              (customer?.mode === 'new'
-                                ? customer.name
-                                : pickedCustomersRef.current.get(
-                                    customer?.existingCustomerId ?? '',
-                                  )?.name) || `Customer ${customerIndex + 1}`
-                            )
-                          }}
+                          customerName={customerName}
                           onLocationPicked={rememberProductLocation}
                           locationLabelForId={productLocationLabel}
                           onRemove={() => {
@@ -518,10 +665,14 @@ export function InvoiceForm({
                           lineIndex={index}
                           onMaterialPicked={rememberMaterial}
                           initialMaterialForId={(id) =>
-                            seeds?.materials.get(id) ?? null
+                            scannedMaterialsRef.current.get(id) ??
+                            seeds?.materials.get(id) ??
+                            null
                           }
                           materialLabelForId={(id) =>
-                            seeds?.materialLabels.get(id) ?? null
+                            seeds?.materialLabels.get(id) ??
+                            scannedMaterialsRef.current.get(id)?.name ??
+                            null
                           }
                           onRemove={() => materialsField.removeValue(index)}
                         />
@@ -551,9 +702,16 @@ export function InvoiceForm({
                           initialProductForId={(id) =>
                             seeds?.products.get(id) ?? null
                           }
-                          productLabelForId={(id) =>
-                            seeds?.productLabels.get(id) ?? null
+                          catalogProductForId={(id) =>
+                            scannedProductsRef.current.get(id) ?? null
                           }
+                          productLabelForId={(id) => {
+                            const scanned = scannedProductsRef.current.get(id)
+                            return (
+                              seeds?.productLabels.get(id) ??
+                              (scanned ? productOptionLabel(scanned) : null)
+                            )
+                          }}
                           stockDefault={stockDefault}
                           onLocationPicked={rememberProductLocation}
                           locationLabelForId={productLocationLabel}
