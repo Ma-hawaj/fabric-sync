@@ -1,11 +1,17 @@
+import { viewCustomerAction } from '@/features/customers/components/view-customer-action'
 import { CustomerLink } from '@/features/customers/components/customer-link'
 import type { ColumnDef } from '@tanstack/react-table'
 import { Link } from '@tanstack/react-router'
 import {
-  CheckIcon,
+  BellRingIcon,
+  CheckCheckIcon,
+  EyeIcon,
   FileDownIcon,
-  LinkIcon,
+  ListChecksIcon,
+  PackageCheckIcon,
   PlayIcon,
+  PrinterIcon,
+  ReceiptTextIcon,
   XIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -50,6 +56,8 @@ const PAYMENT_TONE = {
 } as const
 
 export interface RepairColumnHandlers {
+  onManageOrder: (repair: RepairListItem) => void
+  onNotify: (repair: RepairListItem) => void
   onReceive: (repair: RepairListItem) => void
   onPrintInvoice: (repair: RepairListItem) => void
   onPrintSlip: (repair: RepairListItem) => void
@@ -77,6 +85,8 @@ function SaleLink({ repair }: { repair: RepairListItem }) {
 }
 
 export function getRepairColumns({
+  onManageOrder,
+  onNotify,
   onReceive,
   onPrintInvoice,
   onPrintSlip,
@@ -378,84 +388,149 @@ export function getRepairColumns({
         const canReceive = repair.status === 'completed'
         return (
           <RowActions
-            items={[
-              repair.orderId
-                ? {
-                    label: 'Open order',
-                    icon: LinkIcon,
-                    render: (
-                      <Link
-                        to="/orders/$orderId"
-                        params={{ orderId: repair.orderId }}
-                      />
-                    ),
-                  }
-                : {
-                    label: 'Open sale invoice',
+            groups={[
+              {
+                label: 'View & Edit',
+                items: [
+                  repair.orderId
+                    ? {
+                        label: 'Manage Order',
+                        permission: { method: 'GET', path: '/orders/:id' },
+                        icon: ListChecksIcon,
+                        onClick: () => onManageOrder(repair),
+                      }
+                    : null,
+                  // A premade item has no order; its sale is where it came from.
+                  repair.orderId
+                    ? {
+                        label: 'View Order',
+                        permission: { method: 'GET', path: '/orders/:id' },
+                        icon: EyeIcon,
+                        render: (
+                          <Link
+                            to="/orders/$orderId"
+                            params={{ orderId: repair.orderId }}
+                          />
+                        ),
+                      }
+                    : {
+                        label: 'View Sale Invoice',
+                        permission: { method: 'GET', path: '/invoices/:id' },
+                        icon: EyeIcon,
+                        render: (
+                          <Link
+                            to="/invoices/$invoiceId"
+                            params={{ invoiceId: repair.invoiceId }}
+                          />
+                        ),
+                      },
+                  {
+                    label: 'View Repair Invoice',
                     permission: { method: 'GET', path: '/invoices/:id' },
-                    icon: LinkIcon,
+                    icon: ReceiptTextIcon,
                     render: (
                       <Link
                         to="/invoices/$invoiceId"
-                        params={{ invoiceId: repair.invoiceId }}
+                        params={{ invoiceId: repair.repairInvoiceId }}
                       />
                     ),
                   },
-              {
-                label: 'Start work',
-                role: 'production',
-                permission: {
-                  method: 'PATCH',
-                  path: '/repairs/:repairId',
-                },
-                icon: PlayIcon,
-                disabled: repair.status !== 'open',
-                onClick: () => onSetStatus(repair, 'in_progress'),
-                separatorBefore: true,
+                  viewCustomerAction([
+                    {
+                      customerId: repair.customerId,
+                      name: repair.customerName,
+                    },
+                  ]),
+                ],
               },
               {
-                label: 'Mark ready',
-                role: 'production',
-                permission: {
-                  method: 'PATCH',
-                  path: '/repairs/:repairId',
-                },
-                icon: CheckIcon,
-                disabled:
-                  repair.status !== 'open' && repair.status !== 'in_progress',
-                onClick: () => onSetStatus(repair, 'completed'),
+                label: 'Repair',
+                items: [
+                  {
+                    label: 'Start Work',
+                    role: 'production',
+                    permission: {
+                      method: 'PATCH',
+                      path: '/repairs/:repairId',
+                    },
+                    icon: PlayIcon,
+                    disabled: repair.status !== 'open',
+                    onClick: () => onSetStatus(repair, 'in_progress'),
+                  },
+                  {
+                    label: 'Mark Ready',
+                    role: 'production',
+                    permission: {
+                      method: 'PATCH',
+                      path: '/repairs/:repairId',
+                    },
+                    icon: PackageCheckIcon,
+                    disabled:
+                      repair.status !== 'open' &&
+                      repair.status !== 'in_progress',
+                    onClick: () => onSetStatus(repair, 'completed'),
+                  },
+                  {
+                    label: 'Notify Ready for Pickup',
+                    permission: {
+                      method: 'POST',
+                      path: '/invoices/:id/notifications',
+                    },
+                    icon: BellRingIcon,
+                    disabled: !canReceive,
+                    onClick: () => onNotify(repair),
+                  },
+                  {
+                    label: 'Mark Collected',
+                    permission: {
+                      method: 'POST',
+                      path: '/repairs/:repairId/receive',
+                    },
+                    icon: CheckCheckIcon,
+                    disabled: !canReceive,
+                    onClick: () => onReceive(repair),
+                  },
+                ],
               },
               {
-                label: 'Mark as Collected',
-                permission: {
-                  method: 'POST',
-                  path: '/repairs/:repairId/receive',
-                },
-                icon: CheckIcon,
-                disabled: !canReceive,
-                onClick: () => onReceive(repair),
+                label: 'Print & Send',
+                items: [
+                  {
+                    label: 'Print Invoice',
+                    permission: {
+                      method: 'GET',
+                      path: '/invoices/:id/document',
+                    },
+                    icon: FileDownIcon,
+                    onClick: () => onPrintInvoice(repair),
+                  },
+                  {
+                    label: 'Print Repair Slip',
+                    permission: {
+                      method: 'GET',
+                      path: '/repairs/:repairId/document',
+                    },
+                    icon: PrinterIcon,
+                    onClick: () => onPrintSlip(repair),
+                  },
+                ],
               },
               {
-                label: 'Cancel repair',
-                role: 'sales',
-                permission: {
-                  method: 'PATCH',
-                  path: '/repairs/:repairId',
-                },
-                icon: XIcon,
-                disabled: isRepairFinished(repair.status),
-                onClick: () => onSetStatus(repair, 'cancelled'),
-              },
-              {
-                label: 'Print invoice',
-                permission: { method: 'GET', path: '/invoices/:id/document' },
-                icon: FileDownIcon,
-                onClick: () => onPrintInvoice(repair),
-              },
-              {
-                label: 'Print repair slip',
-                icon: FileDownIcon,
-                onClick: () => onPrintSlip(repair),
+                label: 'Status',
+                items: [
+                  {
+                    label: 'Cancel Repair',
+                    role: 'sales',
+                    permission: {
+                      method: 'PATCH',
+                      path: '/repairs/:repairId',
+                    },
+                    icon: XIcon,
+                    destructive: true,
+                    disabled: isRepairFinished(repair.status),
+                    onClick: () => onSetStatus(repair, 'cancelled'),
+                  },
+                ],
               },
             ]}
           />

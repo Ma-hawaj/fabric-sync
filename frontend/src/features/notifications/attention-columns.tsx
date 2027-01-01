@@ -1,3 +1,4 @@
+import { viewCustomerAction } from '@/features/customers/components/view-customer-action'
 import { CustomerLink } from '@/features/customers/components/customer-link'
 import { formatDistanceToNow } from 'date-fns'
 import { Link } from '@tanstack/react-router'
@@ -234,37 +235,37 @@ export function getAttentionColumns({
                 : 'Review'}
             </Button>
             <RowActions
-              items={[
-                ...(canDismiss(item)
-                  ? [
-                      {
-                        label: "Don't send",
-                        icon: BellOffIcon,
-                        permission: dismissal,
-                        onClick: () => onDismiss(item, true),
-                      },
-                    ]
-                  : []),
-                ...(item.dismissedAt
-                  ? [
-                      {
-                        label: 'Restore to queue',
-                        icon: RotateCcwIcon,
-                        permission: dismissal,
-                        onClick: () => onDismiss(item, false),
-                      },
-                    ]
-                  : []),
-                ...(open
-                  ? [
-                      {
-                        label: open.label,
-                        icon: ExternalLinkIcon,
-                        separatorBefore: canDismiss(item) || !!item.dismissedAt,
-                        render: open.link,
-                      },
-                    ]
-                  : []),
+              groups={[
+                {
+                  label: 'View',
+                  items: [
+                    open && {
+                      label: open.label,
+                      icon: ExternalLinkIcon,
+                      permission: open.permission,
+                      render: open.link,
+                    },
+                    viewCustomerAction(item.customers),
+                  ],
+                },
+                {
+                  label: 'Message',
+                  items: [
+                    canDismiss(item) && {
+                      label: "Don't Send",
+                      icon: BellOffIcon,
+                      permission: dismissal,
+                      destructive: true,
+                      onClick: () => onDismiss(item, true),
+                    },
+                    !!item.dismissedAt && {
+                      label: 'Restore to Queue',
+                      icon: RotateCcwIcon,
+                      permission: dismissal,
+                      onClick: () => onDismiss(item, false),
+                    },
+                  ],
+                },
               ]}
             />
           </div>
@@ -280,19 +281,22 @@ export function getAttentionColumns({
 function openTarget(item: NotificationAttentionRow) {
   if (item.kind === 'repair_ready' && item.orderId)
     return {
-      label: 'Open order',
+      label: 'View Order',
+      permission: { method: 'GET', path: '/orders/:id' },
       link: <Link to="/orders/$orderId" params={{ orderId: item.orderId }} />,
     }
   if (item.kind === 'gift_card' && item.giftCardCode)
     return {
-      label: 'Open gift card',
+      label: 'View Gift Card',
+      permission: { method: 'GET', path: '/gift-cards/by-code/:code' },
       link: (
         <Link to="/gift-cards/$code" params={{ code: item.giftCardCode }} />
       ),
     }
   if (item.invoiceId)
     return {
-      label: 'Open invoice',
+      label: 'View Invoice',
+      permission: { method: 'GET', path: '/invoices/:id' },
       link: (
         <Link
           to="/invoices/$invoiceId"

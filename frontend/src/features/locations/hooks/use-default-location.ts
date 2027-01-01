@@ -1,4 +1,6 @@
+import { useCallback } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'sonner'
 import { apiClient } from '@/lib/api'
 import {
   orderReceivingLocations,
@@ -77,4 +79,26 @@ export function useSetDefaultLocation() {
       queryClient.setQueryData(['default-location'], preferences)
     },
   })
+}
+
+/** Sets (or, with `null`, clears) the user's default location, with the toast. */
+export function useChangeDefaultLocation() {
+  const { mutateAsync } = useSetDefaultLocation()
+  const currentId = useDefaultLocationId()
+
+  return useCallback(
+    (location: Location | null) => {
+      const locationId = location?.id ?? null
+      if (locationId === currentId) return
+      toast.promise(mutateAsync(locationId), {
+        loading: 'Saving default location...',
+        success: () =>
+          location === null
+            ? 'Default location cleared.'
+            : `Default location set to ${location.name}.`,
+        error: 'Could not save the default location. Please try again.',
+      })
+    },
+    [currentId, mutateAsync],
+  )
 }

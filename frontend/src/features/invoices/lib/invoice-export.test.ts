@@ -75,16 +75,9 @@ describe('invoiceExportSheet', () => {
 
   it('offers every column of the table that holds data', () => {
     const noop = () => {}
-    const table = getInvoiceColumns(
-      [],
-      [],
-      [],
-      noop,
-      noop,
-      noop,
-      noop,
-      noop,
-    ).map((column) => ('id' in column ? column.id : column.accessorKey))
+    const table = getInvoiceColumns([], [], [], noop).map((column) =>
+      'id' in column ? column.id : column.accessorKey,
+    )
     const ids = INVOICE_EXPORT_COLUMNS.map((column) => column.id)
     expect(table.filter((id) => !ids.includes(id))).toEqual([
       'search',

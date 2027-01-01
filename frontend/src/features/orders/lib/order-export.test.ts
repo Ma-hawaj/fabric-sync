@@ -85,7 +85,7 @@ describe('orderExportSheet', () => {
 
   it('offers every column of the table that holds data', () => {
     const noop = () => {}
-    const table = getOrderColumns([], [], [], [], noop, noop).map((column) =>
+    const table = getOrderColumns([], [], [], [], noop).map((column) =>
       'id' in column ? column.id : column.accessorKey,
     )
     const ids = ORDER_EXPORT_COLUMNS.map((column) => column.id)

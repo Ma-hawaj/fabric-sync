@@ -3,6 +3,7 @@ import type { ColumnDef } from '@tanstack/react-table'
 
 import {
   buildFilterParsers,
+  multiSelectParam,
   toApiSearchParams,
   toColumnFilters,
   toFilterDsl,
@@ -254,5 +255,14 @@ describe('buildFilterParsers', () => {
         filterId: 'name',
       },
     ])
+  })
+})
+
+describe('multiSelectParam', () => {
+  it('links to one value, even when its name holds a comma', () => {
+    const { status } = buildFilterParsers(columns)
+    for (const name of ['Main Store', 'Main,Annex'])
+      expect(status.parse(multiSelectParam(name))).toEqual([name])
+    expect(multiSelectParam('Main Store')).toBe('Main Store')
   })
 })

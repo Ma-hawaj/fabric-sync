@@ -53,6 +53,7 @@ export function PackagesPage() {
   const { table } = useDataTable({
     data: packages,
     columns,
+    getRowId: (row) => row.id,
     pageCount,
     rowCount: total,
     enableAdvancedFilter: true,

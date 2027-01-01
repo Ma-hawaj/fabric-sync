@@ -1,107 +1,221 @@
 import { Link } from '@tanstack/react-router'
 import {
+  ArrowRightIcon,
+  BellRingIcon,
+  CheckCheckIcon,
   CheckIcon,
   EyeIcon,
+  FactoryIcon,
   FileDownIcon,
   ListChecksIcon,
   PackageCheckIcon,
+  ReceiptTextIcon,
   SkipForwardIcon,
   Undo2Icon,
+  WrenchIcon,
+  XIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { RowActions } from '@/components/data-table/row-actions'
+import { viewCustomerAction } from '@/features/customers/components/view-customer-action'
 import { printOrderDocument } from '../lib/print-order'
-import { lastRecordedStage, nextStage } from '../lib/order-tracking'
+import {
+  lastRecordedStage,
+  nextStage,
+  quickDoneBlockedReason,
+} from '../lib/order-tracking'
 import { useRecordStage } from '../hooks/use-record-stage'
+import { MoveStageItems, useStageMove } from './move-stage'
+import type { OrderAction } from './order-action-dialogs'
 import type { Order } from '../types/orders'
 
+/**
+ * An order row's menu, on the Orders table and in an invoice's order
+ * breakdown. Actions needing a dialog go to `onAction`, answered by the page's
+ * `OrderActionDialogs`, so a dialog outlives the row it came from.
+ */
 export function OrderTableActions({
   order,
-  onManage,
-  onCollect,
-  onMarkReady,
+  onAction,
 }: {
   order: Order
-  onManage: (order: Order) => void
-  onCollect: (order: Order) => void
-  onMarkReady?: (order: Order) => void
+  onAction: (action: OrderAction, order: Order) => void
 }) {
-  const { record } = useRecordStage()
+  const { record, isPending } = useRecordStage()
+  const move = useStageMove(order)
   const next = nextStage(order)
   const last = lastRecordedStage(order)
+  const closed = order.outcome === 'cancelled' || order.outcome === 'returned'
+  const ready = order.status === 'ready' && !closed
+  const collected = order.status === 'collected' && !closed
+  const busy = isPending || move.isPending
   const stagePermission = {
     method: 'POST',
     path: '/orders/:id/stages/:stageId',
   }
   return (
-    <RowActions
-      items={[
-        {
-          permission: { method: 'GET', path: '/orders/:id' },
-          label: 'Manage Order',
-          icon: ListChecksIcon,
-          onClick: () => onManage(order),
-        },
-        {
-          permission: { method: 'GET', path: '/orders/:id' },
-          label: 'View Details',
-          icon: EyeIcon,
-          render: <Link to="/orders/$orderId" params={{ orderId: order.id }} />,
-        },
-        {
-          permission: { method: 'GET', path: '/orders/:id/document' },
-          label: 'Export PDF',
-          icon: FileDownIcon,
-          onClick: () => {
-            toast.promise(printOrderDocument(order.id), {
-              loading: 'Preparing the order...',
-              success: 'Order ready to print.',
-              error: 'Could not prepare this order. Please try again.',
-            })
-          },
-        },
-        {
-          permission: stagePermission,
-          label: next ? `Skip ${next.name}` : 'Skip stage',
-          icon: SkipForwardIcon,
-          disabled: !next,
-          onClick: () => next && void record(order, next, 'skipped'),
-          separatorBefore: true,
-        },
-        {
-          permission: stagePermission,
-          label: last ? `Undo ${last.name}` : 'Undo stage',
-          icon: Undo2Icon,
-          disabled: !last,
-          onClick: () => last && void record(order, last, 'pending'),
-        },
-        ...(onMarkReady
-          ? [
+    <>
+      <RowActions
+        groups={[
+          {
+            label: 'View & Edit',
+            items: [
               {
-                permission: { method: 'POST', path: '/orders/:id/ready' },
-                label: order.status === 'ready' ? 'Ready' : 'Mark Ready',
-                icon: PackageCheckIcon,
-                // Only an order still in production can be marked ready; a
-                // ready one is reopened from Manage Order instead.
-                disabled:
-                  order.status !== 'pending' || order.outcome !== 'active',
-                onClick: () => onMarkReady(order),
-                separatorBefore: true,
+                permission: { method: 'GET', path: '/orders/:id' },
+                label: 'Manage Order',
+                icon: ListChecksIcon,
+                onClick: () => onAction('manage', order),
               },
-            ]
-          : []),
-        {
-          permission: { method: 'POST', path: '/orders/:id/collect' },
-          label: order.status === 'collected' ? 'Collected' : 'Mark Collected',
-          icon: CheckIcon,
-          disabled:
-            order.status === 'collected' ||
-            order.outcome === 'cancelled' ||
-            order.outcome === 'returned',
-          onClick: () => onCollect(order),
-          separatorBefore: !onMarkReady,
-        },
-      ]}
-    />
+              {
+                permission: { method: 'GET', path: '/orders/:id' },
+                label: 'View Details',
+                icon: EyeIcon,
+                render: (
+                  <Link to="/orders/$orderId" params={{ orderId: order.id }} />
+                ),
+              },
+              {
+                permission: { method: 'GET', path: '/invoices/:id' },
+                label: 'View Invoice',
+                icon: ReceiptTextIcon,
+                render: (
+                  <Link
+                    to="/invoices/$invoiceId"
+                    params={{ invoiceId: order.invoiceId }}
+                  />
+                ),
+              },
+              viewCustomerAction([
+                { customerId: order.customerId, name: order.customerName },
+              ]),
+            ],
+          },
+          {
+            label: 'Production',
+            items: [
+              {
+                permission: stagePermission,
+                label: next ? `Finish ${next.name}` : 'Finish Stage',
+                icon: CheckIcon,
+                disabled:
+                  busy || !next || quickDoneBlockedReason(order, next) !== null,
+                onClick: () => next && void record(order, next, 'done'),
+              },
+              {
+                permission: stagePermission,
+                label: next ? `Skip ${next.name}` : 'Skip Stage',
+                icon: SkipForwardIcon,
+                disabled: busy || !next,
+                onClick: () => next && void record(order, next, 'skipped'),
+              },
+              {
+                permission: stagePermission,
+                label: last ? `Undo ${last.name}` : 'Undo Stage',
+                icon: Undo2Icon,
+                disabled: busy || !last,
+                onClick: () => last && void record(order, last, 'pending'),
+              },
+              {
+                permission: {
+                  method: 'PUT',
+                  path: '/orders/:id/current-stage',
+                },
+                label: 'Move to Stage',
+                icon: ArrowRightIcon,
+                disabled: busy || closed || order.stages.length === 0,
+                submenu: <MoveStageItems order={order} move={move} />,
+              },
+            ],
+          },
+          {
+            label: 'Collection',
+            items: [
+              ready
+                ? {
+                    permission: { method: 'POST', path: '/orders/:id/reopen' },
+                    label: 'Reopen Production',
+                    icon: FactoryIcon,
+                    onClick: () => onAction('reopen', order),
+                  }
+                : {
+                    permission: { method: 'POST', path: '/orders/:id/ready' },
+                    label: 'Mark Ready',
+                    icon: PackageCheckIcon,
+                    disabled: closed || order.status !== 'pending',
+                    onClick: () => onAction('ready', order),
+                  },
+              order.collectionMethod !== 'delivery' && {
+                permission: {
+                  method: 'POST',
+                  path: '/invoices/:id/notifications',
+                },
+                label: 'Notify Ready for Pickup',
+                icon: BellRingIcon,
+                disabled: !ready,
+                onClick: () => onAction('notify', order),
+              },
+              collected
+                ? {
+                    permission: {
+                      method: 'POST',
+                      path: '/orders/:id/undo-collection',
+                    },
+                    label: 'Undo Collection',
+                    icon: Undo2Icon,
+                    onClick: () => onAction('undo-collection', order),
+                  }
+                : {
+                    permission: { method: 'POST', path: '/orders/:id/collect' },
+                    label: 'Mark Collected',
+                    icon: CheckCheckIcon,
+                    disabled: closed,
+                    onClick: () => onAction('collect', order),
+                  },
+            ],
+          },
+          {
+            label: 'Print & Send',
+            items: [
+              {
+                permission: { method: 'GET', path: '/orders/:id/document' },
+                label: 'Export PDF',
+                icon: FileDownIcon,
+                onClick: () => {
+                  toast.promise(printOrderDocument(order.id), {
+                    loading: 'Preparing the order...',
+                    success: 'Order ready to print.',
+                    error: 'Could not prepare this order. Please try again.',
+                  })
+                },
+              },
+            ],
+          },
+          {
+            label: 'Repairs & Returns',
+            items: [
+              {
+                permission: { method: 'POST', path: '/repairs' },
+                label: 'Log Repair',
+                icon: WrenchIcon,
+                // A garment can only come back once it has been collected.
+                disabled: !collected,
+                onClick: () => onAction('repair', order),
+              },
+              {
+                permission: collected
+                  ? { method: 'POST', path: '/invoices/:id/returns' }
+                  : { method: 'POST', path: '/orders/:id/cancel' },
+                label: collected ? 'Return Order' : 'Cancel Order',
+                icon: collected ? Undo2Icon : XIcon,
+                destructive: true,
+                disabled: closed,
+                onClick: () => onAction('resolve', order),
+              },
+            ],
+          },
+        ]}
+      />
+      {move.confirmDialog}
+    </>
   )
 }

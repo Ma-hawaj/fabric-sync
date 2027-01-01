@@ -41,6 +41,7 @@ export function CustomersPage() {
   const { table } = useDataTable({
     data: customers,
     columns,
+    getRowId: (row) => row.id,
     pageCount,
     rowCount: total,
     enableAdvancedFilter: true,
