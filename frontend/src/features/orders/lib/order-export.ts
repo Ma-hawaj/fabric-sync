@@ -11,6 +11,7 @@ import {
   nextStage,
   openRepairCount,
 } from './order-tracking'
+import { sheetStatusLabel } from './order-sheets'
 import type { Order } from '../types/orders'
 
 const OUTCOMES: Record<Order['outcome'], string> = {
@@ -149,6 +150,13 @@ export const ORDER_EXPORT_COLUMNS: ExportColumn<Order>[] = [
     group: 'Production',
     kind: 'text',
     value: currentStageLabel,
+  },
+  {
+    id: 'sheetStatus',
+    header: 'Sheet',
+    group: 'Production',
+    kind: 'text',
+    value: sheetStatusLabel,
   },
   {
     id: 'stageAssignee',

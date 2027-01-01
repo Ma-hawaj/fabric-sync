@@ -83,6 +83,23 @@ describe('orderExportSheet', () => {
     ])
   })
 
+  it('writes the sheet status only while it matters', () => {
+    const sheets = (
+      [
+        { status: 'pending', sheetStatus: 'not_printed' },
+        { status: 'pending', sheetStatus: 'changed' },
+        { status: 'pending', sheetStatus: 'printed' },
+        { status: 'collected', sheetStatus: 'not_printed' },
+      ] as const
+    ).map((state) => ({ ...ORDER, ...state }))
+    expect(orderExportSheet(sheets, ['sheetStatus']).rows).toEqual([
+      ['Not printed'],
+      ['Changed since print'],
+      ['Printed'],
+      [null],
+    ])
+  })
+
   it('offers every column of the table that holds data', () => {
     const noop = () => {}
     const table = getOrderColumns([], [], [], [], noop, noop).map((column) =>

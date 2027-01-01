@@ -230,7 +230,7 @@ describe('the print queue', () => {
       </QueryClientProvider>,
     )
     get.mockResolvedValue({ data: { data: [] } })
-    await click('Print All 2 Orders')
+    await click('Print 2 Waiting')
     await waitFor(() =>
       expect(info).toHaveBeenCalledWith('Every order sheet has been printed.', {
         id: 'toast',

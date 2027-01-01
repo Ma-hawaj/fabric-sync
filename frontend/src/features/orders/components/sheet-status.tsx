@@ -13,6 +13,7 @@ import {
   needsSheet,
   nextToPrint,
   printOrderSheets,
+  sheetStatusLabel,
 } from '../lib/order-sheets'
 import { TO_PRINT_PRESET } from '../lib/order-presets'
 import type { Order } from '../types/orders'
@@ -22,32 +23,28 @@ import type { Order } from '../types/orders'
  * matters: a finished or closed order that never had one shows a dash.
  */
 export function SheetStatusBadge({ order }: { order: Order }) {
-  if (needsSheet(order)) {
-    return order.sheetStatus === 'changed' ? (
-      <StatusBadge
-        tone="warning"
-        className="border-warning/50 bg-warning/10 font-semibold dark:bg-warning/10"
-      >
-        <PrinterIcon aria-hidden="true" />
-        Changed since print
-      </StatusBadge>
-    ) : (
-      <StatusBadge
-        tone="danger"
-        className="border-destructive/50 bg-destructive/10 font-semibold dark:bg-destructive/10"
-      >
-        <PrinterIcon aria-hidden="true" />
-        Not printed
+  const label = sheetStatusLabel(order)
+  if (!label) return <span className="text-muted-foreground">—</span>
+  if (!needsSheet(order)) {
+    return (
+      <StatusBadge>
+        <PrinterCheckIcon aria-hidden="true" />
+        {label}
       </StatusBadge>
     )
   }
-  if (order.sheetStatus !== 'printed') {
-    return <span className="text-muted-foreground">—</span>
-  }
+  const changed = order.sheetStatus === 'changed'
   return (
-    <StatusBadge>
-      <PrinterCheckIcon aria-hidden="true" />
-      Printed
+    <StatusBadge
+      tone={changed ? 'warning' : 'danger'}
+      className={
+        changed
+          ? 'border-warning/50 bg-warning/10 font-semibold dark:bg-warning/10'
+          : 'border-destructive/50 bg-destructive/10 font-semibold dark:bg-destructive/10'
+      }
+    >
+      <PrinterIcon aria-hidden="true" />
+      {label}
     </StatusBadge>
   )
 }
@@ -156,13 +153,15 @@ function PrintQueue({ today }: { today: Date }) {
   }
 
   return (
-    <Button className="self-end xl:self-auto" onClick={() => void print()}>
+    <Button
+      className="h-8"
+      title="Prints every order waiting for a sheet, whatever the table shows"
+      onClick={() => void print()}
+    >
       <PrinterIcon />
       {count > MAX_SHEET_ORDERS
-        ? `Print Next ${MAX_SHEET_ORDERS} of ${count} Orders`
-        : count === 1
-          ? 'Print 1 Order'
-          : `Print All ${count} Orders`}
+        ? `Print Next ${MAX_SHEET_ORDERS} of ${count} Waiting`
+        : `Print ${count} Waiting`}
     </Button>
   )
 }

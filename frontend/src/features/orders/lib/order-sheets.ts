@@ -41,6 +41,16 @@ export function needsSheet(order: SheetSubject): boolean {
   )
 }
 
+/**
+ * What staff read for an order's sheet. Null for a finished or closed order
+ * that never had a current one, since nothing is waiting on it any more.
+ */
+export function sheetStatusLabel(order: SheetSubject): string | null {
+  if (order.sheetStatus === 'printed') return 'Printed'
+  if (!needsSheet(order)) return null
+  return order.sheetStatus === 'changed' ? 'Changed since print' : 'Not printed'
+}
+
 export type SheetQuestion =
   /** Sheets were sent to the printer: did they come out? */
   | {
