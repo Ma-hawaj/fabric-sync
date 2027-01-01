@@ -1,0 +1,58 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT r.order_id,\n               g.order_number AS \"order_number?\",\n               g.garment AS \"garment!\",\n               g.sale_invoice_id AS \"sale_invoice_id!\",\n               i.invoice_number AS \"sale_invoice_number!\",\n               g.pickup_invoice_id AS \"pickup_invoice_id!\",\n               g.customer_id AS \"customer_id!\"\n        FROM order_repairs r\n        JOIN repair_garments g ON g.repair_id = r.id\n        JOIN invoices i ON i.id = g.sale_invoice_id\n        WHERE r.id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "order_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "order_number?",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 2,
+        "name": "garment!",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "sale_invoice_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "sale_invoice_number!",
+        "type_info": "Int8"
+      },
+      {
+        "ordinal": 5,
+        "name": "pickup_invoice_id!",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 6,
+        "name": "customer_id!",
+        "type_info": "Uuid"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "f48ac707819b0dac037562abcf6251af533475732858ed74665fc76572af3c99"
+}

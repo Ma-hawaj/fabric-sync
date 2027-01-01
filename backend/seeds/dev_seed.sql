@@ -252,11 +252,21 @@ JOIN orders o ON o.id = v.order_id
 JOIN invoices i ON i.id = o.invoice_id
 JOIN measurements m ON m.id = o.measurement_id;
 
+-- The alteration of a premade item is billed the same way, to its buyer.
+INSERT INTO invoices (
+    id, kind, total_price, invoice_date, branch_id, issuing_branch_id, customer_id,
+    vat_rate, taxable_amount, vat_amount
+)
+SELECT '019a0000-0008-7000-8000-000000000025', 'repair', 0.00, CURRENT_DATE, branch_id, issuing_branch_id,
+       customer_id, 0.10, 0.00, 0.00
+FROM invoices WHERE id = '019a0000-0008-7000-8000-000000000006';
+
 INSERT INTO invoice_items (id, invoice_id, kind, description, quantity, unit_price, line_total) VALUES
     ('019a0000-000c-7000-8000-000000000021', '019a0000-0008-7000-8000-000000000021', 'repair', 'Repair: Sleeve length needs shortening',        1.00,  0.00,  0.00),
     ('019a0000-000c-7000-8000-000000000022', '019a0000-0008-7000-8000-000000000021', 'repair', 'Repair: Collar stitching came loose',           1.00,  0.00,  0.00),
     ('019a0000-000c-7000-8000-000000000023', '019a0000-0008-7000-8000-000000000023', 'repair', 'Repair: Customer requested wider cuffs',        1.00, 35.00, 35.00),
-    ('019a0000-000c-7000-8000-000000000024', '019a0000-0008-7000-8000-000000000024', 'repair', 'Repair: Reported stain, found to be pre-existing', 1.00,  0.00,  0.00);
+    ('019a0000-000c-7000-8000-000000000024', '019a0000-0008-7000-8000-000000000024', 'repair', 'Repair: Reported stain, found to be pre-existing', 1.00,  0.00,  0.00),
+    ('019a0000-000c-7000-8000-000000000025', '019a0000-0008-7000-8000-000000000025', 'repair', 'Repair: Shorten to fit',                        1.00,  0.00,  0.00);
 
 INSERT INTO invoice_payments (id, invoice_id, order_id, amount, payment_type, paid_at) VALUES
     ('019a0000-000e-7000-8000-000000000021', '019a0000-0008-7000-8000-000000000023', NULL, 10.00, 'cash', CURRENT_DATE - 14);
@@ -268,6 +278,11 @@ INSERT INTO order_repairs (id, order_id, invoice_id, invoice_item_id, reason, re
     ('019a0000-000d-7000-8000-000000000002', '019a0000-0009-7000-8000-000000000006', '019a0000-0008-7000-8000-000000000021', '019a0000-000c-7000-8000-000000000022', 'Collar stitching came loose',           CURRENT_DATE - 8,  'in_progress', NULL,                      NULL),
     ('019a0000-000d-7000-8000-000000000003', '019a0000-0009-7000-8000-000000000007', '019a0000-0008-7000-8000-000000000023', '019a0000-000c-7000-8000-000000000023', 'Customer requested wider cuffs',        CURRENT_DATE - 14, 'completed',   now() - interval '5 days', 'Chargeable — a change of mind rather than a fault.'),
     ('019a0000-000d-7000-8000-000000000004', '019a0000-0009-7000-8000-000000000005', '019a0000-0008-7000-8000-000000000024', '019a0000-000c-7000-8000-000000000024', 'Reported stain, found to be pre-existing', CURRENT_DATE - 1,  'cancelled',   NULL,                      'Nothing to rework.');
+
+-- One of the two premade ghutras sold on invoice 06, in for altering: this
+-- repair points at the sale line instead of an order.
+INSERT INTO order_repairs (id, product_item_id, invoice_id, invoice_item_id, reason, reported_on, status) VALUES
+    ('019a0000-000d-7000-8000-000000000005', '019a0000-000c-7000-8000-000000000001', '019a0000-0008-7000-8000-000000000025', '019a0000-000c-7000-8000-000000000025', 'Shorten to fit', CURRENT_DATE, 'open');
 
 -- Only stages actually acted on are stored; everything else is derived as
 -- pending. Stages are looked up by name because the reference seed lets

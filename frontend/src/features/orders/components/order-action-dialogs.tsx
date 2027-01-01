@@ -111,7 +111,7 @@ function LogRowRepair({
       open
       order={order ?? null}
       onOpenChange={onOpenChange}
-      orderPicker={
+      garmentPicker={
         isError ? (
           <div role="alert" className="space-y-3 text-sm">
             <p>Could not load this order.</p>

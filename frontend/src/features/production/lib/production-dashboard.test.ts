@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
-import { matchPreset, stagePresets } from '@/features/orders/lib/order-presets'
+import { stagePresets } from '@/features/orders/lib/order-presets'
+import { matchPreset } from '@/lib/table-presets'
 import {
   URGENT_PRESET,
   clampLateDays,

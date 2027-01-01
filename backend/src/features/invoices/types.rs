@@ -209,7 +209,9 @@ pub struct CreateMaterialLineInput {
     pub material_id: Uuid,
     pub branch_id: Uuid,
     pub quantity: f64,
-    pub unit_price: f64,
+    /// The VAT-inclusive price of the whole quantity, not of one unit. The
+    /// stored unit price is only derived from it.
+    pub line_total: f64,
 }
 
 /// A gift card sold on this invoice. Selling stored value is not a taxable
@@ -262,9 +264,9 @@ pub struct InvoiceCustomerInput {
     pub orders: Vec<CreateOrderInput>,
 }
 
-/// One payment taken with the invoice: an advance collected up front. Later
-/// payments go through `POST /invoices/:id/payments` or the collect
-/// endpoints, which is why this carries no `order_id`.
+/// One payment in a list taken together: the advances collected with a new
+/// invoice, or the split tender taken at a collection. It carries no
+/// `order_id` — a pickup's order comes from the endpoint's path.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreatePaymentInput {
@@ -473,7 +475,7 @@ pub struct InvoiceEditMaterialLine {
     pub branch_id: Option<Uuid>,
     pub branch_name: Option<String>,
     pub quantity: f64,
-    pub unit_price: f64,
+    pub line_total: f64,
     pub stock_quantity: Option<f64>,
 }
 
@@ -566,14 +568,17 @@ pub struct InvoiceListCustomer {
 /// Body for `POST /invoices/:id/collect` — marks every order on the invoice
 /// collected and settles the remaining balance in one action, for when the
 /// customer collects everything (and pays) at once rather than picking up
-/// order lines individually (see features::orders::collect_order). Omitted
-/// when nothing is left to pay — collecting a fully-paid invoice takes no
-/// money.
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
+/// order lines individually (see features::orders::collect_order). `payments`
+/// may split the balance over several methods and must add up to exactly it;
+/// it is empty when nothing is left to pay.
+///
+/// Unknown fields are refused so a client still sending the old single
+/// `paymentType` gets an error rather than having its payment ignored.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct CollectInvoiceInput {
     #[serde(default)]
-    pub payment_type: Option<PaymentType>,
+    pub payments: Vec<CreatePaymentInput>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -722,6 +727,8 @@ pub struct InvoiceDetailLine {
     /// order's tracking. `None` for a product or gift card line, which has no
     /// corresponding `orders` row.
     pub order_id: Option<Uuid>,
+    /// Only set for a `Product` line: what a repair of it names.
+    pub item_id: Option<Uuid>,
     /// The `InvoiceDetail.packages` entry this line was sold in.
     pub package_id: Option<Uuid>,
     pub description: String,

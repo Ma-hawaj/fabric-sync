@@ -403,8 +403,8 @@ export const invoiceFormSchema = z
             (n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-7,
             'Use at most two decimal places.',
           ),
-        unitPrice: z
-          .number({ error: 'Enter a unit price.' })
+        lineTotal: z
+          .number({ error: 'Enter a total price.' })
           .finite()
           .min(0, 'Enter a nonnegative price.')
           .refine(

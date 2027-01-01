@@ -11,15 +11,15 @@ use crate::{
     state::AppState,
 };
 
-use crate::features::invoices::service::RepairLineInput;
+use crate::features::invoices::{service::RepairLineInput, types::CreatePaymentInput};
 
 use super::{
     repository,
     types::{
-        AssignStageInput, AssignmentRow, CreateRepairsInput, CreatedRepairs, MoveToStageInput,
-        OrderDetail, OrderListItem, OrderRepair, OrderRow, OrderStageEntry, PaymentType,
-        ProgressRow, RepairListItem, RepairRow, RepairStatus, SetStageInput, StageRow, StageStatus,
-        UpdateOrderInput, UpdateRepairInput,
+        AssignStageInput, AssignmentRow, CreateRepairItemInput, CreateRepairsInput, CreatedRepairs,
+        MoveToStageInput, OrderDetail, OrderListItem, OrderRepair, OrderRow, OrderStageEntry,
+        PaymentType, ProgressRow, RepairListItem, RepairRow, RepairStatus, SetStageInput, StageRow,
+        StageStatus, UpdateOrderInput, UpdateRepairInput,
     },
 };
 
@@ -199,9 +199,7 @@ fn validate_receive_amount(amount: f64, payment_type: Option<PaymentType>) -> Re
             "a repair payment cannot be negative".to_string(),
         ));
     }
-    // The ledger stores whole fils-of-a-dinar cents (NUMERIC(10,2)); an amount
-    // with finer precision would be validated at one value and stored at another.
-    if (amount * 100.0 - (amount * 100.0).round()).abs() > 1e-6 {
+    if !crate::features::invoices::service::is_whole_cents(amount) {
         return Err(AppError::BadRequest(
             "a repair payment can have at most two decimal places".to_string(),
         ));
@@ -248,8 +246,14 @@ async fn record_repair_payment(
 
 /// The one line on a repair invoice; it carries the reason so the customer's
 /// document says what was done, and is rewritten if the reason is corrected.
-fn repair_line_description(order_number: i64, reason: &str) -> String {
-    format!("Repair for ORD-{order_number} — {reason}")
+fn repair_line_description(garment: &str, reason: &str) -> String {
+    format!("Repair for {garment} — {reason}")
+}
+
+/// How a repair invoice names a premade product. A product has no number of
+/// its own, so the sale it was bought on identifies it.
+fn sold_product_label(product_name: &str, invoice_number: i64) -> String {
+    format!("{product_name} (INV-{invoice_number})")
 }
 
 fn normalized_reason(reason: &str) -> Result<String, AppError> {
@@ -700,7 +704,7 @@ pub(crate) async fn order_document_details(
     Ok((details, target_date))
 }
 
-/// Marks an order collected and records the payment taken at that pickup.
+/// Marks an order collected and records the payments taken at that pickup.
 /// The invoice's money state is derived from the ledger, so nothing is
 /// settled here explicitly: it simply becomes paid once every order on it is
 /// collected *and* the payments cover the balance.
@@ -711,21 +715,9 @@ pub(crate) async fn order_document_details(
 pub async fn collect_order(
     state: &AppState,
     order_id: Uuid,
-    amount: f64,
-    payment_type: Option<PaymentType>,
+    payments: &[CreatePaymentInput],
     actor: &str,
 ) -> Result<OrderListItem, AppError> {
-    if amount < 0.0 {
-        return Err(AppError::BadRequest(
-            "a pickup payment cannot be negative".to_string(),
-        ));
-    }
-    if amount > 0.0 && payment_type.is_none() {
-        return Err(AppError::BadRequest(
-            "a pickup payment needs a paymentType".to_string(),
-        ));
-    }
-
     let order = repository::get_order(state, order_id)
         .await?
         .ok_or_else(|| AppError::NotFound(format!("order {order_id} not found")))?;
@@ -751,25 +743,14 @@ pub async fn collect_order(
     let invoice_id = locked.invoice_id;
     repository::mark_collected(&mut tx, order_id).await?;
 
-    if amount > 0.0 {
-        let payment_type = payment_type.expect("validated: payment type is set");
-        let balance = crate::features::returns::repository::settlement(&mut tx, invoice_id).await?;
-        crate::features::invoices::service::validate_payment_amount(
-            amount,
-            balance.net_total,
-            balance.net_gift_card_redeemed,
-            balance.net_amount_paid,
-        )?;
-        crate::features::invoices::repository::insert_payment(
-            &mut tx,
-            invoice_id,
-            Some(order_id),
-            amount,
-            Some(payment_type.as_str()),
-            actor,
-        )
-        .await?;
-    }
+    let amount = crate::features::invoices::service::record_collection_payments(
+        &mut tx,
+        invoice_id,
+        Some(order_id),
+        payments,
+        actor,
+    )
+    .await?;
 
     let invoice_settled = repository::invoice_fully_collected(&mut tx, invoice_id).await?;
 
@@ -799,10 +780,20 @@ async fn active_orders_transaction(
     state: &AppState,
     order_ids: &[Uuid],
 ) -> Result<sqlx::PgTransaction<'static>, AppError> {
+    active_garments_transaction(state, order_ids, &[]).await
+}
+
+/// `active_orders_transaction`, also locking the sale invoices of any premade
+/// products in the same write.
+async fn active_garments_transaction(
+    state: &AppState,
+    order_ids: &[Uuid],
+    sale_invoice_ids: &[Uuid],
+) -> Result<sqlx::PgTransaction<'static>, AppError> {
     let mut order_ids = order_ids.to_vec();
     order_ids.sort();
     order_ids.dedup();
-    let mut invoice_ids = Vec::with_capacity(order_ids.len());
+    let mut invoice_ids = sale_invoice_ids.to_vec();
     for order_id in &order_ids {
         let order = repository::get_order(state, *order_id)
             .await?
@@ -1071,8 +1062,87 @@ pub async fn set_assignee(
     load_order(state, order_id).await
 }
 
-/// Books one garment in for repair. Same as a visit with a single item; the
-/// order is returned so the order screen can refresh.
+/// The garment one item of a repair visit is for, resolved from its order or
+/// its sale line.
+struct RepairSubject {
+    order_id: Option<Uuid>,
+    product_item_id: Option<Uuid>,
+    /// Set for a product only; an order's invoice is found when it is locked.
+    sale_invoice_id: Option<Uuid>,
+    /// How the repair invoice names it.
+    label: String,
+    /// Who it can be repaired for. An order is one customer's; a product's
+    /// sale may name several, or (a walk-in) nobody.
+    customer_ids: Vec<Uuid>,
+    branch_id: Option<Uuid>,
+    issuing_branch_id: Option<Uuid>,
+}
+
+async fn repair_subject(
+    state: &AppState,
+    item: &CreateRepairItemInput,
+) -> Result<RepairSubject, AppError> {
+    match (item.order_id, item.product_item_id) {
+        (Some(order_id), None) => {
+            let order = repository::repair_order_context(state, order_id)
+                .await?
+                .ok_or_else(|| AppError::NotFound(format!("order {order_id} not found")))?;
+            Ok(RepairSubject {
+                order_id: Some(order_id),
+                product_item_id: None,
+                sale_invoice_id: None,
+                label: format!("ORD-{}", order.order_number),
+                customer_ids: vec![order.customer_id],
+                branch_id: order.branch_id,
+                issuing_branch_id: order.issuing_branch_id,
+            })
+        }
+        (None, Some(item_id)) => {
+            let sold = repository::sold_product(state.db(), item_id)
+                .await?
+                .ok_or_else(|| AppError::NotFound(format!("sold product {item_id} not found")))?;
+            Ok(RepairSubject {
+                order_id: None,
+                product_item_id: Some(item_id),
+                sale_invoice_id: Some(sold.invoice_id),
+                label: sold_product_label(&sold.product_name, sold.invoice_number),
+                customer_ids: sold.customers.iter().map(|c| c.customer_id).collect(),
+                branch_id: sold.branch_id,
+                issuing_branch_id: sold.branch_id,
+            })
+        }
+        _ => Err(AppError::BadRequest(
+            "each garment in a repair needs either an orderId or a productItemId".to_string(),
+        )),
+    }
+}
+
+/// The one customer a repair visit is billed to. Garments that belong to
+/// somebody decide it; a walk-in's product belongs to nobody, so staff name
+/// the customer, as they do when a sale has several.
+fn repair_customer(subjects: &[RepairSubject], requested: Option<Uuid>) -> Result<Uuid, AppError> {
+    let customer_id = requested
+        .or_else(|| {
+            subjects
+                .iter()
+                .find_map(|subject| match subject.customer_ids[..] {
+                    [only] => Some(only),
+                    _ => None,
+                })
+        })
+        .ok_or_else(|| {
+            AppError::BadRequest("choose the customer this repair is for".to_string())
+        })?;
+    if subjects.iter().any(|subject| {
+        !subject.customer_ids.is_empty() && !subject.customer_ids.contains(&customer_id)
+    }) {
+        return Err(AppError::BadRequest(
+            "every garment on one repair invoice must belong to the same customer".to_string(),
+        ));
+    }
+    Ok(customer_id)
+}
+
 /// Test shorthand for booking one garment in; the API only exposes `create_repairs`.
 #[cfg(test)]
 pub async fn create_repair(
@@ -1084,8 +1154,9 @@ pub async fn create_repair(
     create_repairs(
         state,
         CreateRepairsInput {
-            items: vec![super::types::CreateRepairItemInput {
-                order_id,
+            items: vec![CreateRepairItemInput {
+                order_id: Some(order_id),
+                product_item_id: None,
                 reason: input.reason,
                 charge: input.charge,
                 notes: input.notes,
@@ -1094,6 +1165,7 @@ pub async fn create_repair(
             amount_paid: input.amount_paid,
             payment_type: input.payment_type,
             branch_id: None,
+            customer_id: None,
         },
         actor,
     )
@@ -1101,9 +1173,43 @@ pub async fn create_repair(
     load_order(state, order_id).await
 }
 
+/// Test shorthands for repairs on an order that go on to check the order.
+#[cfg(test)]
+pub async fn update_order_repair(
+    state: &AppState,
+    order_id: Uuid,
+    repair_id: Uuid,
+    input: UpdateRepairInput,
+    actor: &str,
+) -> Result<OrderListItem, AppError> {
+    update_repair(state, repair_id, input, actor).await?;
+    load_order(state, order_id).await
+}
+
+#[cfg(test)]
+pub async fn receive_order_repair(
+    state: &AppState,
+    order_id: Uuid,
+    repair_id: Uuid,
+    payments: &[CreatePaymentInput],
+    actor: &str,
+) -> Result<OrderListItem, AppError> {
+    receive_repair(state, repair_id, payments, actor).await?;
+    load_order(state, order_id).await
+}
+
+pub async fn list_sold_products(
+    state: &AppState,
+    params: &ListParams,
+) -> Result<list::Page<super::types::SoldProduct>, AppError> {
+    repository::list_sold_products(state, params).await
+}
+
 /// Books in everything one customer brought back, on a single invoice with a
-/// line per garment. Every garment has to belong to the same customer and be
-/// collected already; each repair is then tracked on its own.
+/// line per garment. Every garment has to belong to the same customer; each
+/// repair is then tracked on its own. A tailored order must be collected
+/// already, while a premade product is the customer's from the moment it is
+/// sold, so its alterations can be booked at the till.
 pub async fn create_repairs(
     state: &AppState,
     input: CreateRepairsInput,
@@ -1126,26 +1232,15 @@ pub async fn create_repairs(
         validate_charge(item.charge)?;
     }
 
-    let mut contexts = Vec::with_capacity(input.items.len());
+    let mut subjects = Vec::with_capacity(input.items.len());
     for item in &input.items {
-        contexts.push(
-            repository::repair_order_context(state, item.order_id)
-                .await?
-                .ok_or_else(|| AppError::NotFound(format!("order {} not found", item.order_id)))?,
-        );
+        subjects.push(repair_subject(state, item).await?);
     }
-    let customer_id = contexts[0].customer_id;
-    if contexts
-        .iter()
-        .any(|context| context.customer_id != customer_id)
-    {
-        return Err(AppError::BadRequest(
-            "every garment on one repair invoice must belong to the same customer".to_string(),
-        ));
-    }
+    let customer_id = repair_customer(&subjects, input.customer_id)?;
 
-    let order_ids: Vec<Uuid> = input.items.iter().map(|item| item.order_id).collect();
-    let mut tx = active_orders_transaction(state, &order_ids).await?;
+    let order_ids: Vec<Uuid> = subjects.iter().filter_map(|s| s.order_id).collect();
+    let sale_ids: Vec<Uuid> = subjects.iter().filter_map(|s| s.sale_invoice_id).collect();
+    let mut tx = active_garments_transaction(state, &order_ids, &sale_ids).await?;
     // A repair is for a garment the customer already has. Before pickup the
     // order is still in production, and rework belongs to the checklist.
     for order_id in &order_ids {
@@ -1158,22 +1253,44 @@ pub async fn create_repairs(
             ));
         }
     }
+    // One entry is one piece, so a line can't have more pieces in repair at
+    // once than the customer still holds.
+    let mut pieces: HashMap<Uuid, i64> = HashMap::new();
+    for item_id in subjects.iter().filter_map(|s| s.product_item_id) {
+        *pieces.entry(item_id).or_default() += 1;
+    }
+    for (item_id, count) in pieces {
+        let sold = repository::sold_product(&mut *tx, item_id)
+            .await?
+            .ok_or_else(|| {
+                AppError::Conflict(
+                    "the sale was edited while booking this repair; choose the product again"
+                        .to_string(),
+                )
+            })?;
+        if count > sold.available {
+            return Err(AppError::BadRequest(format!(
+                "{} has {} left to repair on INV-{}; the rest were returned or are already in repair",
+                sold.product_name, sold.available, sold.invoice_number
+            )));
+        }
+    }
 
     // A repair is always collected in person (pickup), at the branch handling
     // it when staff chose one; otherwise where the first garment was sold.
     if let Some(branch_id) = input.branch_id {
         crate::features::invoices::service::validate_repair_branch(&mut tx, branch_id).await?;
     }
-    let lines: Vec<RepairLineInput> = contexts
+    let lines: Vec<RepairLineInput> = subjects
         .iter()
         .zip(&input.items)
         .zip(&reasons)
-        .map(|((context, item), reason)| RepairLineInput {
-            description: repair_line_description(context.order_number, reason),
+        .map(|((subject, item), reason)| RepairLineInput {
+            description: repair_line_description(&subject.label, reason),
             charge: item.charge,
         })
         .collect();
-    let first = &contexts[0];
+    let first = &subjects[0];
     let invoice = crate::features::invoices::service::create_repair_invoice(
         &mut tx,
         state,
@@ -1203,10 +1320,17 @@ pub async fn create_repairs(
     }
 
     let mut repair_ids = Vec::with_capacity(input.items.len());
+    // Garments of one visit sent with the same measurements share one record.
+    // Compared as sent: the saved row is rounded, so it may no longer match.
+    let mut saved: Vec<(
+        &crate::features::customers::types::CreateMeasurementInput,
+        Uuid,
+    )> = Vec::new();
     for ((item, reason), item_id) in input.items.iter().zip(&reasons).zip(&invoice.item_ids) {
         let repair_id = repository::create_repair(
             &mut tx,
             item.order_id,
+            item.product_item_id,
             invoice.invoice_id,
             *item_id,
             reason,
@@ -1214,7 +1338,19 @@ pub async fn create_repairs(
         )
         .await?;
         if let Some(measurement) = &item.measurement {
-            save_repair_measurement(&mut tx, customer_id, repair_id, measurement).await?;
+            let shared = saved.iter().find(|(earlier, _)| {
+                crate::features::customers::types::measurement_values_equal(earlier, measurement)
+            });
+            match shared {
+                Some((_, id)) => {
+                    repository::set_repair_fixed_measurement(&mut tx, repair_id, *id).await?
+                }
+                None => {
+                    let id = save_repair_measurement(&mut tx, customer_id, repair_id, measurement)
+                        .await?;
+                    saved.push((measurement, id));
+                }
+            }
         }
         repair_ids.push(repair_id);
     }
@@ -1233,19 +1369,47 @@ pub async fn create_repairs(
     })
 }
 
+async fn load_repair(state: &AppState, repair_id: Uuid) -> Result<RepairListItem, AppError> {
+    repository::get_repair(state, repair_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound(format!("repair {repair_id} not found")))
+}
+
+/// Opens a write on one repair: the garment's sale invoice locked first, then
+/// the repair. An order that has since been returned refuses it.
+async fn repair_transaction(
+    state: &AppState,
+    repair_id: Uuid,
+) -> Result<
+    (
+        sqlx::PgTransaction<'static>,
+        repository::RepairGarment,
+        repository::LockedRepair,
+    ),
+    AppError,
+> {
+    let not_found = || AppError::NotFound(format!("repair {repair_id} not found"));
+    let garment = repository::repair_garment(state, repair_id)
+        .await?
+        .ok_or_else(not_found)?;
+    let mut tx = active_garments_transaction(
+        state,
+        garment.order_id.as_slice(),
+        &[garment.sale_invoice_id],
+    )
+    .await?;
+    let locked = repository::lock_repair(&mut tx, repair_id)
+        .await?
+        .ok_or_else(not_found)?;
+    Ok((tx, garment, locked))
+}
+
 pub async fn update_repair(
     state: &AppState,
-    order_id: Uuid,
     repair_id: Uuid,
     input: UpdateRepairInput,
     actor: &str,
-) -> Result<OrderListItem, AppError> {
-    if !repository::repair_belongs_to_order(state, repair_id, order_id).await? {
-        return Err(AppError::NotFound(format!(
-            "repair {repair_id} not found on order {order_id}"
-        )));
-    }
-
+) -> Result<RepairListItem, AppError> {
     let reason = input.reason.as_deref().map(normalized_reason).transpose()?;
 
     if let Some(charge) = input.charge {
@@ -1258,10 +1422,7 @@ pub async fn update_repair(
         ));
     }
 
-    let mut tx = active_order_transaction(state, order_id).await?;
-    let locked = repository::lock_repair(&mut tx, repair_id)
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("repair {repair_id} not found")))?;
+    let (mut tx, garment, locked) = repair_transaction(state, repair_id).await?;
     if input.status.is_some() && locked.status == RepairStatus::Received.as_str() {
         return Err(AppError::BadRequest(
             "a collected repair cannot change status".to_string(),
@@ -1292,7 +1453,7 @@ pub async fn update_repair(
     // event unchanged, including when two staff act concurrently.
     if status.is_none() && reason.is_none() && input.charge.is_none() && input.notes.is_none() {
         tx.commit().await?;
-        return load_order(state, order_id).await;
+        return load_repair(state, repair_id).await;
     }
     let completed_at = status.and_then(|status| repair_completion_time(status, Utc::now()));
 
@@ -1302,13 +1463,16 @@ pub async fn update_repair(
     let new_charge = input.charge.unwrap_or(current);
     let new_reason = reason.as_deref().unwrap_or(&locked.reason);
     if (new_charge - current).abs() > 0.004 || new_reason != locked.reason {
-        let order_number = repository::repair_order_number(&mut tx, order_id).await?;
+        let label = match garment.order_number {
+            Some(number) => format!("ORD-{number}"),
+            None => sold_product_label(&garment.garment, garment.sale_invoice_number),
+        };
         crate::features::invoices::service::reprice_repair_line(
             &mut tx,
             locked.invoice_id,
             locked.invoice_item_id,
             new_charge,
-            &repair_line_description(order_number, new_reason),
+            &repair_line_description(&label, new_reason),
         )
         .await?;
     }
@@ -1335,13 +1499,9 @@ pub async fn update_repair(
     .ok_or_else(|| AppError::NotFound(format!("repair {repair_id} not found")))?;
 
     if status == Some(RepairStatus::Completed) {
-        let invoice_id = repository::lock_order(&mut tx, order_id)
-            .await?
-            .ok_or_else(|| AppError::NotFound(format!("order {order_id} not found")))?
-            .invoice_id;
         crate::features::notifications::repository::request_notification(
             &mut tx,
-            invoice_id,
+            garment.pickup_invoice_id,
             "repair_ready",
             Some(repair_id),
         )
@@ -1351,13 +1511,12 @@ pub async fn update_repair(
     tx.commit().await?;
 
     tracing::info!(
-        order_id = %order_id,
         repair_id = %repair_id,
         status = ?input.status,
-        "order repair updated"
+        "repair updated"
     );
 
-    load_order(state, order_id).await
+    load_repair(state, repair_id).await
 }
 
 /// Hands a completed repair back to the customer. Only `completed` repairs can
@@ -1366,24 +1525,11 @@ pub async fn update_repair(
 /// recorded on the repair invoice via the normal invoice ledger.
 pub async fn receive_repair(
     state: &AppState,
-    order_id: Uuid,
     repair_id: Uuid,
-    amount: f64,
-    payment_type: Option<PaymentType>,
+    payments: &[CreatePaymentInput],
     actor: &str,
-) -> Result<OrderListItem, AppError> {
-    validate_receive_amount(amount, payment_type)?;
-
-    if !repository::repair_belongs_to_order(state, repair_id, order_id).await? {
-        return Err(AppError::NotFound(format!(
-            "repair {repair_id} not found on order {order_id}"
-        )));
-    }
-
-    let mut tx = active_order_transaction(state, order_id).await?;
-    let locked = repository::lock_repair(&mut tx, repair_id)
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("repair {repair_id} not found")))?;
+) -> Result<RepairListItem, AppError> {
+    let (mut tx, _, locked) = repair_transaction(state, repair_id).await?;
 
     if locked.status == RepairStatus::Received.as_str() {
         return Err(AppError::BadRequest(
@@ -1397,9 +1543,17 @@ pub async fn receive_repair(
     }
 
     // Handover money goes through the repair invoice's own ledger.
-    if amount > 0.0 {
-        record_repair_payment(&mut tx, locked.invoice_id, amount, payment_type, actor).await?;
-    }
+    crate::features::invoices::repository::lock_invoice(&mut tx, locked.invoice_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("repair invoice not found".into()))?;
+    let amount = crate::features::invoices::service::record_collection_payments(
+        &mut tx,
+        locked.invoice_id,
+        None,
+        payments,
+        actor,
+    )
+    .await?;
 
     let received_at = repair_received_time(RepairStatus::Received, Utc::now())
         .expect("received status always stamps a time");
@@ -1407,13 +1561,12 @@ pub async fn receive_repair(
     tx.commit().await?;
 
     tracing::info!(
-        order_id = %order_id,
         repair_id = %repair_id,
         amount,
-        "order repair received"
+        "repair received"
     );
 
-    load_order(state, order_id).await
+    load_repair(state, repair_id).await
 }
 
 /// Records the measurement fix a repair needed, for future orders. Mirrors the
@@ -1423,33 +1576,21 @@ pub async fn receive_repair(
 /// what changed.
 pub async fn set_repair_measurement(
     state: &AppState,
-    order_id: Uuid,
     repair_id: Uuid,
     measurement: crate::features::customers::types::CreateMeasurementInput,
-) -> Result<OrderListItem, AppError> {
-    if !repository::repair_belongs_to_order(state, repair_id, order_id).await? {
-        return Err(AppError::NotFound(format!(
-            "repair {repair_id} not found on order {order_id}"
-        )));
-    }
-
-    let context = repository::repair_order_context(state, order_id)
-        .await?
-        .ok_or_else(|| AppError::NotFound(format!("order {order_id} not found")))?;
-
-    let mut tx = active_order_transaction(state, order_id).await?;
+) -> Result<RepairListItem, AppError> {
+    let (mut tx, garment, _) = repair_transaction(state, repair_id).await?;
     let measurement_id =
-        save_repair_measurement(&mut tx, context.customer_id, repair_id, &measurement).await?;
+        save_repair_measurement(&mut tx, garment.customer_id, repair_id, &measurement).await?;
     tx.commit().await?;
 
     tracing::info!(
-        order_id = %order_id,
         repair_id = %repair_id,
         measurement_id = %measurement_id,
-        "order repair measurement fix recorded"
+        "repair measurement fix recorded"
     );
 
-    load_order(state, order_id).await
+    load_repair(state, repair_id).await
 }
 
 async fn save_repair_measurement(
@@ -1530,7 +1671,7 @@ mod tests {
             .unwrap();
         let completed =
             || serde_json::from_value(serde_json::json!({"status":"completed"})).unwrap();
-        super::update_repair(&state, orders[0], repair_id, completed(), "test")
+        super::update_order_repair(&state, orders[0], repair_id, completed(), "test")
             .await
             .unwrap();
         let first = event(&pool, repair_id).await;
@@ -1543,10 +1684,10 @@ mod tests {
         assert_eq!(requests, vec![("repair_ready".into(), Some(repair_id))]);
 
         // Repeated ready clicks and incidental edits keep the same request.
-        super::update_repair(&state, orders[0], repair_id, completed(), "test")
+        super::update_order_repair(&state, orders[0], repair_id, completed(), "test")
             .await
             .unwrap();
-        super::update_repair(
+        super::update_order_repair(
             &state,
             orders[0],
             repair_id,
@@ -1557,7 +1698,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(event(&pool, repair_id).await, first);
-        super::update_repair(
+        super::update_order_repair(
             &state,
             orders[0],
             repair_id,
@@ -1566,7 +1707,7 @@ mod tests {
         )
         .await
         .unwrap();
-        super::update_repair(&state, orders[0], repair_id, completed(), "test")
+        super::update_order_repair(&state, orders[0], repair_id, completed(), "test")
             .await
             .unwrap();
         assert_ne!(event(&pool, repair_id).await, first);
@@ -1580,11 +1721,11 @@ mod tests {
         let repair = crate::test_support::repair(&pool, orders[0], "Rework", 0.0, "open").await;
         let state = crate::test_support::state(pool.clone(), None, None).await;
         let input = || serde_json::from_value(serde_json::json!({"status":"completed"})).unwrap();
-        super::update_repair(&state, orders[0], repair, input(), "test")
+        super::update_order_repair(&state, orders[0], repair, input(), "test")
             .await
             .unwrap();
         let before: (chrono::DateTime<chrono::Utc>, i64) = sqlx::query_as("SELECT r.completed_at,i.notification_revision FROM order_repairs r JOIN orders o ON o.id=r.order_id JOIN invoices i ON i.id=o.invoice_id WHERE r.id=$1 AND i.id=$2").bind(repair).bind(invoice).fetch_one(&pool).await.unwrap();
-        super::update_repair(&state, orders[0], repair, input(), "test")
+        super::update_order_repair(&state, orders[0], repair, input(), "test")
             .await
             .unwrap();
         let after: (chrono::DateTime<chrono::Utc>, i64) = sqlx::query_as("SELECT r.completed_at,i.notification_revision FROM order_repairs r JOIN orders o ON o.id=r.order_id JOIN invoices i ON i.id=o.invoice_id WHERE r.id=$1 AND i.id=$2").bind(repair).bind(invoice).fetch_one(&pool).await.unwrap();
@@ -2383,6 +2524,53 @@ mod repair_collection_tests {
     use serde_json::{from_value, json};
 
     #[sqlx::test]
+    async fn a_pickup_can_be_paid_with_several_methods(pool: PgPool) {
+        let (invoice, garments, _, _) = test_support::invoice(&pool, 2, false).await;
+        let state = test_support::state(pool.clone(), None, None).await;
+
+        // Each part fits the balance of 200, but together they don't. Nothing
+        // is kept: neither the money nor the collection.
+        let over = test_support::paid(&[(150.0, PaymentType::Cash), (50.01, PaymentType::Card)]);
+        assert!(matches!(
+            collect_order(&state, garments[0], &over, "cashier").await,
+            Err(AppError::BadRequest(_))
+        ));
+        let detail = crate::features::invoices::service::get_invoice(&state, invoice)
+            .await
+            .unwrap();
+        assert!(detail.payments.is_empty());
+
+        let split = test_support::paid(&[(30.1, PaymentType::Cash), (20.2, PaymentType::Benefit)]);
+        let order = collect_order(&state, garments[0], &split, "cashier")
+            .await
+            .unwrap();
+        assert_eq!(order.status, "collected");
+        assert_eq!(order.invoice_balance_due, 149.7);
+        let detail = crate::features::invoices::service::get_invoice(&state, invoice)
+            .await
+            .unwrap();
+        let taken: Vec<_> = detail
+            .payments
+            .iter()
+            .map(|p| (p.amount, p.payment_type.as_deref(), p.order_id))
+            .collect();
+        assert_eq!(
+            taken,
+            [
+                (30.1, Some("cash"), Some(garments[0])),
+                (20.2, Some("benefit"), Some(garments[0])),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_old_single_payment_body_is_refused_rather_than_ignored() {
+        let old = json!({ "amount": 10.0, "paymentType": "cash" });
+        assert!(from_value::<super::super::types::CollectOrderInput>(old.clone()).is_err());
+        assert!(from_value::<super::super::types::ReceiveRepairInput>(old).is_err());
+    }
+
+    #[sqlx::test]
     async fn order_and_invoice_collection_payments_record_the_staff_taking_payment(pool: PgPool) {
         let (invoice, garment_ids, _, _) = test_support::invoice(&pool, 2, false).await;
         sqlx::query(
@@ -2396,8 +2584,7 @@ mod repair_collection_tests {
         collect_order(
             &state,
             garment_ids[0],
-            40.0,
-            Some(PaymentType::Cash),
+            &test_support::paid(&[(40.0, PaymentType::Cash)]),
             "pickup-cashier",
         )
         .await
@@ -2405,7 +2592,7 @@ mod repair_collection_tests {
         crate::features::invoices::service::collect_invoice(
             &state,
             invoice,
-            Some(PaymentType::Card),
+            &test_support::paid(&[(150.0, PaymentType::Card)]),
             "invoice-cashier",
         )
         .await
@@ -2491,15 +2678,13 @@ mod repair_collection_tests {
         )
         .await
         .unwrap();
-        collect_order(&state, order_id, 0.0, None, "staff")
-            .await
-            .unwrap();
+        collect_order(&state, order_id, &[], "staff").await.unwrap();
         // A repair is for a garment the customer already has.
         let updated = create_repair(&state, order_id, from_value(json!({
                 "reason": "Fit adjustment", "measurement": {"date": "2026-10-24", "type": "body", "fit": "medium", "chest": 50}
         })).unwrap(), "test").await.unwrap();
         let repair_id = updated.repairs[0].id;
-        update_repair(
+        update_order_repair(
             &state,
             order_id,
             repair_id,
@@ -2510,7 +2695,6 @@ mod repair_collection_tests {
         .unwrap();
         set_repair_measurement(
             &state,
-            order_id,
             repair_id,
             from_value(json!({
                 "date": "2026-10-24", "type": "body", "fit": "medium", "chest": 52
@@ -2519,7 +2703,7 @@ mod repair_collection_tests {
         )
         .await
         .unwrap();
-        receive_repair(&state, order_id, repair_id, 0.0, None, "test")
+        receive_order_repair(&state, order_id, repair_id, &[], "test")
             .await
             .unwrap();
         returns::service::create_return(
@@ -2606,7 +2790,7 @@ mod repair_collection_tests {
         let repair_id = repair.repairs[0].id;
         let repair_inv_id = repair.repairs[0].invoice_id;
         // Mark completed then received with payment 3.5 via invoice ledger
-        update_repair(
+        update_order_repair(
             &state,
             order_id,
             repair_id,
@@ -2615,12 +2799,11 @@ mod repair_collection_tests {
         )
         .await
         .unwrap();
-        receive_repair(
+        receive_order_repair(
             &state,
             order_id,
             repair_id,
-            3.5,
-            Some(PaymentType::Cash),
+            &test_support::paid(&[(3.5, PaymentType::Cash)]),
             "test",
         )
         .await
@@ -2642,7 +2825,7 @@ mod repair_collection_tests {
                 ..Default::default()
             };
             assert!(matches!(
-                update_repair(&state, order_id, repair_id, input, "test").await,
+                update_order_repair(&state, order_id, repair_id, input, "test").await,
                 Err(AppError::BadRequest(_))
             ));
         }
@@ -2650,16 +2833,15 @@ mod repair_collection_tests {
             notes: Some("Customer collected the garment".into()),
             ..Default::default()
         };
-        update_repair(&state, order_id, repair_id, metadata, "test")
+        update_order_repair(&state, order_id, repair_id, metadata, "test")
             .await
             .unwrap();
         assert!(matches!(
-            receive_repair(
+            receive_order_repair(
                 &state,
                 order_id,
                 repair_id,
-                5.0,
-                Some(PaymentType::Card),
+                &test_support::paid(&[(5.0, PaymentType::Card)]),
                 "test"
             )
             .await,
@@ -2833,7 +3015,7 @@ mod repair_invoice_tests {
     #[sqlx::test]
     async fn repricing_follows_the_invoice_until_money_is_taken(db: PgPool) {
         let (state, order_id, repair_id, repair) = open_repair(&db, 11.0).await;
-        update_repair(
+        update_order_repair(
             &state,
             order_id,
             repair_id,
@@ -2852,7 +3034,7 @@ mod repair_invoice_tests {
         .unwrap();
         assert_eq!(line, 22.0);
 
-        update_repair(
+        update_order_repair(
             &state,
             order_id,
             repair_id,
@@ -2861,19 +3043,18 @@ mod repair_invoice_tests {
         )
         .await
         .unwrap();
-        receive_repair(
+        receive_order_repair(
             &state,
             order_id,
             repair_id,
-            5.0,
-            Some(PaymentType::Cash),
+            &test_support::paid(&[(5.0, PaymentType::Cash)]),
             "test",
         )
         .await
         .unwrap();
         // Raising the price after a payment is fine; dropping it below what
         // was paid is not.
-        update_repair(
+        update_order_repair(
             &state,
             order_id,
             repair_id,
@@ -2883,7 +3064,7 @@ mod repair_invoice_tests {
         .await
         .unwrap();
         assert_eq!(status(&db, repair.invoice_id).await.0, 30.0);
-        let below = update_repair(
+        let below = update_order_repair(
             &state,
             order_id,
             repair_id,
@@ -2897,7 +3078,7 @@ mod repair_invoice_tests {
     #[sqlx::test]
     async fn a_fully_paid_repair_invoice_cannot_be_repriced(db: PgPool) {
         let (state, order_id, repair_id, repair) = open_repair(&db, 11.0).await;
-        update_repair(
+        update_order_repair(
             &state,
             order_id,
             repair_id,
@@ -2906,17 +3087,16 @@ mod repair_invoice_tests {
         )
         .await
         .unwrap();
-        receive_repair(
+        receive_order_repair(
             &state,
             order_id,
             repair_id,
-            11.0,
-            Some(PaymentType::Cash),
+            &test_support::paid(&[(11.0, PaymentType::Cash)]),
             "test",
         )
         .await
         .unwrap();
-        let raised = update_repair(
+        let raised = update_order_repair(
             &state,
             order_id,
             repair_id,
@@ -2931,7 +3111,7 @@ mod repair_invoice_tests {
     #[sqlx::test]
     async fn a_paid_repair_still_accepts_a_reason_only_correction(db: PgPool) {
         let (state, order_id, repair_id, repair) = open_repair(&db, 11.0).await;
-        update_repair(
+        update_order_repair(
             &state,
             order_id,
             repair_id,
@@ -2940,17 +3120,16 @@ mod repair_invoice_tests {
         )
         .await
         .unwrap();
-        receive_repair(
+        receive_order_repair(
             &state,
             order_id,
             repair_id,
-            11.0,
-            Some(PaymentType::Cash),
+            &test_support::paid(&[(11.0, PaymentType::Cash)]),
             "test",
         )
         .await
         .unwrap();
-        update_repair(
+        update_order_repair(
             &state,
             order_id,
             repair_id,
@@ -2972,7 +3151,7 @@ mod repair_invoice_tests {
     #[sqlx::test]
     async fn a_cancelled_repair_shows_in_the_returns_history(db: PgPool) {
         let (state, order_id, repair_id, repair) = open_repair(&db, 11.0).await;
-        update_repair(
+        update_order_repair(
             &state,
             order_id,
             repair_id,
@@ -3179,7 +3358,7 @@ mod repair_invoice_tests {
         )
         .await
         .unwrap();
-        update_repair(
+        update_order_repair(
             &state,
             orders[1],
             created.repair_ids[1],
@@ -3189,7 +3368,7 @@ mod repair_invoice_tests {
         .await
         .unwrap();
         assert_eq!(status(&db, created.invoice_id).await.0, 41.0);
-        update_repair(
+        update_order_repair(
             &state,
             orders[0],
             created.repair_ids[0],
@@ -3261,7 +3440,7 @@ mod repair_invoice_tests {
     #[sqlx::test]
     async fn receiving_records_the_payment_and_clears_the_balance(db: PgPool) {
         let (state, order_id, repair_id, repair) = open_repair(&db, 11.0).await;
-        update_repair(
+        update_order_repair(
             &state,
             order_id,
             repair_id,
@@ -3272,23 +3451,21 @@ mod repair_invoice_tests {
         .unwrap();
         // More than the balance is refused and leaves the repair uncollected.
         assert!(matches!(
-            receive_repair(
+            receive_order_repair(
                 &state,
                 order_id,
                 repair_id,
-                12.0,
-                Some(PaymentType::Cash),
+                &test_support::paid(&[(12.0, PaymentType::Cash)]),
                 "test"
             )
             .await,
             Err(AppError::BadRequest(_))
         ));
-        receive_repair(
+        receive_order_repair(
             &state,
             order_id,
             repair_id,
-            11.0,
-            Some(PaymentType::Card),
+            &test_support::paid(&[(11.0, PaymentType::Card)]),
             "test",
         )
         .await
@@ -3298,9 +3475,29 @@ mod repair_invoice_tests {
     }
 
     #[sqlx::test]
+    async fn a_repair_handover_can_be_paid_with_several_methods(pool: PgPool) {
+        let (state, order_id, repair_id, repair) = open_repair(&pool, 11.0).await;
+        update_order_repair(
+            &state,
+            order_id,
+            repair_id,
+            from_value(json!({ "status": "completed" })).unwrap(),
+            "test",
+        )
+        .await
+        .unwrap();
+        let split = test_support::paid(&[(6.0, PaymentType::Cash), (5.0, PaymentType::Card)]);
+        receive_order_repair(&state, order_id, repair_id, &split, "test")
+            .await
+            .unwrap();
+        let (_, balance, paid) = status(&pool, repair.invoice_id).await;
+        assert_eq!((balance, paid.as_str()), (0.0, "paid"));
+    }
+
+    #[sqlx::test]
     async fn cancelling_a_repair_credits_its_invoice_to_zero(db: PgPool) {
         let (state, order_id, repair_id, repair) = open_repair(&db, 11.0).await;
-        update_repair(
+        update_order_repair(
             &state,
             order_id,
             repair_id,
@@ -3313,7 +3510,7 @@ mod repair_invoice_tests {
         assert_eq!((total, balance), (0.0, 0.0));
         // A cancelled repair cannot be reopened or repriced.
         assert!(matches!(
-            update_repair(
+            update_order_repair(
                 &state,
                 order_id,
                 repair_id,
@@ -3328,7 +3525,7 @@ mod repair_invoice_tests {
     #[sqlx::test]
     async fn a_paid_repair_cannot_be_cancelled_without_a_refund(db: PgPool) {
         let (state, order_id, repair_id, _) = open_repair(&db, 11.0).await;
-        update_repair(
+        update_order_repair(
             &state,
             order_id,
             repair_id,
@@ -3337,18 +3534,17 @@ mod repair_invoice_tests {
         )
         .await
         .unwrap();
-        receive_repair(
+        receive_order_repair(
             &state,
             order_id,
             repair_id,
-            5.0,
-            Some(PaymentType::Cash),
+            &test_support::paid(&[(5.0, PaymentType::Cash)]),
             "test",
         )
         .await
         .unwrap();
         assert!(matches!(
-            update_repair(
+            update_order_repair(
                 &state,
                 order_id,
                 repair_id,

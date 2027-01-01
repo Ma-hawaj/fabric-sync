@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   computeGiftCardLineTotal,
   computeInvoiceTotals,
+  computeMaterialLineTotal,
   computePrepaidTotal,
   computeOrderLineTotal,
   computeUrgentCharges,
@@ -31,6 +32,14 @@ describe('computeOrderLineTotal', () => {
   it('returns 0 when the price is zero or negative', () => {
     const order = { ...createEmptyOrder(), price: -20 }
     expect(computeOrderLineTotal(order)).toBe(0)
+  })
+})
+
+describe('computeMaterialLineTotal', () => {
+  it('is the entered total, or 0 while blank or negative', () => {
+    expect(computeMaterialLineTotal({ lineTotal: 10 })).toBe(10)
+    expect(computeMaterialLineTotal({ lineTotal: '' })).toBe(0)
+    expect(computeMaterialLineTotal({ lineTotal: -5 })).toBe(0)
   })
 })
 

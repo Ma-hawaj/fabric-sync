@@ -15,7 +15,7 @@ import { CURRENCY } from '@/lib/currency'
 import type { InvoiceFormApi } from '../../types/invoice-form'
 import type { Material, MaterialLocationStock } from '../../types/materials'
 import { materialStockAvailable } from '../../types/materials'
-import { computeProductLineTotal } from '../../lib/invoice-pricing'
+import { computeMaterialLineTotal } from '../../lib/invoice-pricing'
 import type { AsyncComboboxOption } from '@/lib/async-combobox'
 import { GrossVatHint } from './gross-vat-hint'
 import { InvoiceLineItem } from './invoice-line-item'
@@ -169,20 +169,15 @@ export function MaterialBlock({
         />
         <NumberField
           form={form}
-          name={`${base}.unitPrice`}
-          label={`Price per unit, incl. VAT (${CURRENCY})`}
+          name={`${base}.lineTotal`}
+          label={`Total price, incl. VAT (${CURRENCY})`}
         />
       </div>
       <form.Subscribe
         selector={(state: any) => state.values.materials[lineIndex]}
       >
         {(line: any) =>
-          line && (
-            <div className="text-sm">
-              Line total: {CURRENCY} {computeProductLineTotal(line).toFixed(2)}
-              <GrossVatHint gross={computeProductLineTotal(line)} />
-            </div>
-          )
+          line && <GrossVatHint gross={computeMaterialLineTotal(line)} />
         }
       </form.Subscribe>
     </InvoiceLineItem>

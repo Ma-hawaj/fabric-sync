@@ -247,6 +247,7 @@ pub async fn fetch_invoice_detail(
     let items = sqlx::query!(
         r#"
         SELECT
+            id,
             kind,
             invoice_package_id,
             unit,
@@ -297,6 +298,7 @@ pub async fn fetch_invoice_detail(
                 is_urgent: row.is_urgent,
                 urgent_charge: row.urgent_charge,
                 order_id: Some(row.order_id),
+                item_id: None,
                 package_id: row.invoice_package_id,
                 description: row.material_name,
                 detail: order_specification(
@@ -337,8 +339,9 @@ pub async fn fetch_invoice_detail(
             _ => InvoiceLineKind::Product,
         };
         InvoiceDetailLine {
-            kind,
             order_id: None,
+            item_id: matches!(kind, InvoiceLineKind::Product).then_some(row.id),
+            kind,
             package_id: row.invoice_package_id,
             is_urgent: false,
             urgent_charge: 0.0,
@@ -2059,6 +2062,107 @@ pub async fn delete_items(
     Ok(())
 }
 
+/// A product line that has been in for repair, as the edit found it. Repairs
+/// keep their own invoice and record, so an edit only has to point them at
+/// the rebuilt line.
+pub struct RepairedProductLine {
+    pub item_id: Uuid,
+    pub product_id: Uuid,
+    pub invoice_package_id: Option<Uuid>,
+    pub branch_id: Option<Uuid>,
+    pub description: String,
+}
+
+pub async fn repaired_product_lines(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_id: Uuid,
+) -> Result<Vec<RepairedProductLine>, sqlx::Error> {
+    sqlx::query_as!(
+        RepairedProductLine,
+        r#"
+        SELECT ii.id AS item_id, ii.product_id AS "product_id!", ii.invoice_package_id,
+               ii.branch_id, ii.description
+        FROM invoice_items ii
+        WHERE ii.invoice_id = $1
+            AND EXISTS (SELECT 1 FROM order_repairs r WHERE r.product_item_id = ii.id)
+        ORDER BY ii.id
+        "#,
+        invoice_id,
+    )
+    .fetch_all(&mut **tx)
+    .await
+}
+
+/// The rebuilt lines of a kept package holding a repaired line's product. Two
+/// of them differ only in where the pieces came from, so the line from the same
+/// location comes first and the others can take what it has no room for.
+pub async fn package_product_lines(
+    tx: &mut sqlx::PgTransaction<'_>,
+    invoice_package_id: Uuid,
+    line: &RepairedProductLine,
+) -> Result<Vec<Uuid>, sqlx::Error> {
+    sqlx::query_scalar!(
+        r#"
+        SELECT id FROM invoice_items
+        WHERE invoice_package_id = $1 AND product_id = $2
+        ORDER BY (branch_id IS NOT DISTINCT FROM $3) DESC, quantity DESC, id
+        "#,
+        invoice_package_id,
+        line.product_id,
+        line.branch_id,
+    )
+    .fetch_all(&mut **tx)
+    .await
+}
+
+/// Moves a line's repairs onto its rebuilt lines, each to the first in
+/// `new_item_ids` with room for it: a piece in repair takes one whole piece of
+/// the line, a finished or cancelled repair takes none. False when one fits
+/// nowhere, because the line was removed, swapped for another product or cut
+/// below its pieces in repair.
+pub async fn carry_product_repairs(
+    tx: &mut sqlx::PgTransaction<'_>,
+    line: &RepairedProductLine,
+    new_item_ids: &[Uuid],
+) -> Result<bool, sqlx::Error> {
+    let repairs = sqlx::query_scalar!(
+        r#"SELECT id FROM order_repairs WHERE product_item_id = $1 ORDER BY id"#,
+        line.item_id,
+    )
+    .fetch_all(&mut **tx)
+    .await?;
+    for repair_id in repairs {
+        let moved = sqlx::query!(
+            r#"
+            UPDATE order_repairs r SET product_item_id = target.id
+            FROM invoice_items target
+            WHERE r.id = $1 AND target.id = (
+                SELECT ii.id FROM invoice_items ii
+                WHERE ii.id = ANY($2) AND ii.product_id = $3
+                    AND (
+                        r.status NOT IN ('open', 'in_progress', 'completed')
+                        OR ii.quantity >= 1 + (
+                            SELECT count(*) FROM order_repairs other
+                            WHERE other.product_item_id = ii.id
+                                AND other.status IN ('open', 'in_progress', 'completed')
+                        )
+                    )
+                ORDER BY array_position($2, ii.id) LIMIT 1
+            )
+            "#,
+            repair_id,
+            new_item_ids,
+            line.product_id,
+        )
+        .execute(&mut **tx)
+        .await?;
+        if moved.rows_affected() == 0 {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 pub async fn delete_gift_cards(
     tx: &mut sqlx::PgTransaction<'_>,
     gift_card_ids: &[Uuid],
@@ -2172,7 +2276,7 @@ pub async fn insert_material_item(
     tx: &mut sqlx::PgTransaction<'_>,
     invoice_id: Uuid,
     line: &CreateMaterialLineInput,
-    line_total: f64,
+    unit_price: f64,
 ) -> Result<Uuid, sqlx::Error> {
     let row = sqlx::query!(
         r#"INSERT INTO invoice_items
@@ -2180,7 +2284,7 @@ pub async fn insert_material_item(
         SELECT $1, 'material', id, $3, name, unit, $4::float8, $5::float8, $6::float8
         FROM materials WHERE id = $2
         RETURNING id"#,
-        invoice_id, line.material_id, line.branch_id, line.quantity, line.unit_price, line_total,
+        invoice_id, line.material_id, line.branch_id, line.quantity, unit_price, line.line_total,
     ).fetch_optional(&mut **tx).await?;
     row.map(|row| row.id).ok_or(sqlx::Error::RowNotFound)
 }
@@ -2192,7 +2296,7 @@ async fn material_lines(
     sqlx::query_as!(InvoiceEditMaterialLine,
         r#"SELECT ii.id AS original_item_id, ii.material_id, ii.description AS material_name, ii.unit AS "unit!",
             ii.branch_id, b.name AS branch_name, ii.quantity::float8 AS "quantity!",
-            ii.unit_price::float8 AS "unit_price!", ms.quantity::float8 AS stock_quantity
+            ii.line_total::float8 AS "line_total!", ms.quantity::float8 AS stock_quantity
         FROM invoice_items ii
         LEFT JOIN branch b ON b.id = ii.branch_id
         LEFT JOIN material_stock ms ON ms.material_id = ii.material_id AND ms.branch_id = ii.branch_id

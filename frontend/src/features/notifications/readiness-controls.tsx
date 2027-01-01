@@ -31,6 +31,11 @@ export const readinessLabels: Record<string, string> = {
   partially_ready: 'Partially ready',
   in_progress: 'In progress',
 }
+export function readinessLabel(status: string, collectionMethod?: string) {
+  return status === 'ready' && collectionMethod === 'delivery'
+    ? 'Ready for delivery'
+    : (readinessLabels[status] ?? status)
+}
 const readinessTones: Record<string, StatusTone> = {
   collected: 'success',
   ready: 'success',
@@ -48,9 +53,7 @@ export function ReadinessBadge({
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
       <StatusBadge tone={readinessTones[readinessStatus] ?? 'neutral'}>
-        {readinessStatus === 'ready' && collectionMethod === 'delivery'
-          ? 'Ready for delivery'
-          : (readinessLabels[readinessStatus] ?? readinessStatus)}
+        {readinessLabel(readinessStatus, collectionMethod)}
       </StatusBadge>
       {readinessStatus !== 'collected' && (
         <span className="text-xs text-muted-foreground">

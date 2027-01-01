@@ -17,6 +17,9 @@ import {
 } from '@/features/locations/lib/location-filters'
 import { useListParams } from '@/hooks/use-list-params'
 import { useOrders } from './hooks/use-orders'
+import { useExportOrders } from './hooks/use-export-orders'
+import { ORDER_EXPORT_COLUMNS } from './lib/order-export'
+import { ExportColumnsDialog } from '@/components/export-columns-dialog'
 import { COMPLETED, NOT_STARTED } from './lib/order-tracking'
 
 export function OrdersPage() {
@@ -70,6 +73,7 @@ export function OrdersPage() {
     isLoading,
     isFetching,
   } = useOrders(searchParams)
+  const exportOrders = useExportOrders()
 
   const { table } = useDataTable({
     data: orders,
@@ -99,7 +103,10 @@ export function OrdersPage() {
       data-slot="list-page"
       className="flex h-full min-h-0 min-w-0 flex-col gap-5 [&>:first-child]:shrink-0"
     >
-      <div>
+      {/* Below xl the top bar's breadcrumb already names the page and the
+          table footer counts the records, so the title gives its room to
+          the table (kept for screen readers). */}
+      <div className="sr-only xl:not-sr-only">
         <h1 className="text-2xl font-semibold leading-tight tracking-tight">
           Orders{' '}
           <span className="ms-2 align-middle text-xs font-normal text-muted-foreground tabular-nums">
@@ -116,6 +123,25 @@ export function OrdersPage() {
         <DataTableAdvancedToolbar
           table={table}
           defaultSearchColumnId="search"
+          actions={
+            <ExportColumnsDialog
+              name="orders"
+              noun={{ one: 'order', other: 'orders' }}
+              columns={ORDER_EXPORT_COLUMNS}
+              tableColumns={table
+                .getVisibleLeafColumns()
+                .map((column) => column.id)}
+              total={total}
+              pending={exportOrders.isPending}
+              onExport={(format, picked) =>
+                exportOrders.mutateAsync({
+                  searchParams,
+                  format,
+                  columns: picked,
+                })
+              }
+            />
+          }
         />
       </DataTable>
 

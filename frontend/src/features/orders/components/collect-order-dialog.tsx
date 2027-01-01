@@ -1,5 +1,3 @@
-import * as React from 'react'
-import { useState } from 'react'
 import { toast } from 'sonner'
 import {
   Dialog,
@@ -10,31 +8,17 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import { Field, FieldError } from '@/components/ui/field'
+import { ApiError } from '@/lib/api'
 import { CURRENCY } from '@/lib/currency'
+import { SplitPaymentFields } from '@/features/invoices/components/split-payment-fields'
+import { useSplitPayments } from '@/features/invoices/hooks/use-split-payments'
 import { useCollectOrder } from '../hooks/use-collect-order'
-import type { Order, PaymentType } from '../types/orders'
+import type { Order } from '../types/orders'
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
   style: 'currency',
   currency: CURRENCY,
 })
-
-const paymentTypeOptions: { value: PaymentType; label: string }[] = [
-  { value: 'benefit', label: 'Benefit' },
-  { value: 'cash', label: 'Cash' },
-  { value: 'card', label: 'Card' },
-  { value: 'coupon', label: 'Coupon' },
-]
 
 interface CollectOrderDialogProps {
   order: Order | null
@@ -46,50 +30,29 @@ export function CollectOrderDialog({
   onOpenChange,
 }: CollectOrderDialogProps) {
   const collectOrder = useCollectOrder()
-  const [amount, setAmount] = useState('')
-  const [paymentType, setPaymentType] = useState<PaymentType | ''>('')
+  // Starts with the whole remaining balance — staff collecting the last order
+  // usually settle everything, and a partial pickup just edits it down.
+  const payments = useSplitPayments(order?.id, order?.invoiceBalanceDue ?? 0)
 
-  // Prefill this pickup with the whole remaining balance — staff collecting
-  // the last order usually settle everything, and a partial pickup just edits
-  // the figure down.
-  React.useEffect(() => {
-    setAmount(
-      order && order.invoiceBalanceDue > 0
-        ? String(order.invoiceBalanceDue)
-        : '',
-    )
-    setPaymentType('')
-  }, [order?.id])
-
-  const parsedAmount = amount === '' ? 0 : Number(amount)
-  const amountValid =
-    amount === '' || (!Number.isNaN(parsedAmount) && parsedAmount >= 0)
-  const overBalance =
-    amountValid && order ? parsedAmount - order.invoiceBalanceDue > 1e-9 : false
-  const needsMethod = parsedAmount > 0
-
-  const canConfirm =
-    order &&
-    amountValid &&
-    !overBalance &&
-    (!needsMethod || paymentType) &&
-    !collectOrder.isPending
+  const canConfirm = order && payments.valid && !collectOrder.isPending
 
   const handleConfirm = async () => {
     if (!order || !canConfirm) return
 
     const pending = collectOrder.mutateAsync({
       orderId: order.id,
-      amount: parsedAmount,
-      paymentType: needsMethod ? (paymentType as PaymentType) : null,
+      payments: payments.payments,
     })
     toast.promise(pending, {
       loading: 'Marking order collected...',
       success:
-        parsedAmount > 0
+        payments.total > 0
           ? 'Order marked collected and payment recorded.'
           : 'Order marked collected.',
-      error: 'Could not update this order. Please try again.',
+      error: (error) =>
+        error instanceof ApiError && error.status === 400
+          ? error.message
+          : 'Could not update this order. Please try again.',
     })
 
     try {
@@ -140,56 +103,15 @@ export function CollectOrderDialog({
               </div>
             </div>
 
-            <Field data-invalid={!amountValid || overBalance}>
-              <Label htmlFor="pickup-amount">Collected Now ({CURRENCY})</Label>
-              <Input
-                id="pickup-amount"
-                inputMode="decimal"
-                placeholder="0.000"
-                value={amount}
-                onChange={(e) => setAmount(e.target.value)}
-              />
-              <FieldError
-                errors={
-                  !amountValid
-                    ? [{ message: 'Enter a valid amount.' }]
-                    : overBalance
-                      ? [
-                          {
-                            message:
-                              'More than the invoice\u2019s remaining balance.',
-                          },
-                        ]
-                      : []
-                }
-              />
-            </Field>
-
-            {needsMethod && (
-              <div className="space-y-1">
-                <Label htmlFor="pickup-payment-type">Payment Method</Label>
-                <Select
-                  items={paymentTypeOptions}
-                  value={paymentType}
-                  onValueChange={(value: PaymentType) => setPaymentType(value)}
-                >
-                  <SelectTrigger id="pickup-payment-type" className="w-full">
-                    <SelectValue placeholder="Select payment method..." />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {paymentTypeOptions.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
+            <SplitPaymentFields
+              idPrefix="pickup"
+              payments={payments}
+              disabled={collectOrder.isPending}
+            />
 
             <p className="text-sm text-muted-foreground">
               {order.invoiceBalanceDue > 0
-                ? 'The invoice is settled in full once every order on it has been collected and the balance reaches zero.'
+                ? 'Leave the amount empty to collect with no payment. The invoice is settled in full once every order on it has been collected and the balance reaches zero.'
                 : 'This invoice is already fully paid — this just collects the garment.'}
             </p>
 

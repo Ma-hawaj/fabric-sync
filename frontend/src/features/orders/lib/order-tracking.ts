@@ -3,6 +3,7 @@ import type {
   Order,
   OrderStageEntry,
   OrderStageStatus,
+  RepairListItem,
   RepairStatus,
 } from '../types/orders'
 
@@ -24,6 +25,15 @@ export function currentStageLabel(order: Order): string {
   if (order.currentStage === null) return COMPLETED
   const untouched = order.stages.every((stage) => stage.status === 'pending')
   return untouched ? NOT_STARTED : order.currentStage
+}
+
+/** What the Collection column says: Pending, Ready for pickup, Collected. */
+export function collectionStatusLabel(
+  order: Pick<Order, 'status' | 'collectionMethod'>,
+): string {
+  if (order.status === 'collected') return 'Collected'
+  if (order.status === 'pending') return 'Pending'
+  return `Ready for ${order.collectionMethod === 'delivery' ? 'delivery' : 'pickup'}`
 }
 
 /** Every label the Stage filter can offer, in checklist order. */
@@ -252,6 +262,15 @@ export function isRepairFinished(status: RepairStatus): boolean {
   return (
     status === 'completed' || status === 'cancelled' || status === 'received'
   )
+}
+
+/** `ORD-7` for a tailored garment; a premade item goes by its name. */
+export function repairGarmentLabel(
+  repair: Pick<RepairListItem, 'orderNumber' | 'garment'>,
+): string {
+  return repair.orderNumber === null
+    ? repair.garment
+    : `ORD-${repair.orderNumber}`
 }
 
 /**

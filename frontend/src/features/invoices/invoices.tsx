@@ -10,6 +10,7 @@ import { useDataTable } from '@/hooks/use-data-table'
 import { Button } from '@/components/ui/button'
 import { DataTable } from '@/components/data-table/data-table'
 import { DataTableAdvancedToolbar } from '@/components/data-table/data-table-advanced-toolbar'
+import { DataTableQuickFilters } from '@/components/data-table/data-table-quick-filters'
 import { getInvoiceColumns } from './components/invoice-columns'
 import type { InvoiceAction } from './components/invoice-columns'
 import { InvoiceOrderBreakdown } from './components/invoice-order-breakdown'
@@ -21,6 +22,9 @@ import {
 } from '@/features/orders/components/order-action-dialogs'
 import { useListParams } from '@/hooks/use-list-params'
 import { useInvoices } from './hooks/use-invoices'
+import { useExportInvoices } from './hooks/use-export-invoices'
+import { INVOICE_EXPORT_COLUMNS } from './lib/invoice-export'
+import { ExportColumnsDialog } from '@/components/export-columns-dialog'
 import { useMaterials } from './hooks/use-materials'
 import { useAllLocations } from '@/features/locations/hooks/use-locations'
 import {
@@ -28,6 +32,7 @@ import {
   productionLocations as productionLocationOptions,
 } from '@/features/locations/lib/location-filters'
 import { downloadInvoicePdf, printInvoiceDocument } from './lib/print-invoice'
+import { INVOICE_PRESETS } from './lib/invoice-presets'
 import type { Invoice } from './types/invoices'
 
 /** List invoices with merchandise-sales totals, transaction totals, and till actions. */
@@ -100,6 +105,7 @@ export function InvoicesPage() {
     isLoading,
     isFetching,
   } = useInvoices(searchParams)
+  const exportInvoices = useExportInvoices()
 
   const { table } = useDataTable({
     data: invoices,
@@ -145,10 +151,11 @@ export function InvoicesPage() {
   return (
     <div
       data-slot="list-page"
-      className="flex h-full min-h-0 min-w-0 flex-col gap-5 [&>:first-child]:shrink-0"
+      className="flex h-full min-h-0 min-w-0 flex-col gap-3 xl:gap-5 [&>:first-child]:shrink-0"
     >
-      <div className="flex items-start justify-between gap-4">
-        <h1 className="text-2xl font-semibold leading-tight tracking-tight">
+      {/* Smaller below xl, so a tablet keeps its height for the table. */}
+      <div className="flex items-center justify-between gap-4 xl:items-start">
+        <h1 className="text-xl font-semibold leading-tight tracking-tight xl:text-2xl">
           Invoices{' '}
           <span className="ms-2 align-middle text-xs font-normal text-muted-foreground tabular-nums">
             {isLoading ? '…' : total.toLocaleString()} records
@@ -171,10 +178,36 @@ export function InvoicesPage() {
           />
         )}
       >
+        <DataTableQuickFilters
+          table={table}
+          queryName="invoices"
+          endpoint="/invoices"
+          allLabel="All invoices"
+          noun={{ one: 'invoice', other: 'invoices' }}
+          groups={invoicePresetGroups}
+        />
         <DataTableAdvancedToolbar
           table={table}
           defaultSearchColumnId="search"
-          quickFilter={{ columnId: 'paymentStatus', allLabel: 'All statuses' }}
+          actions={
+            <ExportColumnsDialog
+              name="invoices"
+              noun={{ one: 'invoice', other: 'invoices' }}
+              columns={INVOICE_EXPORT_COLUMNS}
+              tableColumns={table
+                .getVisibleLeafColumns()
+                .map((column) => column.id)}
+              total={total}
+              pending={exportInvoices.isPending}
+              onExport={(format, picked) =>
+                exportInvoices.mutateAsync({
+                  searchParams,
+                  format,
+                  columns: picked,
+                })
+              }
+            />
+          }
         />
       </DataTable>
 
@@ -217,3 +250,5 @@ export function InvoicesPage() {
     </div>
   )
 }
+
+const invoicePresetGroups = [INVOICE_PRESETS]

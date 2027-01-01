@@ -1,23 +1,22 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api'
-import type { Order, PaymentType } from '../types/orders'
+import type { CollectionPayment } from '@/features/invoices/lib/split-payments'
+import type { RepairListItem } from '../types/orders'
+import { invalidateRepairs } from './invalidate-repairs'
 
 interface ReceiveRepairInput {
-  orderId: string
   repairId: string
-  amount: number
-  paymentType: PaymentType | null
+  /** Taken at handover, one per method used; empty takes no money. */
+  payments: CollectionPayment[]
 }
 
 async function receiveRepair({
-  orderId,
   repairId,
-  amount,
-  paymentType,
-}: ReceiveRepairInput): Promise<Order> {
-  const { data } = await apiClient.post<Order>(
-    `/orders/${orderId}/repairs/${repairId}/receive`,
-    { amount, paymentType },
+  payments,
+}: ReceiveRepairInput): Promise<RepairListItem> {
+  const { data } = await apiClient.post<RepairListItem>(
+    `/repairs/${repairId}/receive`,
+    { payments },
   )
   return data
 }
@@ -27,9 +26,6 @@ export function useReceiveRepair() {
 
   return useMutation({
     mutationFn: receiveRepair,
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['orders'] })
-      void queryClient.invalidateQueries({ queryKey: ['repairs'] })
-    },
+    onSuccess: () => invalidateRepairs(queryClient),
   })
 }

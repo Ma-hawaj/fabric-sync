@@ -68,20 +68,28 @@ export interface OrderRepair {
   notes: string | null
 }
 
-// One repair with its order context, as GET /repairs returns it — the shape
-// the global Repairs page filters and sorts without joining client-side.
+// One repair with its garment context, as GET /repairs and every repair write
+// return it — the shape the global Repairs page filters and sorts without
+// joining client-side. The garment is either a tailored order or a premade
+// product: exactly one of `orderId` and `productItemId` is set.
 export interface RepairListItem {
   id: string
-  orderId: string
-  orderNumber: number
+  orderId: string | null
+  orderNumber: number | null
+  /** The sale invoice's product line, for a premade item. */
+  productItemId: string | null
+  /** The sale the garment came from. */
   invoiceId: string
   invoiceNumber: number
   repairInvoiceId: string
   repairInvoiceNumber: number
+  /** The invoice the ready-for-pickup notification is sent under. */
+  pickupInvoiceId: string
   customerId: string
   customerName: string
   customerMobile: string
-  material: string
+  /** What is being repaired: an order's fabric, or the product's name. */
+  garment: string
   reason: string
   reportedOn: string
   charge: number
@@ -93,6 +101,29 @@ export interface RepairListItem {
   receivedAt: string | null
   fixedMeasurementId: string | null
   notes: string | null
+}
+
+// A premade product line that can be repaired (GET /repairs/products).
+export interface SoldProduct {
+  /** The sale line, sent back as `productItemId`. */
+  id: string
+  invoiceId: string
+  invoiceNumber: number
+  invoiceDate: string
+  productName: string
+  quantity: number
+  /** Pieces still free to book in: sold, less returned and already in repair. */
+  available: number
+  /** Everyone the sale names; empty for a walk-in. */
+  customers: SoldProductCustomer[]
+  branchId: string | null
+  branchName: string | null
+}
+
+export interface SoldProductCustomer {
+  customerId: string
+  name: string
+  mobileNo: string
 }
 
 // One row of GET /orders — an order line joined with its invoice, customer,
