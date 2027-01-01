@@ -17,16 +17,7 @@ vi.mock('@tanstack/react-router', () => ({
   Link: ({ children }: { children: React.ReactNode }) => <a>{children}</a>,
 }))
 
-const columns = getInvoiceColumns(
-  [],
-  [],
-  [],
-  vi.fn(),
-  vi.fn(),
-  vi.fn(),
-  vi.fn(),
-  vi.fn(),
-)
+const columns = getInvoiceColumns([], [], [], vi.fn())
 const data: Invoice[] = []
 const groups = [INVOICE_PRESETS]
 

@@ -1,3 +1,5 @@
+import { multiSelectParam } from '@/lib/list-params'
+
 /**
  * URL keys the movements page reads to show one item's history. They must not
  * match a column id: each filterable column also owns a URL key of its own name
@@ -34,7 +36,7 @@ export function stockHistorySearch(item: { id: string; name: string }) {
  * show as ordinary filter chips that staff can widen.
  */
 export function stocktakeHistorySearch(location: string) {
-  return { reason: 'stocktake', location }
+  return { reason: 'stocktake', location: multiSelectParam(location) }
 }
 
 /** A signed quantity as staff read it: "+5", "−2.5". */

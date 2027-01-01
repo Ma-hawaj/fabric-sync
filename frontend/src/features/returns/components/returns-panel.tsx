@@ -172,7 +172,7 @@ export function RefundPendingCreditAction({
   )
 }
 
-function RefundDialog({
+export function RefundDialog({
   invoiceId,
   context: liveContext,
   onClose,

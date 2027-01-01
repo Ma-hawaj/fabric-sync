@@ -20,6 +20,7 @@ import {
 import { NextStageCell } from './next-stage-cell'
 import { SheetStatusCell } from './sheet-status'
 import { StageBadge } from './stage-badge'
+import type { OrderAction } from './order-action-dialogs'
 import type { Order } from '../types/orders'
 import { parseFilterDate } from '@/lib/filter-date'
 import { cn } from '@/lib/utils'
@@ -56,9 +57,7 @@ export function getOrderColumns(
   stageOptions: { label: string; value: string }[],
   receivingOptions: { label: string; value: string }[],
   productionOptions: { label: string; value: string }[],
-  onCollect: (order: Order) => void,
-  onManage: (order: Order) => void,
-  onMarkReady?: (order: Order) => void,
+  onAction: (action: OrderAction, order: Order) => void,
 ) {
   return defineColumns<Order>()([
     searchColumn<Order>('Order, invoice, customer ID, mobile or name…'),
@@ -625,17 +624,9 @@ export function getOrderColumns(
       meta: { label: 'Actions' },
       header: 'Actions',
       enablePinning: true,
-      cell: ({ row }) => {
-        const order = row.original
-        return (
-          <OrderTableActions
-            order={order}
-            onManage={onManage}
-            onCollect={onCollect}
-            onMarkReady={onMarkReady}
-          />
-        )
-      },
+      cell: ({ row }) => (
+        <OrderTableActions order={row.original} onAction={onAction} />
+      ),
     },
   ])
 }

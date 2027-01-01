@@ -119,8 +119,9 @@ function Actions({ value }: { value: OrderDetail }) {
     <>
       <OrderTableActions
         order={value}
-        onManage={(selected) => setOrderId(selected.id)}
-        onCollect={vi.fn()}
+        onAction={(action, selected) =>
+          action === 'manage' && setOrderId(selected.id)
+        }
       />
       <OrderManageDialog
         orderId={orderId}

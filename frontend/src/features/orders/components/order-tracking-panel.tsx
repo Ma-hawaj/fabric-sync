@@ -28,7 +28,7 @@ import { printInvoiceDocument } from '@/features/invoices/lib/print-invoice'
 import { confirmWithoutSheet } from '../lib/order-sheets'
 import { printRepairDocument } from '../lib/print-repair'
 import { ReceiveRepairDialog } from './receive-repair-dialog'
-import { MoveStageMenu, useStageMove } from './move-stage'
+import { MoveStageMenu, useMoveTargets, useStageMove } from './move-stage'
 import type { StageMove } from './move-stage'
 import { OrderSheetRow } from './sheet-status'
 import { StageAssigneePicker } from './stage-assignee-picker'
@@ -267,6 +267,7 @@ function StageRow({
   move: StageMove
 }) {
   const setStage = useSetOrderStage()
+  const targets = useMoveTargets(order)
 
   // A delivery goes where the customer collects — the invoice's receiving
   // branch, riding along on the order — so there is no destination picker.
@@ -286,7 +287,7 @@ function StageRow({
   const canMoveHere =
     locked &&
     canAccess(user, 'PUT', '/orders/:id/current-stage') &&
-    move.targets.some((target) => target.stageId === stage.stageId)
+    targets.some((target) => target.stageId === stage.stageId)
 
   const record = async (
     status: OrderStageEntry['status'],

@@ -60,6 +60,7 @@ export function DesignOptionsPage() {
   const { table } = useDataTable({
     data: options,
     columns,
+    getRowId: (row) => row.id,
     manualFiltering: false,
     manualSorting: false,
     manualPagination: false,

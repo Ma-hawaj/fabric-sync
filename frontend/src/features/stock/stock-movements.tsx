@@ -52,6 +52,7 @@ export function StockMovementsPage() {
     rowCount: total,
     enableAdvancedFilter: true,
     getRowId: (row) => row.id,
+    initialState: { columnPinning: { right: ['actions'] } },
   })
 
   const itemName = item[ITEM_NAME_KEY] ?? movements.at(0)?.itemName

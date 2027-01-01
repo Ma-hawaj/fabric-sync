@@ -8,9 +8,12 @@ import { PermissionGuard } from '@/components/permission-guard'
 import { useAllLocations } from '@/features/locations/hooks/use-locations'
 import { useDataTable } from '@/hooks/use-data-table'
 import { useListParams } from '@/hooks/use-list-params'
+import { CloseStocktakeDialog } from './components/close-stocktake-dialog'
 import { StartStocktakeDialog } from './components/start-stocktake-dialog'
 import { getStocktakeColumns } from './components/stocktake-columns'
+import type { CloseAction } from './hooks/use-stocktake-mutations'
 import { useStocktakes } from './hooks/use-stocktakes'
+import type { Stocktake } from './types/stocktake'
 
 /**
  * Every stocktake, newest first. A location has at most one in progress at a
@@ -18,10 +21,17 @@ import { useStocktakes } from './hooks/use-stocktakes'
  */
 export function StocktakesPage() {
   const [starting, setStarting] = useState(false)
+  const [closing, setClosing] = useState<{
+    stocktake: Stocktake
+    action: CloseAction
+  } | null>(null)
   // Unfiltered: a stocktake can sit at a since-retired location.
   const { data: locations } = useAllLocations()
   const columns = React.useMemo(
-    () => getStocktakeColumns(locations),
+    () =>
+      getStocktakeColumns(locations, (stocktake, action) =>
+        setClosing({ stocktake, action }),
+      ),
     [locations],
   )
   const { searchParams } = useListParams({ columns })
@@ -41,6 +51,7 @@ export function StocktakesPage() {
     rowCount: total,
     enableAdvancedFilter: true,
     getRowId: (row) => row.id,
+    initialState: { columnPinning: { right: ['actions'] } },
   })
 
   return (
@@ -97,6 +108,13 @@ export function StocktakesPage() {
         />
       </DataTable>
 
+      {closing && (
+        <CloseStocktakeDialog
+          stocktake={closing.stocktake}
+          action={closing.action}
+          onOpenChange={(open) => !open && setClosing(null)}
+        />
+      )}
       <StartStocktakeDialog open={starting} onOpenChange={setStarting} />
     </div>
   )

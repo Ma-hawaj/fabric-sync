@@ -1,11 +1,13 @@
+import { viewCustomerAction } from '@/features/customers/components/view-customer-action'
 import { CustomerLink } from '@/features/customers/components/customer-link'
 import {
   BanIcon,
+  DownloadIcon,
+  EyeIcon,
+  PencilIcon,
+  RefreshCwIcon,
   RotateCcwIcon,
   SendIcon,
-  PencilIcon,
-  DownloadIcon,
-  RefreshCwIcon,
 } from 'lucide-react'
 import { defineColumns } from '@/lib/define-columns'
 import { Badge } from '@/components/ui/badge'
@@ -269,42 +271,88 @@ export const getGiftCardColumns = (
         const card = row.original
         return (
           <RowActions
-            items={[
+            groups={[
               {
-                label: 'Download image',
-                icon: DownloadIcon,
-                disabled: isDownloading,
-                onClick: () => onDownload(card),
+                label: 'View & Edit',
+                items: [
+                  {
+                    label: 'View Details',
+                    permission: {
+                      method: 'GET',
+                      path: '/gift-cards/by-code/:code',
+                    },
+                    icon: EyeIcon,
+                    render: (
+                      <Link
+                        to="/gift-cards/$code"
+                        params={{ code: card.code }}
+                      />
+                    ),
+                  },
+                  {
+                    label: 'Edit Recipient',
+                    permission: { method: 'PATCH', path: '/gift-cards/:id' },
+                    icon: PencilIcon,
+                    onClick: () => onEditRecipient(card),
+                  },
+                  viewCustomerAction([
+                    {
+                      customerId: card.customerId,
+                      name: card.customerName ?? '',
+                    },
+                  ]),
+                ],
               },
               {
-                label: 'Edit recipient',
-                permission: { method: 'PATCH', path: '/gift-cards/:id' },
-                icon: PencilIcon,
-                onClick: () => onEditRecipient(card),
+                label: 'Print & Send',
+                items: [
+                  {
+                    label: 'Download Image',
+                    permission: {
+                      method: 'GET',
+                      path: '/gift-cards/:id/image',
+                    },
+                    icon: DownloadIcon,
+                    disabled: isDownloading,
+                    onClick: () => onDownload(card),
+                  },
+                  {
+                    label: 'Send via WhatsApp',
+                    permission: {
+                      method: 'POST',
+                      path: '/gift-cards/:id/send',
+                    },
+                    icon: SendIcon,
+                    disabled:
+                      !card.recipientPhone ||
+                      giftCardStatus(card, today) !== 'Active' ||
+                      ['queued', 'sending'].includes(card.deliveryStatus ?? ''),
+                    onClick: () => onSend(card),
+                  },
+                ],
               },
               {
-                label: 'Send via WhatsApp',
-                icon: SendIcon,
-                disabled:
-                  !card.recipientPhone ||
-                  giftCardStatus(card, today) !== 'Active' ||
-                  ['queued', 'sending'].includes(card.deliveryStatus ?? ''),
-                onClick: () => onSend(card),
-              },
-              {
-                label: 'Replace card',
-                permission: { method: 'POST', path: '/gift-cards/:id/replace' },
-                icon: RefreshCwIcon,
-                disabled: !canReplaceGiftCard(card, today),
-                onClick: () => onReplace(card),
-              },
-              {
-                label: card.isActive ? 'Void' : 'Restore',
-                permission: { method: 'PATCH', path: '/gift-cards/:id' },
-                icon: card.isActive ? BanIcon : RotateCcwIcon,
-                disabled: isToggling || Boolean(card.replacedByCardId),
-                destructive: card.isActive,
-                onClick: () => onToggleActive(card),
+                label: 'Status',
+                items: [
+                  {
+                    label: 'Replace Card',
+                    permission: {
+                      method: 'POST',
+                      path: '/gift-cards/:id/replace',
+                    },
+                    icon: RefreshCwIcon,
+                    disabled: !canReplaceGiftCard(card, today),
+                    onClick: () => onReplace(card),
+                  },
+                  {
+                    label: card.isActive ? 'Void Card' : 'Restore Card',
+                    permission: { method: 'PATCH', path: '/gift-cards/:id' },
+                    icon: card.isActive ? BanIcon : RotateCcwIcon,
+                    disabled: isToggling || Boolean(card.replacedByCardId),
+                    destructive: card.isActive,
+                    onClick: () => onToggleActive(card),
+                  },
+                ],
               },
             ]}
           />
