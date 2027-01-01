@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 
 import { apiClient } from '@/lib/api'
+import { NoExportColumnsError } from '@/lib/export-columns'
 import { PAGE_KEY, PER_PAGE_KEY } from '@/lib/list-params'
 import { downloadSheet } from '@/lib/sheet-export'
 import type { ExportFormat, ExportSheet } from '@/lib/sheet-export'
@@ -57,6 +58,7 @@ export function useListExport<T>({
         ? await fetchRows(request)
         : await fetchListRows<T>(endpoint, request)
       const sheet = await toSheet(rows, columns)
+      if (sheet.columns.length === 0) throw new NoExportColumnsError()
       await downloadSheet(sheet, format, filename)
       return sheet.rows.length
     },

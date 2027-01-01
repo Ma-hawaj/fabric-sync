@@ -14,6 +14,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import {
+  NoExportColumnsError,
   columnsInTable,
   readExportColumns,
   saveExportColumns,
@@ -63,11 +64,18 @@ export function ExportColumnsDialog({
     `${count.toLocaleString()} ${count === 1 ? noun.one : noun.other}`
 
   const run = (format: ExportFormat) => {
-    saveExportColumns(name, picked)
-    toast.promise(onExport(format, picked), {
+    const exported = onExport(format, picked).then((count) => {
+      // Only once it worked: a failed export keeps the previous choice.
+      saveExportColumns(name, picked)
+      return count
+    })
+    toast.promise(exported, {
       loading: 'Preparing export…',
       success: (count) => `Exported ${describe(count)}.`,
-      error: 'Could not export. Please try again.',
+      error: (error) =>
+        error instanceof NoExportColumnsError
+          ? error.message
+          : 'Could not export. Please try again.',
     })
     setOpen(false)
   }

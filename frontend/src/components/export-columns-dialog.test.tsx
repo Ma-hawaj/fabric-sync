@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import { ExportColumnsDialog } from './export-columns-dialog'
 
 const COLUMNS = [
@@ -8,8 +8,7 @@ const COLUMNS = [
   { id: 'price', header: 'Price', group: 'Money' },
 ]
 
-function open(total = 12) {
-  const onExport = vi.fn().mockResolvedValue(total)
+function open(total = 12, onExport = vi.fn().mockResolvedValue(total)) {
   const { unmount } = render(
     <ExportColumnsDialog
       name="orders"
@@ -51,18 +50,31 @@ describe('ExportColumnsDialog', () => {
     expect(onExport).toHaveBeenCalledWith('xlsx', ['price', 'date'])
   })
 
-  it('remembers the last exported choice', () => {
+  it('remembers the last exported choice', async () => {
     const first = open()
     press('Select all')
     fireEvent.click(screen.getByRole('checkbox', { name: 'Price' }))
     press('Export CSV')
     expect(first.onExport).toHaveBeenCalledWith('csv', ['number', 'date'])
+    await act(async () => {})
     first.unmount()
 
     open()
     expect(checked()).toEqual(['number', 'date'])
     press('Same as table')
     expect(checked()).toEqual(['number', 'price'])
+  })
+
+  it('keeps the previous choice when an export fails', async () => {
+    localStorage.setItem('fabric-sync:export-columns:orders', '["date"]')
+    const failed = open(12, vi.fn().mockRejectedValue(new Error('offline')))
+    press('Select all')
+    press('Export CSV')
+    await act(async () => {})
+    failed.unmount()
+
+    open()
+    expect(checked()).toEqual(['date'])
   })
 
   it('needs at least one column and one row', () => {

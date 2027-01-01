@@ -41,6 +41,17 @@ export function pickedColumnsSheet<T, TContext>(
   }
 }
 
+/**
+ * The picked columns came to none in the file: "Quantity by location" when no
+ * exported item is stocked anywhere.
+ */
+export class NoExportColumnsError extends Error {
+  constructor() {
+    super('The chosen columns have nothing to export. Choose another column.')
+    this.name = 'NoExportColumnsError'
+  }
+}
+
 /** The export columns whose values the table is showing. */
 export function columnsInTable(
   columns: ExportColumnOption[],
