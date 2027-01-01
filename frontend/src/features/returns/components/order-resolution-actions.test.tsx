@@ -39,7 +39,11 @@ it('opens the form once a refresh finds something to return, and keeps it', asyn
   expect(screen.queryByText(NOTICE)).toBeNull()
 
   // Saving refreshes the context before the form closes.
-  await act(async () => client.setQueryData(key, uncollected))
+  await act(async () => {
+    client.setQueryData(key, uncollected)
+    // The cache tells the dialog on a timer; let it re-render first.
+    await new Promise((resolve) => setTimeout(resolve, 0))
+  })
   expect(screen.getByLabelText(/reason/i)).toBeTruthy()
   expect(screen.queryByText(NOTICE)).toBeNull()
 })

@@ -33,6 +33,7 @@ afterEach(cleanup)
 
 const PREVIEW: StocktakePreview = {
   countedItems: 40,
+  uncountedItems: 10,
   changingItems: 6,
   movedItems: 3,
   belowZeroItems: 0,
@@ -186,9 +187,12 @@ describe('CloseStocktakeDialog', () => {
   })
 
   it('counts what is left uncounted from the fresh preview', () => {
-    // The page still says 40 of 50; one more count has saved since.
-    confirmButton({ data: { ...PREVIEW, countedItems: 41 } })
-    expect(screen.getByText(/^9 items were not counted/)).toBeTruthy()
+    // The page still says 40 of 50; since then two items joined the catalog
+    // and one more count was saved.
+    confirmButton({
+      data: { ...PREVIEW, countedItems: 41, uncountedItems: 11 },
+    })
+    expect(screen.getByText(/^11 items were not counted/)).toBeTruthy()
   })
 
   it('stays blocked while items need recounting', () => {

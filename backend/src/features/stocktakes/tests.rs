@@ -904,6 +904,14 @@ async fn the_sheet_and_preview_show_stock_that_moved_since_counting(pool: PgPool
     );
     // Linen: the system holds 20 - 3 + 5 = 22; confirm will set 18.
     assert_eq!(preview.material_change, -4.0);
+    // All three items on the sheet are counted; a new one joins it uncounted.
+    assert_eq!(preview.uncounted_items, 0);
+    sqlx::query("INSERT INTO products (name, unit_price) VALUES ('Scarf', 4)")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let preview = service::preview_stocktake(&f.state, id).await.unwrap();
+    assert_eq!((preview.counted_items, preview.uncounted_items), (3, 1));
     // The preview writes nothing.
     assert!(stocktake_movements(&pool, id).await.is_empty());
 

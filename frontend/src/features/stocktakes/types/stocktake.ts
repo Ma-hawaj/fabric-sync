@@ -77,6 +77,8 @@ export interface SaveCountInput {
 /** What confirming would do right now (`GET /stocktakes/:id/preview`). */
 export interface StocktakePreview {
   countedItems: number
+  /** Items on the sheet with no saved count, which confirm leaves alone. */
+  uncountedItems: number
   /** Counted items whose stock confirm would change. */
   changingItems: number
   /** Counted items whose stock moved after they were counted. */

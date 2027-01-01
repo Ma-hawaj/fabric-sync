@@ -294,7 +294,10 @@ pub async fn preview_stocktake(state: &AppState, id: Uuid) -> Result<StocktakePr
     let mut tx = state.db().begin().await?;
     let lines = repository::line_targets(&mut tx, id, stocktake.location_id).await?;
     tx.rollback().await?;
-    Ok(tally(&lines))
+    Ok(StocktakePreview {
+        uncounted_items: stocktake.sheet_items - stocktake.counted_items,
+        ..tally(&lines)
+    })
 }
 
 fn tally(lines: &[LineTarget]) -> StocktakePreview {
@@ -548,6 +551,7 @@ mod tests {
             preview,
             StocktakePreview {
                 counted_items: 4,
+                uncounted_items: 0,
                 changing_items: 2,
                 moved_items: 1,
                 below_zero_items: 1,

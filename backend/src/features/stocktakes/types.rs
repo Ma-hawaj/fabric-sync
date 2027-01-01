@@ -80,6 +80,8 @@ pub struct ClearedCount {
 #[serde(rename_all = "camelCase")]
 pub struct StocktakePreview {
     pub counted_items: i64,
+    /// Items on the sheet with no saved count, which confirm leaves alone.
+    pub uncounted_items: i64,
     /// Counted items whose stock confirm would change.
     pub changing_items: i64,
     /// Counted items whose stock moved after they were counted, so they are
