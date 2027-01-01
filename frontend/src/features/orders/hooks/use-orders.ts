@@ -4,7 +4,8 @@ import type { Order } from '../types/orders'
 const ENDPOINT = '/orders'
 const QUERY_KEY = 'orders'
 
-type OrderResponse = Omit<
+/** An order as the API sends it, its dates still text. */
+export type OrderResponse = Omit<
   Order,
   'invoiceDate' | 'collectedAt' | 'urgentCharge'
 > & {
@@ -14,7 +15,7 @@ type OrderResponse = Omit<
 }
 
 // The date filter and the invoice-date column both work on a real `Date`.
-const toOrder = (order: OrderResponse): Order => ({
+export const toOrder = (order: OrderResponse): Order => ({
   ...order,
   urgentCharge: order.urgentCharge ?? 0,
   invoiceDate: new Date(order.invoiceDate),

@@ -1,8 +1,10 @@
 import { FILTERS_KEY, JOIN_OPERATOR_KEY } from '@/lib/list-params'
-import type { ExportSheet, SheetColumn } from '@/lib/sheet-export'
+import { pickedColumnsSheet } from '@/lib/export-columns'
+import type { ExportColumn, ExportColumnOption } from '@/lib/export-columns'
+import type { ExportSheet } from '@/lib/sheet-export'
 import {
-  stockCells,
-  stockColumns,
+  STOCK_EXPORT_OPTIONS,
+  stockExportColumns,
   stockLocations,
 } from '@/features/stock/lib/stock-export'
 import type { Material, MaterialGroup } from '../types/inventory'
@@ -75,44 +77,96 @@ export function exportMaterials(groups: MaterialGroup[]): Material[] {
   )
 }
 
+const COLUMNS: ExportColumn<Material>[] = [
+  {
+    id: 'family',
+    header: 'Family',
+    group: 'Material',
+    tableColumn: 'name',
+    kind: 'text',
+    value: (material) => material.family,
+  },
+  {
+    id: 'name',
+    header: 'Material',
+    group: 'Material',
+    kind: 'text',
+    value: (material) => material.name,
+  },
+  {
+    id: 'sku',
+    header: 'SKU',
+    group: 'Material',
+    kind: 'text',
+    value: (material) => material.sku,
+  },
+  {
+    id: 'unit',
+    header: 'Unit',
+    group: 'Material',
+    tableColumn: 'totalQuantity',
+    kind: 'text',
+    value: (material) => material.unit,
+  },
+  {
+    id: 'juniorPrice',
+    header: 'Junior price',
+    group: 'Price',
+    tableColumn: 'normalPrice',
+    kind: 'money',
+    value: (material) => material.juniorPrice,
+  },
+  {
+    id: 'normalPrice',
+    header: 'Normal price',
+    group: 'Price',
+    kind: 'money',
+    value: (material) => material.normalPrice,
+  },
+  {
+    id: 'largePrice',
+    header: 'Large price',
+    group: 'Price',
+    tableColumn: 'normalPrice',
+    kind: 'money',
+    value: (material) => material.largePrice,
+  },
+  {
+    id: 'ownPrice',
+    header: 'Own price',
+    group: 'Price',
+    tableColumn: 'normalPrice',
+    kind: 'boolean',
+    value: (material) =>
+      // Only a family colour can override; blank for an ungrouped material.
+      material.familyId ? material.priceOverridden : null,
+  },
+]
+
+/** What the inventory export offers, in file order. */
+export const INVENTORY_EXPORT_COLUMNS: ExportColumnOption[] = [
+  ...COLUMNS,
+  ...STOCK_EXPORT_OPTIONS,
+]
+
 /**
  * The inventory as a sheet: one row per colour or ungrouped material. Prices
  * are the effective ones the table shows; "Own price" tells a colour priced
  * apart from its family. Low-stock rows are tinted in Excel.
  */
-export function inventoryExportSheet(groups: MaterialGroup[]): ExportSheet {
+export function inventoryExportSheet(
+  groups: MaterialGroup[],
+  picked: string[],
+): ExportSheet {
   const materials = exportMaterials(groups)
-  const locations = stockLocations(materials)
-
-  const columns: SheetColumn[] = [
-    { header: 'Family', kind: 'text' },
-    { header: 'Material', kind: 'text' },
-    { header: 'SKU', kind: 'text' },
-    { header: 'Unit', kind: 'text' },
-    { header: 'Junior price', kind: 'money' },
-    { header: 'Normal price', kind: 'money' },
-    { header: 'Large price', kind: 'money' },
-    { header: 'Own price', kind: 'boolean' },
-    ...stockColumns(locations),
-  ]
-
-  const rows = materials.map((material) => [
-    material.family,
-    material.name,
-    material.sku,
-    material.unit,
-    material.juniorPrice,
-    material.normalPrice,
-    material.largePrice,
-    // Only a family colour can override; blank for an ungrouped material.
-    material.familyId ? material.priceOverridden : null,
-    ...stockCells(material, locations),
-  ])
-
   return {
-    name: 'Inventory',
-    columns,
-    rows,
+    ...pickedColumnsSheet(
+      'Inventory',
+      [...COLUMNS, ...stockExportColumns(stockLocations(materials))],
+      picked,
+      materials,
+      undefined,
+    ),
     highlight: materials.map((material) => material.lowStock),
   }
 }

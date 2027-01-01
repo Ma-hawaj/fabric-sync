@@ -20,6 +20,9 @@ import { CollectOrderDialog } from '@/features/orders/components/collect-order-d
 import type { Order } from '@/features/orders/types/orders'
 import { useListParams } from '@/hooks/use-list-params'
 import { useInvoices } from './hooks/use-invoices'
+import { useExportInvoices } from './hooks/use-export-invoices'
+import { INVOICE_EXPORT_COLUMNS } from './lib/invoice-export'
+import { ExportColumnsDialog } from '@/components/export-columns-dialog'
 import { useMaterials } from './hooks/use-materials'
 import { useAllLocations } from '@/features/locations/hooks/use-locations'
 import {
@@ -109,6 +112,7 @@ export function InvoicesPage() {
     isLoading,
     isFetching,
   } = useInvoices(searchParams)
+  const exportInvoices = useExportInvoices()
 
   const { table } = useDataTable({
     data: invoices,
@@ -205,6 +209,25 @@ export function InvoicesPage() {
         <DataTableAdvancedToolbar
           table={table}
           defaultSearchColumnId="search"
+          actions={
+            <ExportColumnsDialog
+              name="invoices"
+              noun={{ one: 'invoice', other: 'invoices' }}
+              columns={INVOICE_EXPORT_COLUMNS}
+              tableColumns={table
+                .getVisibleLeafColumns()
+                .map((column) => column.id)}
+              total={total}
+              pending={exportInvoices.isPending}
+              onExport={(format, picked) =>
+                exportInvoices.mutateAsync({
+                  searchParams,
+                  format,
+                  columns: picked,
+                })
+              }
+            />
+          }
         />
       </DataTable>
 
