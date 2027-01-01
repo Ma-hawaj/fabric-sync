@@ -70,7 +70,6 @@ export function CloseStocktakeForm({
   const navigate = useNavigate()
   const queryClient = useQueryClient()
   const confirming = action === 'confirm'
-  const uncounted = stocktake.sheetItems - stocktake.countedItems
   // Checked fresh each time the dialog opens: staff confirm knowing what will
   // change, including stock that moved after it was counted.
   const preview = useStocktakePreview(stocktake.id, confirming)
@@ -82,6 +81,8 @@ export function CloseStocktakeForm({
   const countSaves = { mutationKey: countMutationKey(stocktake.id) }
   const checking = useIsMutating(countSaves) > 0 || preview.isFetching
   const current = checking || preview.isError ? undefined : preview.data
+  // From the fresh answer too: a count may have saved since the page loaded.
+  const uncounted = current ? stocktake.sheetItems - current.countedItems : 0
   const blocked =
     confirming &&
     (!current || current.belowZeroItems > 0 || current.tooLargeItems > 0)

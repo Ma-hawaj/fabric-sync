@@ -185,6 +185,12 @@ describe('CloseStocktakeDialog', () => {
     await waitFor(() => expect(button.disabled).toBe(false))
   })
 
+  it('counts what is left uncounted from the fresh preview', () => {
+    // The page still says 40 of 50; one more count has saved since.
+    confirmButton({ data: { ...PREVIEW, countedItems: 41 } })
+    expect(screen.getByText(/^9 items were not counted/)).toBeTruthy()
+  })
+
   it('stays blocked while items need recounting', () => {
     expect(
       confirmButton({ data: { ...PREVIEW, belowZeroItems: 1 } }).disabled,
