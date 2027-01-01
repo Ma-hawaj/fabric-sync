@@ -92,13 +92,13 @@ export function ExportColumnsDialog({
         render={
           <Button
             variant="outline"
-            className="h-8 font-normal"
+            className="h-8 font-normal max-sm:px-2"
             disabled={pending}
           />
         }
       >
         <DownloadIcon className="text-muted-foreground" />
-        Export
+        <span className="max-sm:sr-only">Export</span>
       </DialogTrigger>
       <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_auto_minmax(0,1fr)_auto] sm:max-w-2xl">
         <DialogHeader>

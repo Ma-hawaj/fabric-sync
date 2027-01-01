@@ -138,7 +138,7 @@ export function OrdersPage() {
           defaultSearchColumnId="search"
           actions={
             <>
-              <PrintQueueButton today={new Date()} />
+              <PrintQueueButton compact today={new Date()} />
               <ExportColumnsDialog
                 name="orders"
                 noun={{ one: 'order', other: 'orders' }}

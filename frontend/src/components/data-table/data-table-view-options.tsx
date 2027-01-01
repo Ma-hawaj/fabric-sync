@@ -52,13 +52,13 @@ export function DataTableViewOptions<TData>({
             aria-label="Toggle columns"
             role="combobox"
             variant="outline"
-            className="ms-auto h-8 font-normal"
+            className="ms-auto h-8 font-normal max-sm:px-2"
             disabled={disabled}
           />
         }
       >
         <Settings2 className="text-muted-foreground" />
-        Display
+        <span className="max-sm:sr-only">Display</span>
       </PopoverTrigger>
       <PopoverContent className={cn('w-60 gap-0 p-0', className)} {...props}>
         <div className="space-y-2 border-b p-3">

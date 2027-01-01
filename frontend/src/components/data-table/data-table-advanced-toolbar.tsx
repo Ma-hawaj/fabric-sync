@@ -146,13 +146,15 @@ export function DataTableAdvancedToolbar<TData>({
 
   return (
     <div className={cn('shrink-0 space-y-2 border-b p-3', className)}>
+      {/* On a phone everything shares one row: the buttons shrink to their
+          icons, and the search field's picker to the magnifier. */}
       <div
         role="toolbar"
         aria-label="Table tools"
-        className="flex flex-wrap items-center gap-2"
+        className="flex flex-wrap items-center gap-1.5 sm:gap-2"
       >
         {searchColumns.length > 0 && (
-          <div className="flex min-w-0 basis-full items-center gap-2 sm:max-w-md sm:flex-1 sm:basis-auto">
+          <div className="flex min-w-28 flex-1 items-center gap-1.5 sm:max-w-md sm:min-w-0 sm:basis-auto sm:gap-2">
             <Select
               value={searchId}
               onValueChange={(value) => {
@@ -164,9 +166,10 @@ export function DataTableAdvancedToolbar<TData>({
             >
               <SelectTrigger
                 aria-label="Search field"
-                className="h-8 w-36 shrink-0"
+                className="h-8 w-36 shrink-0 max-sm:w-8 max-sm:justify-center max-sm:px-0 max-sm:[&>svg:not(:first-child)]:hidden"
               >
-                <SelectValue>
+                <SearchIcon className="text-muted-foreground sm:hidden" />
+                <SelectValue className="max-sm:sr-only">
                   {searchColumn?.columnDef.meta?.label ?? searchId}
                 </SelectValue>
               </SelectTrigger>
@@ -179,7 +182,7 @@ export function DataTableAdvancedToolbar<TData>({
               </SelectContent>
             </Select>
             <div className="relative min-w-0 flex-1">
-              <SearchIcon className="pointer-events-none absolute start-2.5 top-2 size-4 text-muted-foreground" />
+              <SearchIcon className="pointer-events-none absolute start-2.5 top-2 size-4 text-muted-foreground max-sm:hidden" />
               <Input
                 aria-label={`Search ${searchColumn?.columnDef.meta?.label ?? searchId}`}
                 placeholder={
@@ -188,7 +191,7 @@ export function DataTableAdvancedToolbar<TData>({
                 }
                 value={draft}
                 inputMode={variant === 'number' ? 'numeric' : undefined}
-                className="h-8 ps-8"
+                className="h-8 sm:ps-8"
                 onChange={(event) => {
                   setDraft(event.target.value)
                   updateSearch(searchId, event.target.value)
@@ -226,7 +229,7 @@ export function DataTableAdvancedToolbar<TData>({
           >
             <SelectTrigger
               aria-label={`Quick ${quickFilterColumn.columnDef.meta?.label} filter`}
-              className="h-8 w-32 sm:w-36"
+              className="h-8 w-24 sm:w-36"
             >
               <SelectValue>
                 {quickFilterColumn.columnDef.meta?.options?.find(
@@ -253,7 +256,7 @@ export function DataTableAdvancedToolbar<TData>({
           </Select>
         )}
         <DataTableFilterList table={table} align="start" />
-        <div className="ms-auto flex items-center gap-2">
+        <div className="ms-auto flex items-center gap-1.5 sm:gap-2">
           {actions}
           <DataTableViewOptions table={table} align="end" />
         </div>

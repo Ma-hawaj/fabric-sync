@@ -5,6 +5,7 @@ import { PermissionGuard } from '@/components/permission-guard'
 import { StatusBadge } from '@/components/status-badge'
 import { Button } from '@/components/ui/button'
 import { usePresetCounts } from '@/hooks/use-preset-counts'
+import { cn } from '@/lib/utils'
 import { StaffName } from '@/features/users/components/staff-name'
 import {
   MAX_SHEET_ORDERS,
@@ -117,16 +118,22 @@ export function OrderSheetRow({ order }: { order: Order }) {
   )
 }
 
+interface PrintQueueButtonProps {
+  today: Date
+  /** In a table toolbar: only the icon and the count on a phone. */
+  compact?: boolean
+}
+
 /** Prints everything waiting for a sheet; nothing to show when nothing is. */
-export function PrintQueueButton({ today }: { today: Date }) {
+export function PrintQueueButton(props: PrintQueueButtonProps) {
   return (
     <PermissionGuard method="POST" path="/orders/sheets">
-      <PrintQueue today={today} />
+      <PrintQueue {...props} />
     </PermissionGuard>
   )
 }
 
-function PrintQueue({ today }: { today: Date }) {
+function PrintQueue({ today, compact = false }: PrintQueueButtonProps) {
   const queryClient = useQueryClient()
   const count = usePresetCounts({
     queryName: 'orders',
@@ -154,14 +161,21 @@ function PrintQueue({ today }: { today: Date }) {
 
   return (
     <Button
-      className="h-8"
+      className={cn('h-8', compact && 'max-sm:px-2')}
       title="Prints every order waiting for a sheet, whatever the table shows"
       onClick={() => void print()}
     >
       <PrinterIcon />
-      {count > MAX_SHEET_ORDERS
-        ? `Print Next ${MAX_SHEET_ORDERS} of ${count} Waiting`
-        : `Print ${count} Waiting`}
+      <span className={cn(compact && 'max-sm:sr-only')}>
+        {count > MAX_SHEET_ORDERS
+          ? `Print Next ${MAX_SHEET_ORDERS} of ${count} Waiting`
+          : `Print ${count} Waiting`}
+      </span>
+      {compact && (
+        <span aria-hidden="true" className="sm:hidden">
+          {count}
+        </span>
+      )}
     </Button>
   )
 }
