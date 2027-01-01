@@ -26,17 +26,8 @@ import { Button } from '@/components/ui/button'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
 import { RowActions } from '@/components/data-table/row-actions'
 import { CURRENCY } from '@/lib/currency'
+import { paymentTypeLabels } from '@/features/invoices/lib/payment-type-labels'
 import type { Invoice, PaymentStatus } from '../types/invoices'
-
-const paymentTypeLabels: Record<
-  NonNullable<Invoice['paymentMethod']>,
-  string
-> = {
-  benefit: 'Benefit',
-  cash: 'Cash',
-  card: 'Card',
-  coupon: 'Coupon',
-}
 
 const currencyFormatter = new Intl.NumberFormat('en-US', {
   style: 'currency',

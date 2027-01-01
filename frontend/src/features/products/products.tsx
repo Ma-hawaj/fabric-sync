@@ -17,7 +17,8 @@ import { NewProductDialog } from './components/new-product-dialog'
 import { useProductGroups } from './hooks/use-products'
 import { groupAsFamily, toProductRows } from './lib/product-rows'
 import { useExportProducts } from './hooks/use-export-products'
-import { ExportMenu } from '@/components/export-menu'
+import { ExportColumnsDialog } from '@/components/export-columns-dialog'
+import { PRODUCT_EXPORT_COLUMNS } from './lib/product-export'
 import { useUpdateProduct } from './hooks/use-update-product'
 import type { Product } from './types/product'
 import type { ProductFamily } from './types/product-family'
@@ -136,15 +137,6 @@ export function ProductsPage() {
           </p>
         </div>
         <div className="flex gap-2">
-          <ExportMenu
-            onExport={(format) =>
-              exportProducts.mutateAsync({ searchParams, format })
-            }
-            pending={exportProducts.isPending}
-            describe={(count) =>
-              `${count.toLocaleString()} ${count === 1 ? 'product' : 'products'}`
-            }
-          />
           <PermissionGuard method="POST" path="/products">
             <Button onClick={() => setCreating(true)}>
               <PlusIcon className="h-4 w-4" />
@@ -159,6 +151,26 @@ export function ProductsPage() {
           table={table}
           defaultSearchColumnId="name"
           quickFilter={{ columnId: 'status', allLabel: 'All statuses' }}
+          actions={
+            <ExportColumnsDialog
+              name="products"
+              noun={{ one: 'product', other: 'products' }}
+              columns={PRODUCT_EXPORT_COLUMNS}
+              tableColumns={table
+                .getVisibleLeafColumns()
+                .map((column) => column.id)}
+              total={total}
+              grouped
+              pending={exportProducts.isPending}
+              onExport={(format, picked) =>
+                exportProducts.mutateAsync({
+                  searchParams,
+                  format,
+                  columns: picked,
+                })
+              }
+            />
+          }
         />
       </DataTable>
 

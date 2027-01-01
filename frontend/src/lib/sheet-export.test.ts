@@ -70,6 +70,47 @@ describe('sheetToXlsxRows', () => {
   })
 })
 
+describe('dates', () => {
+  // Late evening, local time: the UTC day and hour differ in most zones.
+  const evening = new Date(2026, 0, 5, 23, 30)
+  const sheet: ExportSheet = {
+    name: 'Orders',
+    columns: [
+      { header: 'Date', kind: 'date' },
+      { header: 'Collected', kind: 'datetime' },
+    ],
+    rows: [
+      [evening, evening],
+      [null, new Date('not a date')],
+    ],
+  }
+
+  it('are real Excel dates holding the local day and time', () => {
+    const [, row, blank] = sheetToXlsxRows(sheet)
+    expect(row).toEqual([
+      {
+        value: new Date(Date.UTC(2026, 0, 5)),
+        type: Date,
+        format: 'dd mmm yyyy',
+        align: 'left',
+      },
+      {
+        value: new Date(Date.UTC(2026, 0, 5, 23, 30)),
+        type: Date,
+        format: 'dd mmm yyyy hh:mm',
+        align: 'left',
+      },
+    ])
+    expect(blank).toEqual([null, null])
+  })
+
+  it('are sortable text in a CSV', () => {
+    expect(sheetToCsv(sheet)).toBe(
+      'Date,Collected\r\n2026-01-05,2026-01-05 23:30\r\n,',
+    )
+  })
+})
+
 describe('columnWidths', () => {
   it('fits the longest value, with a floor', () => {
     expect(columnWidths(SHEET)).toEqual([14, 8, 8, 8, 11])

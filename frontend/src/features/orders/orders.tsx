@@ -19,6 +19,9 @@ import { MarkReadyDialog } from '@/features/notifications/readiness-controls'
 import type { MarkReadyTarget } from '@/features/notifications/readiness-controls'
 import { useListParams } from '@/hooks/use-list-params'
 import { useOrders } from './hooks/use-orders'
+import { useExportOrders } from './hooks/use-export-orders'
+import { ORDER_EXPORT_COLUMNS } from './lib/order-export'
+import { ExportColumnsDialog } from '@/components/export-columns-dialog'
 import { COMPLETED, NOT_STARTED } from './lib/order-tracking'
 import type { Order } from './types/orders'
 
@@ -83,6 +86,7 @@ export function OrdersPage() {
     isLoading,
     isFetching,
   } = useOrders(searchParams)
+  const exportOrders = useExportOrders()
 
   const { table } = useDataTable({
     data: orders,
@@ -135,6 +139,25 @@ export function OrdersPage() {
         <DataTableAdvancedToolbar
           table={table}
           defaultSearchColumnId="search"
+          actions={
+            <ExportColumnsDialog
+              name="orders"
+              noun={{ one: 'order', other: 'orders' }}
+              columns={ORDER_EXPORT_COLUMNS}
+              tableColumns={table
+                .getVisibleLeafColumns()
+                .map((column) => column.id)}
+              total={total}
+              pending={exportOrders.isPending}
+              onExport={(format, picked) =>
+                exportOrders.mutateAsync({
+                  searchParams,
+                  format,
+                  columns: picked,
+                })
+              }
+            />
+          }
         />
       </DataTable>
 

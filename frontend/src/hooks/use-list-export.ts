@@ -1,6 +1,7 @@
 import { useMutation } from '@tanstack/react-query'
 
 import { apiClient } from '@/lib/api'
+import { NoExportColumnsError } from '@/lib/export-columns'
 import { PAGE_KEY, PER_PAGE_KEY } from '@/lib/list-params'
 import { downloadSheet } from '@/lib/sheet-export'
 import type { ExportFormat, ExportSheet } from '@/lib/sheet-export'
@@ -11,8 +12,11 @@ interface UseListExportOptions<T> {
   endpoint: string
   /** File name stem; the date and extension are appended. */
   filename: string
-  /** Turns every matching row into the sheet to write. */
-  toSheet: (rows: T[]) => ExportSheet
+  /**
+   * Turns every matching row into the sheet to write. `columns` are the ids
+   * picked in the export dialog, empty for an export that offers no choice.
+   */
+  toSheet: (rows: T[], columns: string[]) => ExportSheet | Promise<ExportSheet>
   /**
    * Loads the rows instead of one GET of `endpoint`, for an export that needs
    * more than the table's own request. Given that request with paging dropped.
@@ -24,6 +28,8 @@ export interface ListExportRequest {
   /** The table's current request; its paging is dropped. */
   searchParams: URLSearchParams
   format: ExportFormat
+  /** The picked columns' ids, for an export that offers a choice. */
+  columns?: string[]
 }
 
 /**
@@ -39,7 +45,11 @@ export function useListExport<T>({
   fetchRows,
 }: UseListExportOptions<T>) {
   return useMutation({
-    mutationFn: async ({ searchParams, format }: ListExportRequest) => {
+    mutationFn: async ({
+      searchParams,
+      format,
+      columns = [],
+    }: ListExportRequest) => {
       const request = new URLSearchParams(searchParams)
       request.delete(PAGE_KEY)
       request.delete(PER_PAGE_KEY)
@@ -47,7 +57,8 @@ export function useListExport<T>({
       const rows = fetchRows
         ? await fetchRows(request)
         : await fetchListRows<T>(endpoint, request)
-      const sheet = toSheet(rows)
+      const sheet = await toSheet(rows, columns)
+      if (sheet.columns.length === 0) throw new NoExportColumnsError()
       await downloadSheet(sheet, format, filename)
       return sheet.rows.length
     },

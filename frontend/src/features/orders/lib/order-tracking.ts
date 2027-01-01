@@ -27,6 +27,15 @@ export function currentStageLabel(order: Order): string {
   return untouched ? NOT_STARTED : order.currentStage
 }
 
+/** What the Collection column says: Pending, Ready for pickup, Collected. */
+export function collectionStatusLabel(
+  order: Pick<Order, 'status' | 'collectionMethod'>,
+): string {
+  if (order.status === 'collected') return 'Collected'
+  if (order.status === 'pending') return 'Pending'
+  return `Ready for ${order.collectionMethod === 'delivery' ? 'delivery' : 'pickup'}`
+}
+
 /** Every label the Stage filter can offer, in checklist order. */
 export function stageFilterOptions(orders: Order[]): string[] {
   const names = new Map<string, number>()

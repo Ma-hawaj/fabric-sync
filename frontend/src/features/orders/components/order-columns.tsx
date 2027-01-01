@@ -8,9 +8,11 @@ import { Badge } from '@/components/ui/badge'
 import { StatusBadge } from '@/components/status-badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
 import { CURRENCY } from '@/lib/currency'
+import { paymentTypeLabels } from '@/features/invoices/lib/payment-type-labels'
 import { OrderPriorityIndicator } from './order-priority-indicator'
 import { OrderTableActions } from './order-table-actions'
 import {
+  collectionStatusLabel,
   currentStageLabel,
   hasActiveRepair,
   openRepairCount,
@@ -48,16 +50,6 @@ const paymentStatusOptions = [
   { label: 'Partial', value: 'partial' },
   { label: 'Paid', value: 'paid' },
 ]
-
-const paymentTypeLabels: Record<
-  NonNullable<Order['invoicePaymentMethod']>,
-  string
-> = {
-  benefit: 'Benefit',
-  cash: 'Cash',
-  card: 'Card',
-  coupon: 'Coupon',
-}
 
 export function getOrderColumns(
   materialOptions: { label: string; value: string }[],
@@ -384,11 +376,7 @@ export function getOrderColumns(
                 : 'neutral'
             }
           >
-            {status === 'collected'
-              ? 'Collected'
-              : status === 'ready'
-                ? `Ready for ${row.original.collectionMethod === 'delivery' ? 'delivery' : 'pickup'}`
-                : 'Pending'}
+            {collectionStatusLabel(row.original)}
           </StatusBadge>
         )
       },
