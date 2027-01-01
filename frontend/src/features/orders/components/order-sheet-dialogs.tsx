@@ -65,6 +65,8 @@ type Asked<TKind extends SheetQuestion['kind']> = Extract<
 
 function ConfirmPrinted({ question }: { question: Asked<'confirm'> }) {
   const record = useRecordSheetPrints()
+  const [reprinting, setReprinting] = useState(false)
+  const busy = record.isPending || reprinting
 
   const confirm = async () => {
     const pending = record.mutateAsync(question.orders)
@@ -84,6 +86,21 @@ function ConfirmPrinted({ question }: { question: Asked<'confirm'> }) {
     closeQuestion(question)
   }
 
+  const printAgain = async () => {
+    const pending = question.reprint()
+    toast.promise(pending, PRINT_TOAST)
+    setReprinting(true)
+    try {
+      await pending
+      // The reprint asks its own question; a failed one leaves this open.
+      closeQuestion(question)
+    } catch {
+      return
+    } finally {
+      setReprinting(false)
+    }
+  }
+
   return (
     <>
       <DialogHeader>
@@ -96,23 +113,19 @@ function ConfirmPrinted({ question }: { question: Asked<'confirm'> }) {
       <DialogFooter>
         <Button
           variant="ghost"
-          disabled={record.isPending}
+          disabled={busy}
           onClick={() => closeQuestion(question)}
         >
           No, Not Printed
         </Button>
         <Button
           variant="outline"
-          disabled={record.isPending}
-          onClick={() => {
-            const reprint = question.reprint()
-            closeQuestion(question)
-            toast.promise(reprint, PRINT_TOAST)
-          }}
+          disabled={busy}
+          onClick={() => void printAgain()}
         >
           Print Again
         </Button>
-        <Button disabled={record.isPending} onClick={() => void confirm()}>
+        <Button disabled={busy} onClick={() => void confirm()}>
           Yes, Printed
         </Button>
       </DialogFooter>

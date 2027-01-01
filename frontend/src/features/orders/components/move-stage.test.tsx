@@ -79,8 +79,11 @@ describe('MoveStageMenu', () => {
     })
   })
 
-  it('asks before moving back', async () => {
-    await choose(/^Cutting.*Reopens Cutting/)
+  it('asks before moving back, but not about the sheet', async () => {
+    await choose(/^Cutting.*Reopens Cutting/, {
+      ...order,
+      sheetStatus: 'not_printed',
+    })
     const confirm = await screen.findByRole('button', { name: 'Move Back' })
     expect(mutateAsync).not.toHaveBeenCalled()
     fireEvent.click(confirm)

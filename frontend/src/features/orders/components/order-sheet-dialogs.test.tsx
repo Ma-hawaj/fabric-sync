@@ -138,6 +138,23 @@ describe('printing order sheets', () => {
     ])
   })
 
+  it('keeps the question when printing again fails', async () => {
+    await printOrderSheets(['order-7'])
+    const first = currentQuestion()
+    post.mockRejectedValueOnce(new Error('offline'))
+    await click('Print Again')
+    const again = () => screen.getByRole('button', { name: 'Print Again' })
+    expect(again().hasAttribute('disabled')).toBe(true)
+    await waitFor(() => expect(again().hasAttribute('disabled')).toBe(false))
+    expect(currentQuestion()).toBe(first)
+
+    await click('Print Again')
+    await waitFor(() => expect(currentQuestion()).not.toBe(first))
+    await click('Yes, Printed')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(recorded()).toHaveLength(1)
+  })
+
   it('keeps asking when the answer could not be saved', async () => {
     await printOrderSheets(['order-7'])
     post.mockRejectedValue(new Error('offline'))
