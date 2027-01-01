@@ -4,8 +4,8 @@ import { PencilIcon, PowerIcon, ShirtIcon } from 'lucide-react'
 import type { ColumnDef } from '@tanstack/react-table'
 import { Badge } from '@/components/ui/badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
-import { multiSelectParam } from '@/lib/list-params'
 import { RowActions } from '@/components/data-table/row-actions'
+import { stageOrdersSearch } from '../lib/stage-orders'
 import type { OrderStage } from '../types/order-stage'
 
 export const DELIVERIES_ONLY_LABEL = 'Deliveries only'
@@ -150,7 +150,7 @@ export const getOrderStageColumns = (
     meta: { label: 'Actions' },
     header: 'Actions',
     enablePinning: true,
-    cell: ({ row }) => {
+    cell: ({ row, table }) => {
       const stage = row.original
       return (
         <RowActions
@@ -170,14 +170,14 @@ export const getOrderStageColumns = (
                   ),
                 },
                 {
-                  // The orders whose current stage is this one.
+                  // The orders waiting at this stage.
                   label: 'View Orders',
                   permission: { method: 'GET', path: '/orders' },
                   icon: ShirtIcon,
                   render: (
                     <Link
                       to="/orders"
-                      search={{ stage: multiSelectParam(stage.name) }}
+                      search={stageOrdersSearch(stage, table.options.data)}
                     />
                   ),
                 },

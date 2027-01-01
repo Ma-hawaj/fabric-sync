@@ -36,10 +36,11 @@ export const DEFAULT_PER_PAGE = 25
 const listParser = parseAsArrayOf(parseAsString, ARRAY_SEPARATOR)
 
 /**
- * One value of a multiSelect column as its URL key holds it, for a link into a
- * filtered list. A comma in the value is escaped, or it would read as two.
+ * Values of a multiSelect column as its URL key holds them, for a link into a
+ * filtered list. A comma in a value is escaped, or it would read as two.
  */
-export const multiSelectParam = (value: string) => listParser.serialize([value])
+export const multiSelectParam = (...values: string[]) =>
+  listParser.serialize(values)
 
 /** Columns whose filter control writes a value into the URL. */
 export function filterableColumns<TData>(columns: ColumnDef<TData>[]) {

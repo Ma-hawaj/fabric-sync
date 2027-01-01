@@ -40,5 +40,6 @@ it('opens the form once a refresh finds something to return, and keeps it', asyn
 
   // Saving refreshes the context before the form closes.
   await act(async () => client.setQueryData(key, uncollected))
+  expect(screen.getByLabelText(/reason/i)).toBeTruthy()
   expect(screen.queryByText(NOTICE)).toBeNull()
 })
