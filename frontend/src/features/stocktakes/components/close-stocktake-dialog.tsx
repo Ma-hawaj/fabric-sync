@@ -1,4 +1,5 @@
 import { useForm } from '@tanstack/react-form'
+import { useIsMutating, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
@@ -12,7 +13,10 @@ import {
 } from '@/components/ui/dialog'
 import { TextareaField } from '@/components/form/fields'
 import { ApiError } from '@/lib/api'
-import { useCloseStocktake } from '../hooks/use-stocktake-mutations'
+import {
+  countMutationKey,
+  useCloseStocktake,
+} from '../hooks/use-stocktake-mutations'
 import { useStocktakePreview } from '../hooks/use-stocktakes'
 import type { CloseAction } from '../hooks/use-stocktake-mutations'
 import { closeStocktakeSchema } from '../lib/stocktake-schema'
@@ -64,6 +68,7 @@ export function CloseStocktakeForm({
 }) {
   const close = useCloseStocktake(stocktake.id)
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   const confirming = action === 'confirm'
   const uncounted = stocktake.sheetItems - stocktake.countedItems
   // Checked fresh each time the dialog opens: staff confirm knowing what will
@@ -72,8 +77,11 @@ export function CloseStocktakeForm({
   // Only the answer to this opening counts: a cached one from an earlier
   // opening may be out of date, so confirm waits for the fresh one, and a
   // failed refresh blocks it too.
-  const current =
-    preview.isFetching || preview.isError ? undefined : preview.data
+  // A count can still be saving after staff leave the sheet for the list, and
+  // confirming first would leave it out. Saving one refetches the preview.
+  const countSaves = { mutationKey: countMutationKey(stocktake.id) }
+  const checking = useIsMutating(countSaves) > 0 || preview.isFetching
+  const current = checking || preview.isError ? undefined : preview.data
   const blocked =
     confirming &&
     (!current || current.belowZeroItems > 0 || current.tooLargeItems > 0)
@@ -82,6 +90,7 @@ export function CloseStocktakeForm({
     defaultValues: { note: stocktake.note ?? '' },
     validators: { onSubmit: closeStocktakeSchema },
     onSubmit: async ({ value }) => {
+      if (confirming && queryClient.isMutating(countSaves) > 0) return
       const note = value.note.trim()
       const pending = close.mutateAsync({
         action,
@@ -127,7 +136,7 @@ export function CloseStocktakeForm({
         <div className="space-y-3 text-sm">
           <ConfirmSummary
             preview={current}
-            isLoading={preview.isFetching}
+            isLoading={checking}
             isError={preview.isError}
             onRetry={() => void preview.refetch()}
             onReviewMoved={

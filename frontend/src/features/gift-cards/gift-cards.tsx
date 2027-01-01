@@ -78,6 +78,7 @@ export function GiftCardsPage() {
   const { table } = useDataTable({
     data: giftCards,
     columns,
+    getRowId: (row) => row.id,
     pageCount,
     rowCount: total,
     enableAdvancedFilter: true,

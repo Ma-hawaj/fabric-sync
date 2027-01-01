@@ -1,5 +1,14 @@
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { countMutationKey } from '../hooks/use-stocktake-mutations'
 import type { Stocktake, StocktakePreview } from '../types/stocktake'
 import {
   CloseStocktakeDialog,
@@ -15,7 +24,8 @@ vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }))
 vi.mock('../hooks/use-stocktakes', () => ({
   useStocktakePreview: () => previewState.value,
 }))
-vi.mock('../hooks/use-stocktake-mutations', () => ({
+vi.mock('../hooks/use-stocktake-mutations', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   useCloseStocktake: () => ({ mutateAsync: vi.fn() }),
 }))
 
@@ -115,7 +125,10 @@ describe('CloseStocktakeDialog', () => {
     countedItems: 40,
   } as Stocktake
 
-  function confirmButton(state: Record<string, unknown>) {
+  function confirmButton(
+    state: Record<string, unknown>,
+    client = new QueryClient(),
+  ) {
     previewState.value = {
       data: PREVIEW,
       isFetching: false,
@@ -124,11 +137,13 @@ describe('CloseStocktakeDialog', () => {
       ...state,
     }
     render(
-      <CloseStocktakeDialog
-        stocktake={stocktake}
-        action="confirm"
-        onOpenChange={vi.fn()}
-      />,
+      <QueryClientProvider client={client}>
+        <CloseStocktakeDialog
+          stocktake={stocktake}
+          action="confirm"
+          onOpenChange={vi.fn()}
+        />
+      </QueryClientProvider>,
     )
     return screen.getByRole<HTMLButtonElement>('button', {
       name: /^Apply|^Confirm/,
@@ -148,6 +163,26 @@ describe('CloseStocktakeDialog', () => {
 
   it('stays blocked when the refresh failed, even with an earlier answer', () => {
     expect(confirmButton({ isError: true }).disabled).toBe(true)
+  })
+
+  it('waits for a count still saving after staff left the sheet', async () => {
+    const client = new QueryClient()
+    let finish = () => {}
+    const answered = new Promise<void>((resolve) => (finish = resolve))
+    const saving = client
+      .getMutationCache()
+      .build(client, {
+        mutationKey: countMutationKey('st-1'),
+        mutationFn: () => answered,
+      })
+      .execute(undefined)
+    const button = confirmButton({}, client)
+    expect(button.disabled).toBe(true)
+    await act(async () => {
+      finish()
+      await saving
+    })
+    await waitFor(() => expect(button.disabled).toBe(false))
   })
 
   it('stays blocked while items need recounting', () => {

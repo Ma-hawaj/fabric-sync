@@ -44,6 +44,7 @@ export function OrderStagesPage() {
   const { table } = useDataTable({
     data: stages,
     columns,
+    getRowId: (row) => row.id,
     manualFiltering: false,
     manualSorting: false,
     manualPagination: false,

@@ -9,12 +9,14 @@ import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
  * none (a walk-in, or a gift card recipient).
  */
 export function viewCustomerAction(
-  parties: { customerId?: string | null; name: string }[],
+  parties: { customerId?: string | null; name: string; mobileNo?: string }[],
 ): RowActionItem | null {
   const customers = [
     ...new Map(
-      parties.flatMap(({ customerId, name }) =>
-        customerId ? [[customerId, { customerId, name }] as const] : [],
+      parties.flatMap(({ customerId, name, mobileNo }) =>
+        customerId
+          ? [[customerId, { customerId, name, mobileNo }] as const]
+          : [],
       ),
     ).values(),
   ]
@@ -31,9 +33,17 @@ export function viewCustomerAction(
     return { ...item, render: linkTo(customers[0].customerId) }
   return {
     ...item,
-    submenu: customers.map(({ customerId, name }) => (
+    submenu: customers.map(({ customerId, name, mobileNo }) => (
       <DropdownMenuItem key={customerId} render={linkTo(customerId)}>
-        {name}
+        {/* The number tells apart customers who share a name. */}
+        <div>
+          {name}
+          {mobileNo && (
+            <div dir="ltr" className="text-xs text-muted-foreground">
+              {mobileNo}
+            </div>
+          )}
+        </div>
       </DropdownMenuItem>
     )),
   }

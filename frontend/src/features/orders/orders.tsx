@@ -80,6 +80,7 @@ export function OrdersPage() {
     columns,
     pageCount,
     rowCount: total,
+    getRowId: (row) => row.id,
     enableAdvancedFilter: true,
     initialState: {
       columnVisibility: {

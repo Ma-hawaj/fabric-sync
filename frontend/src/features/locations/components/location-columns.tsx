@@ -12,6 +12,7 @@ import {
 import { defineColumns } from '@/lib/define-columns'
 import { Badge } from '@/components/ui/badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
+import { multiSelectParam } from '@/lib/list-params'
 import { RowActions } from '@/components/data-table/row-actions'
 import type { Location } from '../types/location'
 
@@ -151,7 +152,9 @@ export const getLocationColumns = (
                     render: (
                       <Link
                         to="/orders"
-                        search={{ receivingLocation: location.name }}
+                        search={{
+                          receivingLocation: multiSelectParam(location.name),
+                        }}
                       />
                     ),
                   },
@@ -168,7 +171,9 @@ export const getLocationColumns = (
                         render: (
                           <Link
                             to="/inventory"
-                            search={{ locations: location.name }}
+                            search={{
+                              locations: multiSelectParam(location.name),
+                            }}
                           />
                         ),
                       },
@@ -179,7 +184,9 @@ export const getLocationColumns = (
                         render: (
                           <Link
                             to="/stock-movements"
-                            search={{ location: location.name }}
+                            search={{
+                              location: multiSelectParam(location.name),
+                            }}
                           />
                         ),
                       },

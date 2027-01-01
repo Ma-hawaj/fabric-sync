@@ -4,6 +4,7 @@ import { PencilIcon, PowerIcon, ShirtIcon } from 'lucide-react'
 import type { ColumnDef } from '@tanstack/react-table'
 import { Badge } from '@/components/ui/badge'
 import { DataTableColumnHeader } from '@/components/data-table/data-table-column-header'
+import { multiSelectParam } from '@/lib/list-params'
 import { RowActions } from '@/components/data-table/row-actions'
 import type { OrderStage } from '../types/order-stage'
 
@@ -173,7 +174,12 @@ export const getOrderStageColumns = (
                   label: 'View Orders',
                   permission: { method: 'GET', path: '/orders' },
                   icon: ShirtIcon,
-                  render: <Link to="/orders" search={{ stage: stage.name }} />,
+                  render: (
+                    <Link
+                      to="/orders"
+                      search={{ stage: multiSelectParam(stage.name) }}
+                    />
+                  ),
                 },
               ],
             },

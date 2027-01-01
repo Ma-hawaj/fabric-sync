@@ -92,6 +92,7 @@ export function RepairsPage() {
     columns,
     pageCount,
     rowCount: total,
+    getRowId: (row) => row.id,
   })
 
   return (

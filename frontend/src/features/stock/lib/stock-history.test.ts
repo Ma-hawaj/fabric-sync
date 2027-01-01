@@ -67,6 +67,7 @@ describe('stock history helpers', () => {
     const columnIds = ['reason', 'location']
     const search = stocktakeHistorySearch('Main Store')
     expect(search).toEqual({ reason: 'stocktake', location: 'Main Store' })
+    expect(stocktakeHistorySearch('Main,Annex').location).toBe('Main%2CAnnex')
     for (const key of Object.keys(search))
       expect(columnIds.includes(key)).toBe(true)
   })

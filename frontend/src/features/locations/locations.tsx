@@ -65,6 +65,7 @@ export function LocationsPage() {
   const { table } = useDataTable({
     data: locations,
     columns,
+    getRowId: (row) => row.id,
     pageCount,
     rowCount: total,
     enableAdvancedFilter: true,

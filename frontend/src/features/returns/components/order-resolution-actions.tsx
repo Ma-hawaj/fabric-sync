@@ -129,14 +129,16 @@ function LoadedInvoiceAdjustment({
   context: ReturnContext
   onClose: () => void
 }) {
-  // Judged on what was loaded when it opened: saving refreshes the context
-  // before the form closes, and must not swap the form for the notice.
-  const [available] = useState(() =>
+  // The notice gives way to the form once a refetch finds something to return,
+  // since a cached context can be out of date. The form then stays: saving
+  // refreshes the context before it closes, and must not swap it back.
+  const available =
     action === 'return'
       ? eligibleLines(context.lines).length > 0
-      : context.settlement.refundDue > 0,
-  )
-  if (!available)
+      : context.settlement.refundDue > 0
+  const [formOpened, setFormOpened] = useState(available)
+  if (available && !formOpened) setFormOpened(true)
+  if (!available && !formOpened)
     return (
       <Dialog open onOpenChange={(open) => !open && onClose()}>
         <DialogContent>

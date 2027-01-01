@@ -77,12 +77,7 @@ export function RowActions({
       </DropdownMenuTrigger>
       {/* Beside the button, sliding up or down to fit: below it, a long menu
           would only get the space under its row and have to scroll. */}
-      <DropdownMenuContent
-        side="inline-start"
-        align="start"
-        collisionAvoidance={{ side: 'flip', align: 'shift' }}
-        className="w-56"
-      >
+      <DropdownMenuContent side="inline-start" align="start" className="w-56">
         {visibleGroups.map((group, index) => (
           <Fragment key={group.label}>
             {index > 0 && <DropdownMenuSeparator />}
