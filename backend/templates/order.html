@@ -50,7 +50,6 @@
   <strong dir="ltr">INV-{{ item.invoiceNumber }}</strong>
   <strong dir="ltr">C-{{ item.customerNumber }}</strong>
   <span dir="ltr">{{ position }} of {{ total }}</span>
-  <span dir="auto">{{ item.customerName }}</span>
 {%- endmacro -%}
 <!doctype html>
 <html lang="en" dir="ltr">
@@ -143,12 +142,14 @@
       .compact-type-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px; }
       .compact-material { display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; }
       .compact-note { display: flex; align-items: baseline; gap: 8px; }
-      /* The owner runs up the side so it adds no height. It is out of the flow: the order sets the row's
-         height, and a long name is cut to it. Four short lines, so they also fit a row with no designs. */
-      .compact-order { position: relative; padding-left: 42px; }
-      .row-owner { position: absolute; inset: 0 auto 0 0; width: 42px; display: flex; justify-content: center; overflow: hidden; border-right: 1px solid var(--rule); }
-      .row-owner > div { writing-mode: vertical-rl; transform: rotate(180deg); height: 100%; text-align: center; font-size: 8px; line-height: 1.15; white-space: nowrap; }
-      .row-owner strong, .row-owner span { display: block; overflow: hidden; text-overflow: ellipsis; }
+      /* The owner runs up the side in three short lines, which fit a row with no designs as it is. A longer
+         number makes its row taller rather than being cut. */
+      .compact-order { display: grid; grid-template-columns: 32px minmax(0, 1fr); }
+      .row-owner { display: flex; align-items: center; justify-content: center; border-right: 1px solid var(--rule); }
+      .compact-order.with-designs > .row-owner { grid-row: 1 / span 2; }
+      .row-owner > div { writing-mode: vertical-rl; transform: rotate(180deg); padding: 1px 0; text-align: center; font-size: 8px; line-height: 1.15; white-space: nowrap; }
+      .row-owner strong, .row-owner span { display: block; }
+      .compact-heading, .compact-designs { grid-column: 2; }
       .same-designs { display: block; margin-top: 2px; color: var(--accent); font-size: 9px; font-weight: 700; }
       /* The line belongs to the strip: a row without one ends at its box's own. */
       .compact-designs { display: grid; grid-template-columns: repeat(var(--design-count, 1), minmax(0, 1fr)); border-top: 1px solid var(--rule); }
@@ -218,7 +219,7 @@
             </div>
           </div>
           {% else %}
-          <div class="compact-order">
+          <div class="compact-order{% if row.showDesigns %} with-designs{% endif %}">
           <div class="row-owner"><div>{{ row_owner(item, loop.index, sheet.rows | length) }}</div></div>
           <div class="compact-heading">
             <div class="compact-type">{{ thobe_type(row, true) }}{% if row.sameDesignsAs %}<span class="same-designs">Same designs as ORD-{{ row.sameDesignsAs }}</span>{% endif %}</div>
