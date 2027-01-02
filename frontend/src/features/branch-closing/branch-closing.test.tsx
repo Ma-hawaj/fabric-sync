@@ -191,4 +191,16 @@ describe('BranchClosingPage', () => {
     expect(screen.getByText(/7\.000 Cash no longer counts here/)).toBeTruthy()
     expect(screen.getByRole('button', { name: /18 Dec 2026/ })).toBeTruthy()
   })
+
+  it('lists an invoice edited after closing though the count still stands', async () => {
+    const [payment] = report.activity
+    const sale = { ...payment, kind: 'sale' as const, method: null }
+    report = reportFixture({
+      closure: closureFixture(),
+      laterChanges: [{ before: sale, after: { ...sale, amount: 9 } }],
+    })
+    renderPage()
+    expect(await screen.findByText('Changed after closing')).toBeTruthy()
+    expect(screen.getByText(/BHD 7\.000 is now BHD 9\.000/)).toBeTruthy()
+  })
 })

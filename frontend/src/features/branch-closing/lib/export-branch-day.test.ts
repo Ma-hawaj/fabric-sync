@@ -36,6 +36,18 @@ describe('branch day export', () => {
     expect(html).not.toContain('Sara <A>')
   })
 
+  it('lists a later change that leaves the count as it was', () => {
+    const [payment] = reportFixture().activity
+    const sale = { ...payment, kind: 'sale' as const, method: null }
+    const report = reportFixture({
+      closure: closureFixture(),
+      laterChanges: [{ before: sale, after: { ...sale, amount: 9 } }],
+    })
+    const csv = branchDayCsv(report, staff)
+    expect(csv).toContain('BHD 7.000 is now BHD 9.000')
+    expect(csv).not.toContain('against the changed records')
+  })
+
   it('keeps an earlier closing that was reopened', () => {
     const report = reportFixture({
       reopened: [closureFixture({ reopenReason: 'Closed too early' })],

@@ -73,7 +73,7 @@ function reportTables(
   ]
   if (closure) {
     tables.push(closingTable('Closing count', closure))
-    if (report.revisedComparison) {
+    if (report.laterChanges.length > 0) {
       tables.push({
         title: 'Changed after closing',
         headers: ['Invoice', 'Activity', 'Change'],
@@ -86,6 +86,8 @@ function reportTables(
           ]
         }),
       })
+    }
+    if (report.revisedComparison) {
       tables.push({
         title: 'Closing count against the changed records',
         headers: ['Method', 'Expected', 'Counted', 'Difference'],

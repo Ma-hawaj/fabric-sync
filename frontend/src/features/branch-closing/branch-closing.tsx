@@ -236,7 +236,7 @@ function BranchDay({
         </p>
       )}
 
-      {report.revisedComparison && <LaterChanges report={report} />}
+      {report.laterChanges.length > 0 && <LaterChanges report={report} />}
 
       <OpeningSection report={report} />
       <ExpensesSection report={report} />

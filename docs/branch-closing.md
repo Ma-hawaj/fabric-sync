@@ -17,7 +17,7 @@ branch gets the same default from a database trigger.
 
 Sales, VAT and credits are reported at the invoice's issuing branch.
 
-Migration `0007` gives earlier payments and refunds their invoice's branch, which
+Migration `0008` gives earlier payments and refunds their invoice's branch, which
 is the best guess available. Money on an invoice with no branch at all stays
 unassigned and appears in no branch's report; a manager can set it with
 **Correct payment**.
@@ -50,8 +50,8 @@ reason: the earlier closing stays on the report and the day is counted again.
 
 A manager can still correct or remove an old payment, and an invoice can still
 be edited. The closed report never changes. It lists each later change under
-**Changed after closing** and compares the saved count with the corrected
-records.
+**Changed after closing** and, when they change what the count should have been,
+compares the saved count with the corrected records.
 
 ## Requiring opening cash
 

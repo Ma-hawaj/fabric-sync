@@ -114,6 +114,7 @@ export interface BranchDayReport {
     before: ClosingActivity | null
     after: ClosingActivity | null
   }[]
+  /** Only when those changes alter what the count should have been. */
   revisedComparison: ClosingComparison | null
   reopened: DayClosure[]
   unclosedDates: string[]
