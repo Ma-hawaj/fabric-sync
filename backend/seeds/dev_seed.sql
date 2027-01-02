@@ -356,7 +356,10 @@ JOIN order_stages s ON s.name = v.stage_name;
 
 -- Sheets: everything already in work was printed, order 09 was changed since,
 -- and the orders not started yet are waiting to be printed.
-SELECT assume_started_order_sheets_printed();
+SELECT assume_order_sheets_printed(o.id)
+FROM orders o
+WHERE o.status <> 'pending'
+   OR EXISTS (SELECT 1 FROM order_stage_progress p WHERE p.order_id = o.id);
 UPDATE order_sheet_prints
 SET sheet_version = 'before the change', printed_at = now() - interval '5 days'
 WHERE order_number = (

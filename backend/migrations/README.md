@@ -99,8 +99,8 @@ Later changes are ordinary migrations on top of the baseline:
    is in review alongside it; either can be applied first) adds `order_sheet_prints`, the production sheet
    each order was last printed on (keyed by order number, which survives an
    invoice edit), and `order_sheet_version`, the fingerprint that tells whether
-   the order has changed since. Orders already in work when it runs are recorded
-   as printed at an unknown time.
+   the order has changed since. Every order already there when it runs is
+   recorded as printed at an unknown time.
 
 The core schema also holds the stock ledger: `stock_movements` (one
 append-only table for materials and products: signed change, resulting balance,

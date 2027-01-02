@@ -155,13 +155,10 @@ async fn sheets_of_several_invoices_print_together_each_with_its_own_date(db: Pg
 }
 
 #[sqlx::test]
-async fn the_list_filters_on_the_sheet_and_started_orders_can_be_assumed_printed(db: PgPool) {
-    let (_, orders, _, pickup) = test_support::invoice(&db, 2, false).await;
-    test_support::finish_stages(&db, orders[0], pickup).await;
-    sqlx::query("SELECT assume_started_order_sheets_printed()")
-        .execute(&db)
-        .await
-        .unwrap();
+async fn the_list_filters_on_the_sheet_and_orders_can_be_assumed_printed(db: PgPool) {
+    // Neither order has been started; only the first is assumed printed.
+    let (_, orders, _, _) = test_support::invoice(&db, 2, false).await;
+    run(&db, "SELECT assume_order_sheets_printed($1)", orders[0]).await;
     let state = test_support::state(db.clone(), None, None).await;
     let to_print = ListParams {
         page: 1,
@@ -178,6 +175,13 @@ async fn the_list_filters_on_the_sheet_and_started_orders_can_be_assumed_printed
     let assumed = order(&state, orders[0]).await;
     assert_eq!(assumed.sheet_status, "printed");
     assert!(assumed.sheet_printed_at.is_none());
+
+    // As the migration calls it: every order, started or not.
+    sqlx::query("SELECT assume_order_sheets_printed()")
+        .execute(&db)
+        .await
+        .unwrap();
+    assert_eq!(status(&state, orders[1]).await, "printed");
 }
 
 #[sqlx::test]

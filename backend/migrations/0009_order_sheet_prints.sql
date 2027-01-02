@@ -41,26 +41,22 @@ $$;
 CREATE TABLE order_sheet_prints (
     order_number BIGINT PRIMARY KEY,
     sheet_version TEXT NOT NULL,
-    -- NULL for an order that was already in work before prints were recorded.
+    -- NULL for an order that was here before prints were recorded.
     printed_at TIMESTAMPTZ,
     printed_by TEXT
 );
 
--- Records the sheet of an order already in work as printed, at an unknown time.
--- For orders this system never saw printed: those here before this migration,
--- the dev seed, and imports. NULL covers every order.
-CREATE FUNCTION assume_started_order_sheets_printed(only_order UUID DEFAULT NULL)
+-- Records an order's sheet as printed, at an unknown time, whether or not work
+-- on it has started. For orders this system never saw printed: those here
+-- before this migration, and imports. NULL covers every order.
+CREATE FUNCTION assume_order_sheets_printed(only_order UUID DEFAULT NULL)
 RETURNS void LANGUAGE sql AS $$
     INSERT INTO order_sheet_prints (order_number, sheet_version)
     SELECT o.order_number, order_sheet_version(o, i)
     FROM orders o
     JOIN invoices i ON i.id = o.invoice_id
-    WHERE (only_order IS NULL OR o.id = only_order)
-      AND (
-          o.status <> 'pending'
-          OR EXISTS (SELECT 1 FROM order_stage_progress p WHERE p.order_id = o.id)
-      )
+    WHERE only_order IS NULL OR o.id = only_order
     ON CONFLICT (order_number) DO NOTHING
 $$;
 
-SELECT assume_started_order_sheets_printed();
+SELECT assume_order_sheets_printed();

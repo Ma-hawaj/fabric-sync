@@ -1993,11 +1993,9 @@ def perform_insert(conn, workbook: dict, branch_id: str, report: Report,
                         """,
                         (ready_at, str(branch_id), order_id),
                     )
-                # Work already under way has its paper; only orders not started
-                # should wait in the "To print" queue.
-                cur.execute(
-                    "SELECT assume_started_order_sheets_printed(%s)", (order_id,)
-                )
+                # Workbook orders were printed before the app tracked sheets, so
+                # none of them should wait in the "To print" queue.
+                cur.execute("SELECT assume_order_sheets_printed(%s)", (order_id,))
                 # The sheet's Delivery Date is the receiving date, not a stage
                 # completion date (see module docstring): it already feeds
                 # collected_at above. Finished receipts mark the full production
