@@ -64,7 +64,7 @@ export type SheetQuestion =
       order: SheetSubject
       answer: (proceed: boolean) => void
     }
-  /** An invoice was just saved with sheets to print. */
+  /** An invoice was just edited and has sheets to print. */
   | { kind: 'offer'; orders: SheetSubject[]; invoiceNumber: number }
 
 /** Asked one at a time, oldest first, so overlapping prints are each confirmed. */
@@ -199,7 +199,7 @@ export async function nextToPrint(): Promise<Order[]> {
 }
 
 /**
- * Offers to print an invoice's sheets right after it is saved. Only a prompt:
+ * Offers to print an invoice's sheets right after it is edited. Only a prompt:
  * if it can't be shown, the orders are still in the print queue.
  */
 export async function offerInvoiceSheets(invoiceId: string): Promise<void> {

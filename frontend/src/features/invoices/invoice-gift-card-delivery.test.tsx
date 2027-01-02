@@ -158,6 +158,12 @@ function renderForm({
   return save
 }
 
+/** Whether the form looked for the invoice's order sheets, to offer them. */
+const askedForSheets = () =>
+  vi
+    .mocked(apiClient.get)
+    .mock.calls.some(([url]) => url.startsWith('/orders?'))
+
 describe('gift card delivery after creating an invoice', () => {
   it('previews and sends each purchased card before offering the invoice notification', async () => {
     const save = renderForm()
@@ -203,6 +209,8 @@ describe('gift card delivery after creating an invoice', () => {
       screen.getByRole('button', { name: 'Finish notifications' }),
     )
     expect(navigate).toHaveBeenCalledWith({ to: '/invoices' })
+    // A new invoice doesn't ask to print; its orders wait in the queue.
+    expect(askedForSheets()).toBe(false)
   })
 
   it('retries a failed send without saving the invoice again or changing the send identity', async () => {
@@ -283,6 +291,11 @@ describe('gift card delivery after creating an invoice', () => {
         .mock.calls.some(([url]) => url.startsWith('/gift-cards/')),
     ).toBe(false)
     expect(apiClient.post).not.toHaveBeenCalled()
+    fireEvent.click(
+      screen.getByRole('button', { name: 'Finish notifications' }),
+    )
+    // The workshop may be holding a sheet from before the edit.
+    expect(askedForSheets()).toBe(true)
   })
 })
 

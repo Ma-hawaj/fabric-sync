@@ -208,7 +208,7 @@ describe('moving an order on without its sheet', () => {
 })
 
 describe('the print queue', () => {
-  it('offers a saved invoice its unprinted sheets', async () => {
+  it('offers an edited invoice its unprinted sheets', async () => {
     get.mockResolvedValue({ data: { data: [order] } })
     await offerInvoiceSheets('invoice-3')
     const filters = new URLSearchParams(
@@ -224,7 +224,7 @@ describe('the print queue', () => {
     )
   })
 
-  it('stays quiet when a saved invoice has nothing to print', async () => {
+  it('stays quiet when an edited invoice has nothing to print', async () => {
     get.mockResolvedValue({ data: { data: [] } })
     await offerInvoiceSheets('invoice-3')
     expect(screen.queryByRole('dialog')).toBeNull()
