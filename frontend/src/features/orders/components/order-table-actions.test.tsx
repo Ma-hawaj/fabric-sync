@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
@@ -141,6 +141,20 @@ describe('order row actions', () => {
       '/orders/sheets',
       { orderIds: ['order-1'] },
     ])
+  })
+
+  it('dismisses the reprint of a changed order only', async () => {
+    await openMenu({ sheetStatus: 'not_printed' })
+    expect(disabled('No Reprint Needed')).toBe(true)
+    cleanup()
+
+    await openMenu({ sheetStatus: 'changed', sheetVersion: 'v2' })
+    fireEvent.click(item('No Reprint Needed'))
+    await vi.waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith('/orders/sheet-dismissals', {
+        orders: [{ orderNumber: 7, version: 'v2' }],
+      }),
+    )
   })
 
   it('asks before moving back, after the menu itself has closed', async () => {
