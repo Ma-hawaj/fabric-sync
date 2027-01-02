@@ -47,8 +47,10 @@
 {#- Whose order this is, on every order after the first: a page after the first
     carries no header, so a loose one is matched to its customer by this. -#}
 {%- macro row_owner(item, position, total) -%}
-  <span class="owner-numbers" dir="ltr">INV-{{ item.invoiceNumber }} · C-{{ item.customerNumber }}</span>
-  <span class="owner-order" dir="ltr"><strong>{{ position }} of {{ total }}</strong><bdi>{{ item.customerName }}</bdi></span>
+  <strong dir="ltr">INV-{{ item.invoiceNumber }}</strong>
+  <strong dir="ltr">C-{{ item.customerNumber }}</strong>
+  <span dir="ltr">{{ position }} of {{ total }}</span>
+  <span dir="auto">{{ item.customerName }}</span>
 {%- endmacro -%}
 <!doctype html>
 <html lang="en" dir="ltr">
@@ -107,8 +109,9 @@
       .measurement-summary dd { margin: 0; font-size: 16px; font-weight: 700; text-transform: capitalize; overflow-wrap: anywhere; }
       .order-row { break-inside: avoid; border: 1px solid var(--rule); border-radius: 0; }
       .order-row + .order-row { margin-top: 6px; }
-      /* A later material of one design continues the box above it. */
-      .order-row + .order-row.same-design-row { margin-top: 0; border-top: 0; }
+      /* A later material of one design continues the box above it. It overlaps that box's line rather than
+         dropping its own, so a row that starts a new page still has a top line. */
+      .order-row + .order-row.same-design-row { margin-top: -1px; }
       .primary-order { display: grid; grid-template-columns: 140px minmax(0, 1fr); grid-template-rows: auto auto 1fr; }
       .primary-material { grid-column: 1; grid-row: 1; padding: 4px 6px; border-right: 1px solid var(--rule); border-bottom: 1px solid var(--rule); text-align: center; font-size: 12px; font-weight: 600; overflow-wrap: anywhere; }
       .material-name { display: block; }
@@ -132,7 +135,7 @@
          and the compact rows tight is what lets three orders share one A4 page. */
       .thob-svg { display: block; width: 100%; height: 460px; margin: 0 auto; }
       {% include "thob-sheet.css" %}
-      .compact-heading { display: grid; grid-template-columns: 140px 140px minmax(0, 1fr); border-bottom: 1px solid var(--rule); }
+      .compact-heading { display: grid; grid-template-columns: 140px 140px minmax(0, 1fr); }
       .compact-heading > div { min-width: 0; padding: 3px 6px; overflow-wrap: anywhere; }
       .compact-heading > div + div { border-left: 1px solid var(--rule); }
       .compact-type .thobe-type-label { display: block; font-size: 8px; }
@@ -140,22 +143,15 @@
       .compact-type-heading { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px; }
       .compact-material { display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; font-weight: 600; }
       .compact-note { display: flex; align-items: baseline; gap: 8px; }
-      /* The owner runs up the side so it adds no height. It is out of the flow:
-         the order sets the row's height, and a long name is cut to it. */
-      .compact-order { position: relative; padding-left: 24px; }
-      .row-owner { position: absolute; inset: 0 auto 0 0; width: 24px; display: flex; justify-content: center; overflow: hidden; border-right: 1px solid var(--rule); }
-      .row-owner > div { writing-mode: vertical-rl; transform: rotate(180deg); height: 100%; padding: 2px 0; text-align: center; font-size: 9px; line-height: 1.2; white-space: nowrap; }
-      .row-owner span, .row-owner-inline span { display: block; overflow: hidden; text-overflow: ellipsis; }
-      .owner-numbers { font-weight: 700; }
-      /* The name is cut on its own, so an Arabic one keeps its first name. */
-      .row-owner .owner-order, .row-owner-inline .owner-order { display: flex; justify-content: center; gap: 4px; }
-      .row-owner-inline .owner-order { justify-content: flex-end; }
-      .owner-order strong { flex-shrink: 0; }
-      .owner-order bdi { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
-      /* A row with no designs under it is too short for sideways text. */
-      .row-owner-inline { flex-shrink: 0; max-width: 150px; margin-left: auto; text-align: right; font-size: 9px; line-height: 1.2; white-space: nowrap; }
+      /* The owner runs up the side so it adds no height. It is out of the flow: the order sets the row's
+         height, and a long name is cut to it. Four short lines, so they also fit a row with no designs. */
+      .compact-order { position: relative; padding-left: 42px; }
+      .row-owner { position: absolute; inset: 0 auto 0 0; width: 42px; display: flex; justify-content: center; overflow: hidden; border-right: 1px solid var(--rule); }
+      .row-owner > div { writing-mode: vertical-rl; transform: rotate(180deg); height: 100%; text-align: center; font-size: 8px; line-height: 1.15; white-space: nowrap; }
+      .row-owner strong, .row-owner span { display: block; overflow: hidden; text-overflow: ellipsis; }
       .same-designs { display: block; margin-top: 2px; color: var(--accent); font-size: 9px; font-weight: 700; }
-      .compact-designs { display: grid; grid-template-columns: repeat(var(--design-count, 1), minmax(0, 1fr)); }
+      /* The line belongs to the strip: a row without one ends at its box's own. */
+      .compact-designs { display: grid; grid-template-columns: repeat(var(--design-count, 1), minmax(0, 1fr)); border-top: 1px solid var(--rule); }
       .compact-designs .design-cell { padding: 2px 5px; }
       .compact-designs .design-cell + .design-cell { border-left: 1px solid var(--rule); }
       .compact-designs .empty-design { padding: 8px; }
@@ -223,11 +219,11 @@
           </div>
           {% else %}
           <div class="compact-order">
-          <div class="row-owner">{% if row.showDesigns %}<div>{{ row_owner(item, loop.index, sheet.rows | length) }}</div>{% endif %}</div>
+          <div class="row-owner"><div>{{ row_owner(item, loop.index, sheet.rows | length) }}</div></div>
           <div class="compact-heading">
             <div class="compact-type">{{ thobe_type(row, true) }}{% if row.sameDesignsAs %}<span class="same-designs">Same designs as ORD-{{ row.sameDesignsAs }}</span>{% endif %}</div>
             <div class="compact-material" dir="auto">{{ material_name(row) }}</div>
-            <div class="compact-note"><span class="note-label">More details</span>{{ order_note(row) }}{% if not row.showDesigns %}<div class="row-owner-inline">{{ row_owner(item, loop.index, sheet.rows | length) }}</div>{% endif %}</div>
+            <div class="compact-note"><span class="note-label">More details</span>{{ order_note(row) }}</div>
           </div>
           {% if row.showDesigns %}
           <div class="compact-designs" style="--design-count: {{ row.designs | length or 1 }}">

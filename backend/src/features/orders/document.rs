@@ -886,15 +886,18 @@ mod tests {
         assert_eq!(html.matches("Same designs as ORD-2").count(), 2);
 
         // Every order after the first says whose it is, for a page that comes
-        // loose: up the side, or in the line when no designs give it height.
+        // loose, in the same place with or without designs under it.
         assert!(!html.contains(">1 of 5<"));
-        assert_eq!(html.matches("INV-7 · C-23<").count(), 4);
         for position in 2..=5 {
             let owner = format!(">{position} of 5<");
             assert_eq!(html.matches(&owner).count(), 1, "{owner}");
         }
-        assert_eq!(html.matches("<div class=\"row-owner\"><div>").count(), 2);
-        assert_eq!(html.matches("<div class=\"row-owner-inline\">").count(), 2);
+        let owners: Vec<_> = html.split("<div class=\"row-owner\">").skip(1).collect();
+        assert_eq!(owners.len(), 4);
+        for owner in owners {
+            let owner = owner.split("</div>").next().unwrap();
+            assert!(owner.contains(">INV-7<") && owner.contains(">C-23<"));
+        }
 
         // A group led by the sheet's main row prints no strip at all.
         let led = vec![detail(1, group(0xa)), detail(2, group(0xa))];
