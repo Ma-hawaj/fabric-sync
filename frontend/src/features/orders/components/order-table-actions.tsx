@@ -181,7 +181,7 @@ export function OrderTableActions({
                 label: 'Print Sheet',
                 icon: PrinterIcon,
                 onClick: () => {
-                  toast.promise(printOrderSheets([order.id]), PRINT_TOAST)
+                  toast.promise(printOrderSheets([order]), PRINT_TOAST)
                 },
               },
             ],

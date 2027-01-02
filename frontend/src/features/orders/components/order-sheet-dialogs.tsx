@@ -18,7 +18,7 @@ import {
   printOrderSheets,
   subscribeToQuestions,
 } from '../lib/order-sheets'
-import type { SheetQuestion } from '../lib/order-sheets'
+import type { OrderToPrint, SheetQuestion } from '../lib/order-sheets'
 
 /** "ORD-1, ORD-2 and 6 more" */
 function orderList(orders: { orderNumber: number }[]) {
@@ -163,7 +163,7 @@ function WarnUnprinted({ question }: { question: Asked<'warn'> }) {
         >
           Continue Anyway
         </Button>
-        <PrintButton question={question} orderIds={[order.id]}>
+        <PrintButton question={question} orders={[order]}>
           Print Now
         </PrintButton>
       </DialogFooter>
@@ -187,10 +187,7 @@ function OfferPrint({ question }: { question: Asked<'offer'> }) {
         <Button variant="outline" onClick={() => closeQuestion(question)}>
           Later
         </Button>
-        <PrintButton
-          question={question}
-          orderIds={question.orders.map((order) => order.id)}
-        >
+        <PrintButton question={question} orders={question.orders}>
           Print Sheets
         </PrintButton>
       </DialogFooter>
@@ -200,17 +197,17 @@ function OfferPrint({ question }: { question: Asked<'offer'> }) {
 
 function PrintButton({
   question,
-  orderIds,
+  orders,
   children,
 }: {
   question: SheetQuestion
-  orderIds: string[]
+  orders: OrderToPrint[]
   children: string
 }) {
   return (
     <Button
       onClick={() => {
-        const pending = printOrderSheets(orderIds)
+        const pending = printOrderSheets(orders)
         closeQuestion(question)
         toast.promise(pending, PRINT_TOAST)
       }}

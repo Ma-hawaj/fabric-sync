@@ -98,28 +98,54 @@ export function closeQuestion(question: SheetQuestion) {
   setQuestions(questions.filter((other) => other !== question))
 }
 
+export type OrderToPrint = Pick<Order, 'id' | 'orderNumber'>
+
 /**
  * Prints the sheets of these orders, then asks whether they came out. Takes the
- * ids or a function that fetches them. Call it straight from the click handler:
+ * orders or a function that fetches them. Call it straight from the click handler:
  * iOS only opens the print tab inside the user's gesture (see
  * `printHtmlDocument`).
  */
 export async function printOrderSheets(
-  ids: string[] | (() => Promise<string[]>),
+  source: OrderToPrint[] | (() => Promise<OrderToPrint[]>),
 ): Promise<void> {
   let orders: SheetOrder[] = []
-  let orderIds: string[] = []
+  let asked: OrderToPrint[] = []
   await printHtmlDocument(async () => {
-    orderIds = Array.isArray(ids) ? ids : await ids()
+    asked = Array.isArray(source) ? source : await source()
     const { data } = await apiClient.post<{
       html: string
       orders: SheetOrder[]
-    }>('/orders/sheets', { orderIds })
+    }>('/orders/sheets', { orderIds: asked.map((order) => order.id) })
     orders = data.orders
     return data.html
   }, 'order sheets')
   // The same orders again: the queue may have moved on by then.
-  ask({ kind: 'confirm', orders, reprint: () => printOrderSheets(orderIds) })
+  const reprint = () => printOrderSheets(() => currentOrders(asked))
+  ask({ kind: 'confirm', orders, reprint })
+}
+
+/**
+ * These orders under the ids they have now: an invoice edit rebuilds its orders
+ * under new ids, keeping their numbers. One the edit removed is left out.
+ */
+async function currentOrders(orders: OrderToPrint[]): Promise<OrderToPrint[]> {
+  const search = toApiSearchParams<Order>({
+    page: 1,
+    perPage: MAX_SHEET_ORDERS,
+    sorting: [],
+    filters: orders.map(({ orderNumber }) => ({
+      id: 'orderNumber',
+      value: String(orderNumber),
+      variant: 'number',
+      operator: 'eq',
+      filterId: String(orderNumber),
+    })),
+    joinOperator: 'or',
+  })
+  const { data } = await apiClient.get<ListResponse<Order>>(`/orders?${search}`)
+  const byNumber = new Map(data.data.map((order) => [order.orderNumber, order]))
+  return orders.flatMap(({ orderNumber }) => byNumber.get(orderNumber) ?? [])
 }
 
 /** Toast wording for a print started with `printOrderSheets`. */
@@ -163,13 +189,13 @@ async function fetchToPrint(
 /** The print queue emptied since the page counted it, e.g. on another device. */
 export class NothingToPrintError extends Error {}
 
-/** The ids at the front of the print queue, most pressing first. */
-export async function nextToPrint(): Promise<string[]> {
+/** The orders at the front of the print queue, most pressing first. */
+export async function nextToPrint(): Promise<Order[]> {
   const { data } = await fetchToPrint(new Date())
   if (data.length === 0) {
     throw new NothingToPrintError('Every order sheet has been printed.')
   }
-  return data.map((order) => order.id)
+  return data
 }
 
 /**

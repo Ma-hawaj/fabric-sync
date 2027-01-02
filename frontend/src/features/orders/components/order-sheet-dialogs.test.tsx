@@ -63,6 +63,7 @@ beforeEach(() => {
     closeQuestion(open)
   }
   get.mockReset()
+  get.mockResolvedValue({ data: { data: [order] } })
   print.mockReset()
   post.mockReset()
   post.mockImplementation((url: string) =>
@@ -85,7 +86,7 @@ const recorded = () =>
 
 describe('printing order sheets', () => {
   it('records every order on the sheets, once staff confirm', async () => {
-    await printOrderSheets(['order-7'])
+    await printOrderSheets([order])
     expect(print).toHaveBeenCalledWith('<p/>')
     expect(await screen.findByText(/ORD-7, ORD-8/)).toBeTruthy()
     expect(recorded()).toEqual([])
@@ -100,7 +101,7 @@ describe('printing order sheets', () => {
   })
 
   it('records nothing when the sheets did not print', async () => {
-    await printOrderSheets(['order-7'])
+    await printOrderSheets([order])
     await click('No, Not Printed')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     expect(recorded()).toEqual([])
@@ -108,8 +109,8 @@ describe('printing order sheets', () => {
 
   it('confirms overlapping prints one after the other', async () => {
     await Promise.all([
-      printOrderSheets(['order-7']),
-      printOrderSheets(['order-9']),
+      printOrderSheets([order]),
+      printOrderSheets([{ id: 'order-9', orderNumber: 9 }]),
     ])
     await click('Yes, Printed')
     await waitFor(() => expect(recorded()).toHaveLength(1))
@@ -125,21 +126,29 @@ describe('printing order sheets', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
-  it('prints the same orders again after the queue moved on', async () => {
+  it('prints the same orders again, under the ids an edit gave them', async () => {
     get.mockResolvedValueOnce({ data: { data: [order] } })
-    get.mockResolvedValue({ data: { data: [{ ...order, id: 'order-9' }] } })
+    get.mockResolvedValue({ data: { data: [{ ...order, id: 'rebuilt-7' }] } })
     await printOrderSheets(nextToPrint)
     await click('Print Again')
     await waitFor(() => expect(print).toHaveBeenCalledTimes(2))
+    // Looked up by number, not taken from the front of the queue.
+    const lookup = new URLSearchParams(
+      (get.mock.calls[1][0] as string).split('?')[1],
+    )
+    expect(lookup.get('filters')).toBe(
+      '[{"id":"orderNumber","value":"7","variant":"number","operator":"eq"}]',
+    )
+    expect(lookup.get('joinOperator')).toBe('or')
     const asked = post.mock.calls.filter(([url]) => url === '/orders/sheets')
     expect(asked.map(([, body]) => body)).toEqual([
       { orderIds: ['order-7'] },
-      { orderIds: ['order-7'] },
+      { orderIds: ['rebuilt-7'] },
     ])
   })
 
   it('keeps the question when printing again fails', async () => {
-    await printOrderSheets(['order-7'])
+    await printOrderSheets([order])
     const first = currentQuestion()
     post.mockRejectedValueOnce(new Error('offline'))
     await click('Print Again')
@@ -156,7 +165,7 @@ describe('printing order sheets', () => {
   })
 
   it('keeps asking when the answer could not be saved', async () => {
-    await printOrderSheets(['order-7'])
+    await printOrderSheets([order])
     post.mockRejectedValue(new Error('offline'))
     await click('Yes, Printed')
     await waitFor(() => expect(recorded()).toHaveLength(1))
@@ -242,7 +251,7 @@ describe('the print queue', () => {
 
   it('takes urgent orders first', async () => {
     get.mockResolvedValue({ data: { data: [order] } })
-    expect(await nextToPrint()).toEqual(['order-7'])
+    expect(await nextToPrint()).toEqual([order])
     const sort = new URLSearchParams(
       (get.mock.calls[0][0] as string).split('?')[1],
     ).get('sort')

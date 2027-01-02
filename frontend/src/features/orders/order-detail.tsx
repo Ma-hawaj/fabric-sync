@@ -470,7 +470,7 @@ function PrintSheetButton({ order }: { order: OrderDetail }) {
       disabled={isPrinting}
       onClick={() => {
         setIsPrinting(true)
-        const pending = printOrderSheets([order.id]).finally(() =>
+        const pending = printOrderSheets([order]).finally(() =>
           setIsPrinting(false),
         )
         toast.promise(pending, PRINT_TOAST)

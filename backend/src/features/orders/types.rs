@@ -580,8 +580,8 @@ pub struct OrderSheetsInput {
     pub order_ids: Vec<Uuid>,
 }
 
-/// Production sheets ready to print, and every order that is on them: a sheet
-/// covers all of a customer's orders on an invoice, so it can hold more orders
+/// Production sheets ready to print, and every order that is on them: all of a
+/// customer's orders on an invoice are printed together, so there can be more
 /// than were asked for.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]

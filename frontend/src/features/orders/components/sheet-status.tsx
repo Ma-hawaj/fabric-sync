@@ -63,7 +63,7 @@ export function SheetStatusCell({ order }: { order: Order }) {
             aria-label={`Print ORD-${order.orderNumber}'s sheet`}
             title="Print the sheet"
             onClick={() =>
-              toast.promise(printOrderSheets([order.id]), PRINT_TOAST)
+              toast.promise(printOrderSheets([order]), PRINT_TOAST)
             }
           >
             <PrinterIcon />
@@ -106,9 +106,7 @@ export function OrderSheetRow({ order }: { order: Order }) {
         <Button
           size="sm"
           variant={due ? 'default' : 'ghost'}
-          onClick={() =>
-            toast.promise(printOrderSheets([order.id]), PRINT_TOAST)
-          }
+          onClick={() => toast.promise(printOrderSheets([order]), PRINT_TOAST)}
         >
           <PrinterIcon />
           {order.sheetStatus === 'not_printed' ? 'Print' : 'Print Again'}
