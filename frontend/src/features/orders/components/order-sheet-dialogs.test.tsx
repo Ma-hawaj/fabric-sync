@@ -186,15 +186,13 @@ describe('moving an order on without its sheet', () => {
     expect(needsSheet({ ...order, sheetStatus: 'changed' })).toBe(true)
     expect(needsSheet({ ...order, sheetStatus: 'printed' })).toBe(false)
     expect(needsSheet({ ...order, sheetStatus: 'dismissed' })).toBe(false)
+    expect(needsSheet({ ...order, sheetStatus: 'not_needed' })).toBe(false)
     expect(needsSheet({ ...order, status: 'ready' })).toBe(false)
     expect(needsSheet({ ...order, outcome: 'cancelled' })).toBe(false)
   })
 
   it('goes on when staff continue anyway', async () => {
     const answer = confirmWithoutSheet(order)
-    // Only a sheet already printed can need no reprint.
-    await screen.findByRole('dialog')
-    expect(screen.queryByText('No Reprint Needed')).toBeNull()
     await click('Continue Anyway')
     expect(await answer).toBe(true)
   })
@@ -215,6 +213,14 @@ describe('moving an order on without its sheet', () => {
     expect(dismissed()[1][1]).toEqual({
       orders: [{ orderNumber: 7, version: 'v2' }],
     })
+    expect(recorded()).toEqual([])
+  })
+
+  it('goes on once an order never printed needs no sheet', async () => {
+    const answer = confirmWithoutSheet(order)
+    await click('No Sheet Needed')
+    expect(await answer).toBe(true)
+    expect(dismissed()).toHaveLength(1)
     expect(recorded()).toEqual([])
   })
 
@@ -255,9 +261,9 @@ describe('the print queue', () => {
   })
 
   it('lets staff dismiss the reprint after an edit', async () => {
-    get.mockResolvedValue({
-      data: { data: [order, { ...order, orderNumber: 8, sheetVersion: 'v3' }] },
-    })
+    const first = { ...order, sheetStatus: 'changed' }
+    const second = { ...first, orderNumber: 8, sheetVersion: 'v3' }
+    get.mockResolvedValue({ data: { data: [first, second] } })
     await offerInvoiceSheets('invoice-3')
     await click('No Reprint Needed')
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())

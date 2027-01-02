@@ -35,17 +35,18 @@ LANGUAGE sql STABLE AS $$
     )::text)
 $$;
 
--- One row per order whose sheet staff confirmed printing; a reprint replaces
--- it. Keyed by the order number, with no foreign key, because an invoice edit
+-- One row per order whose sheet staff confirmed printing, or said isn't needed;
+-- a reprint replaces it. Keyed by the order number, with no foreign key, because an invoice edit
 -- rebuilds its orders under new ids and only the number survives.
 CREATE TABLE order_sheet_prints (
     order_number BIGINT PRIMARY KEY,
-    sheet_version TEXT NOT NULL,
-    -- NULL for an order that was here before prints were recorded.
+    -- NULL for an order never printed, whose row only holds the dismissal below.
+    sheet_version TEXT,
+    -- NULL for an order never printed, or for an order that was here before prints were recorded.
     printed_at TIMESTAMPTZ,
     printed_by TEXT,
-    -- Staff deciding that an order changed since this print needs no new sheet.
-    -- Kept beside the print, not as one: nothing came out of the printer. It
+    -- Staff deciding that an order needs no sheet: never printed, or changed since
+    -- this print. Kept beside the print, not as one: nothing came out of the printer. It
     -- covers only the version it was given for, so a later change asks for a new
     -- sheet again, and printing clears it.
     dismissed_version TEXT,
@@ -53,6 +54,10 @@ CREATE TABLE order_sheet_prints (
     dismissed_by TEXT,
     CONSTRAINT order_sheet_prints_dismissal_check CHECK (
         num_nonnulls(dismissed_version, dismissed_at, dismissed_by) IN (0, 3)
+    ),
+    CONSTRAINT order_sheet_prints_reason_check CHECK (
+        sheet_version IS NOT NULL
+        OR (dismissed_version IS NOT NULL AND num_nonnulls(printed_at, printed_by) = 0)
     )
 );
 

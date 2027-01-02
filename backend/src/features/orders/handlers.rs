@@ -17,7 +17,7 @@ use super::{
     document, repair_document, service,
     types::{
         AssignStageInput, CollectOrderInput, CreateRepairsInput, CreatedRepairs,
-        DismissSheetReprintsInput, MoveToStageInput, OrderDetail, OrderListItem, OrderSheets,
+        DismissSheetsInput, MoveToStageInput, OrderDetail, OrderListItem, OrderSheets,
         OrderSheetsInput, ReceiveRepairInput, RecordSheetPrintsInput, RepairListItem,
         RepairMeasurementFixInput, SetStageInput, SoldProduct, UpdateOrderInput, UpdateRepairInput,
     },
@@ -75,14 +75,14 @@ pub async fn record_sheet_prints(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Staff saying that orders changed after printing need no new sheet.
-pub async fn dismiss_sheet_reprints(
+/// Staff saying that orders, never printed or changed since, need no sheet.
+pub async fn dismiss_sheets(
     State(state): State<AppState>,
     Extension(user): Extension<AuthenticatedUser>,
-    Json(input): Json<DismissSheetReprintsInput>,
+    Json(input): Json<DismissSheetsInput>,
 ) -> Result<StatusCode, AppError> {
     let actor = staff_actor(&user)?;
-    service::dismiss_sheet_reprints(&state, input, actor).await?;
+    service::dismiss_sheets(&state, input, actor).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

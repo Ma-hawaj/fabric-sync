@@ -143,9 +143,12 @@ describe('order row actions', () => {
     ])
   })
 
-  it('dismisses the reprint of a changed order only', async () => {
+  it('says a sheet that is due is not needed', async () => {
     await openMenu({ sheetStatus: 'not_printed' })
-    expect(disabled('No Reprint Needed')).toBe(true)
+    expect(disabled('No Sheet Needed')).toBe(false)
+    cleanup()
+    await openMenu({ sheetStatus: 'printed' })
+    expect(disabled('No Sheet Needed')).toBe(true)
     cleanup()
 
     await openMenu({ sheetStatus: 'changed', sheetVersion: 'v2' })

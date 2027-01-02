@@ -11,13 +11,14 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { PermissionGuard } from '@/components/permission-guard'
-import { useDismissSheetReprints } from '../hooks/use-dismiss-sheet-reprints'
-import type { DismissableOrder } from '../hooks/use-dismiss-sheet-reprints'
+import { useDismissSheets } from '../hooks/use-dismiss-sheets'
+import type { DismissableOrder } from '../hooks/use-dismiss-sheets'
 import { useRecordSheetPrints } from '../hooks/use-record-sheet-prints'
 import {
   PRINT_TOAST,
   closeQuestion,
   currentQuestion,
+  noSheetLabel,
   printOrderSheets,
   subscribeToQuestions,
 } from '../lib/order-sheets'
@@ -166,15 +167,13 @@ function WarnUnprinted({ question }: { question: Asked<'warn'> }) {
         >
           Continue Anyway
         </Button>
-        {order.sheetStatus === 'changed' && (
-          <DismissButton
-            orders={[order]}
-            onDismissed={() => {
-              answer(true)
-              closeQuestion(question)
-            }}
-          />
-        )}
+        <DismissButton
+          orders={[order]}
+          onDismissed={() => {
+            answer(true)
+            closeQuestion(question)
+          }}
+        />
         <PrintButton question={question} orders={[order]}>
           Print Now
         </PrintButton>
@@ -211,7 +210,7 @@ function OfferPrint({ question }: { question: Asked<'offer'> }) {
   )
 }
 
-/** For a change the workshop doesn't need on paper. */
+/** For details the workshop doesn't need on paper. */
 function DismissButton({
   orders,
   onDismissed,
@@ -219,7 +218,7 @@ function DismissButton({
   orders: DismissableOrder[]
   onDismissed: () => void
 }) {
-  const { dismiss, isPending } = useDismissSheetReprints()
+  const { dismiss, isPending } = useDismissSheets()
   return (
     <PermissionGuard method="POST" path="/orders/sheet-dismissals">
       <Button
@@ -231,7 +230,7 @@ function DismissButton({
           })
         }
       >
-        No Reprint Needed
+        {noSheetLabel(orders[0])}
       </Button>
     </PermissionGuard>
   )

@@ -24,10 +24,7 @@ pub fn router() -> Router<AppState> {
         // many for a query string; it changes nothing.
         .route("/orders/sheets", post(handlers::order_sheets))
         .route("/orders/sheet-prints", post(handlers::record_sheet_prints))
-        .route(
-            "/orders/sheet-dismissals",
-            post(handlers::dismiss_sheet_reprints),
-        )
+        .route("/orders/sheet-dismissals", post(handlers::dismiss_sheets))
         .route("/orders/:id/collect", post(handlers::collect_order))
         .route(
             "/orders/:id/undo-collection",

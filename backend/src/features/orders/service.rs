@@ -17,10 +17,10 @@ use super::{
     repository,
     types::{
         AssignStageInput, AssignmentRow, CreateRepairItemInput, CreateRepairsInput, CreatedRepairs,
-        DismissSheetReprintsInput, MoveToStageInput, OrderDetail, OrderListItem, OrderRepair,
-        OrderRow, OrderStageEntry, PaymentType, ProgressRow, RecordSheetPrintsInput,
-        RepairListItem, RepairRow, RepairStatus, SetStageInput, StageRow, StageStatus,
-        UpdateOrderInput, UpdateRepairInput,
+        DismissSheetsInput, MoveToStageInput, OrderDetail, OrderListItem, OrderRepair, OrderRow,
+        OrderStageEntry, PaymentType, ProgressRow, RecordSheetPrintsInput, RepairListItem,
+        RepairRow, RepairStatus, SetStageInput, StageRow, StageStatus, UpdateOrderInput,
+        UpdateRepairInput,
     },
 };
 
@@ -729,12 +729,11 @@ pub async fn record_sheet_prints(
     Ok(())
 }
 
-/// Records that these orders, changed after they were printed, need no new
-/// sheet. All or none: an order that changed again in the meantime refuses the
-/// request, so nobody dismisses a change they haven't seen.
-pub async fn dismiss_sheet_reprints(
+/// Records that these orders, never printed or changed since, need no sheet. All or none: an order that changed again in the meantime refuses the
+/// request, so nobody dismisses details they haven't seen.
+pub async fn dismiss_sheets(
     state: &AppState,
-    input: DismissSheetReprintsInput,
+    input: DismissSheetsInput,
     actor: &str,
 ) -> Result<(), AppError> {
     let orders: BTreeMap<i64, String> = input
@@ -747,10 +746,10 @@ pub async fn dismiss_sheet_reprints(
     }
     let (numbers, versions): (Vec<i64>, Vec<String>) = orders.into_iter().unzip();
     let mut tx = state.db().begin().await?;
-    let recorded = repository::dismiss_sheet_reprints(&mut tx, &numbers, &versions, actor).await?;
+    let recorded = repository::dismiss_sheets(&mut tx, &numbers, &versions, actor).await?;
     if recorded != numbers.len() as u64 {
         return Err(AppError::Conflict(
-            "an order changed again, or was never printed; refresh and try again".into(),
+            "an order changed since you opened it; refresh and try again".into(),
         ));
     }
     tx.commit().await?;

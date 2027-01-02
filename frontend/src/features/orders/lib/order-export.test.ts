@@ -89,6 +89,7 @@ describe('orderExportSheet', () => {
         { status: 'pending', sheetStatus: 'not_printed' },
         { status: 'pending', sheetStatus: 'changed' },
         { status: 'pending', sheetStatus: 'dismissed' },
+        { status: 'pending', sheetStatus: 'not_needed' },
         { status: 'pending', sheetStatus: 'printed' },
         { status: 'collected', sheetStatus: 'not_printed' },
       ] as const
@@ -97,6 +98,7 @@ describe('orderExportSheet', () => {
       ['Not printed'],
       ['Changed since print'],
       ['No reprint needed'],
+      ['No sheet needed'],
       ['Printed'],
       [null],
     ])

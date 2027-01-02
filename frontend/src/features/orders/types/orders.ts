@@ -179,11 +179,12 @@ export interface Order {
   targetDate?: string | null
   readyBy?: string | null
   /**
-   * Whether the workshop has this order's sheet on paper: never printed,
-   * edited since it was printed (`dismissed` once staff say that needs no new
+   * Whether the workshop has this order's sheet on paper: never printed
+   * (`not_needed` once staff say it needs none), edited since it was printed (`dismissed` once staff say that needs no new
    * sheet), or up to date.
    */
-  sheetStatus?: 'not_printed' | 'changed' | 'dismissed' | 'printed'
+  sheetStatus?:
+    'not_printed' | 'not_needed' | 'changed' | 'dismissed' | 'printed'
   /** What the sheet would say now; names the change a dismissal is for. */
   sheetVersion?: string
   /** Null when never printed, or printed before the app kept track. */

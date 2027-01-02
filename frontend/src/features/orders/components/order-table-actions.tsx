@@ -19,13 +19,18 @@ import {
 import { toast } from 'sonner'
 import { RowActions } from '@/components/data-table/row-actions'
 import { viewCustomerAction } from '@/features/customers/components/view-customer-action'
-import { PRINT_TOAST, needsSheet, printOrderSheets } from '../lib/order-sheets'
+import {
+  PRINT_TOAST,
+  needsSheet,
+  noSheetLabel,
+  printOrderSheets,
+} from '../lib/order-sheets'
 import {
   lastRecordedStage,
   nextStage,
   quickDoneBlockedReason,
 } from '../lib/order-tracking'
-import { useDismissSheetReprints } from '../hooks/use-dismiss-sheet-reprints'
+import { useDismissSheets } from '../hooks/use-dismiss-sheets'
 import { useRecordStage } from '../hooks/use-record-stage'
 import { MoveStageItems, useStageMove } from './move-stage'
 import type { OrderAction } from './order-action-dialogs'
@@ -45,7 +50,7 @@ export function OrderTableActions({
 }) {
   const { record, isPending } = useRecordStage()
   const move = useStageMove(order)
-  const reprint = useDismissSheetReprints()
+  const sheets = useDismissSheets()
   const next = nextStage(order)
   const last = lastRecordedStage(order)
   const closed = order.outcome === 'cancelled' || order.outcome === 'returned'
@@ -192,14 +197,10 @@ export function OrderTableActions({
                   method: 'POST',
                   path: '/orders/sheet-dismissals',
                 },
-                label: 'No Reprint Needed',
+                label: noSheetLabel(order),
                 icon: PrinterCheckIcon,
-                // Only a printed sheet that is now out of date can be waived.
-                disabled:
-                  reprint.isPending ||
-                  !needsSheet(order) ||
-                  order.sheetStatus !== 'changed',
-                onClick: () => void reprint.dismiss([order]),
+                disabled: sheets.isPending || !needsSheet(order),
+                onClick: () => void sheets.dismiss([order]),
               },
             ],
           },

@@ -100,8 +100,9 @@ Later changes are ordinary migrations on top of the baseline:
    each order was last printed on (keyed by order number, which survives an
    invoice edit), and `order_sheet_version`, the fingerprint that tells whether
    the order has changed since. Every order already there when it runs is
-   recorded as printed at an unknown time. A print row also holds staff's "no
-   reprint needed": the changed version it was given for, when and by whom.
+   recorded as printed at an unknown time. A row also holds staff's "no
+   reprint needed" or, for an order never printed, "no sheet needed": the version
+   it was given for, when and by whom.
 
 The core schema also holds the stock ledger: `stock_movements` (one
 append-only table for materials and products: signed change, resulting balance,

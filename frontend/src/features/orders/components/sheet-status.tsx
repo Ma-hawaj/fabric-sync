@@ -7,13 +7,14 @@ import { Button } from '@/components/ui/button'
 import { usePresetCounts } from '@/hooks/use-preset-counts'
 import { cn } from '@/lib/utils'
 import { StaffName } from '@/features/users/components/staff-name'
-import { useDismissSheetReprints } from '../hooks/use-dismiss-sheet-reprints'
+import { useDismissSheets } from '../hooks/use-dismiss-sheets'
 import {
   MAX_SHEET_ORDERS,
   NothingToPrintError,
   PRINT_TOAST,
   needsSheet,
   nextToPrint,
+  noSheetLabel,
   printOrderSheets,
   sheetStatusLabel,
 } from '../lib/order-sheets'
@@ -78,7 +79,11 @@ export function SheetStatusCell({ order }: { order: Order }) {
 /** The line above an order's production checklist. */
 export function OrderSheetRow({ order }: { order: Order }) {
   const due = needsSheet(order)
-  const { dismiss, isPending } = useDismissSheetReprints()
+  const neverPrinted =
+    order.sheetStatus === 'not_printed' || order.sheetStatus === 'not_needed'
+  const waived =
+    order.sheetStatus === 'dismissed' || order.sheetStatus === 'not_needed'
+  const { dismiss, isPending } = useDismissSheets()
   return (
     <div
       className={
@@ -92,7 +97,7 @@ export function OrderSheetRow({ order }: { order: Order }) {
           <span className="font-medium">Order sheet</span>
           <SheetStatusBadge order={order} />
         </div>
-        {order.sheetStatus !== 'not_printed' && order.sheetPrintedAt && (
+        {!neverPrinted && order.sheetPrintedAt && (
           <p className="mt-1 text-xs text-muted-foreground">
             Last printed {new Date(order.sheetPrintedAt).toLocaleString()}
             {order.sheetPrintedBy && (
@@ -103,9 +108,11 @@ export function OrderSheetRow({ order }: { order: Order }) {
             )}
           </p>
         )}
-        {order.sheetStatus === 'dismissed' && order.sheetDismissedAt && (
+        {waived && order.sheetDismissedAt && (
           <p className="mt-1 text-xs text-muted-foreground">
-            Changed since, reprint dismissed{' '}
+            {order.sheetStatus === 'dismissed'
+              ? 'Changed since, reprint dismissed'
+              : 'Marked as not needed'}{' '}
             {new Date(order.sheetDismissedAt).toLocaleString()}
             {order.sheetDismissedBy && (
               <>
@@ -117,7 +124,7 @@ export function OrderSheetRow({ order }: { order: Order }) {
         )}
       </div>
       <div className="ms-auto flex flex-wrap justify-end gap-2">
-        {due && order.sheetStatus === 'changed' && (
+        {due && (
           <PermissionGuard method="POST" path="/orders/sheet-dismissals">
             <Button
               size="sm"
@@ -125,7 +132,7 @@ export function OrderSheetRow({ order }: { order: Order }) {
               disabled={isPending}
               onClick={() => void dismiss([order])}
             >
-              No Reprint Needed
+              {noSheetLabel(order)}
             </Button>
           </PermissionGuard>
         )}
@@ -138,7 +145,7 @@ export function OrderSheetRow({ order }: { order: Order }) {
             }
           >
             <PrinterIcon />
-            {order.sheetStatus === 'not_printed' ? 'Print' : 'Print Again'}
+            {neverPrinted ? 'Print' : 'Print Again'}
           </Button>
         </PermissionGuard>
       </div>

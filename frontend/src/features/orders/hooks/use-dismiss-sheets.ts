@@ -3,13 +3,16 @@ import { toast } from 'sonner'
 import { ApiError, apiClient } from '@/lib/api'
 import type { Order } from '../types/orders'
 
-export type DismissableOrder = Pick<Order, 'orderNumber' | 'sheetVersion'>
+export type DismissableOrder = Pick<
+  Order,
+  'orderNumber' | 'sheetStatus' | 'sheetVersion'
+>
 
 /**
- * Records that these orders, changed after they were printed, need no new
- * sheet. They come back if they change again.
+ * Records that these orders, never printed or changed since, need no sheet.
+ * They come back if they change again.
  */
-export function useDismissSheetReprints() {
+export function useDismissSheets() {
   const queryClient = useQueryClient()
 
   const mutation = useMutation({
@@ -27,17 +30,20 @@ export function useDismissSheetReprints() {
 
   /** Resolves false, having said why, when it could not be recorded. */
   const dismiss = async (orders: DismissableOrder[]): Promise<boolean> => {
+    const needed = orders.some((order) => order.sheetStatus === 'changed')
+      ? 'reprint'
+      : 'sheet'
     const pending = mutation.mutateAsync(orders)
     toast.promise(pending, {
       loading: 'Saving...',
       success:
         orders.length === 1
-          ? 'Marked as needing no reprint.'
-          : `${orders.length} orders marked as needing no reprint.`,
+          ? `Marked as needing no ${needed}.`
+          : `${orders.length} orders marked as needing no ${needed}.`,
       error: (error) =>
         error instanceof ApiError && error.status === 409
-          ? 'The order changed again. Check it before dismissing the reprint.'
-          : 'Could not dismiss the reprint. Please try again.',
+          ? 'The order changed since you opened it. Check it and try again.'
+          : 'Could not save that. Please try again.',
     })
     try {
       await pending

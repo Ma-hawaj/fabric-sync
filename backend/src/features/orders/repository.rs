@@ -89,7 +89,9 @@ const SPEC: ListSpec = ListSpec {
             CASE
                 WHEN sheet.order_number IS NULL THEN 'not_printed'
                 WHEN sheet.sheet_version = order_sheet_version(o, i) THEN 'printed'
-                WHEN sheet.dismissed_version = order_sheet_version(o, i) THEN 'dismissed'
+                WHEN sheet.dismissed_version = order_sheet_version(o, i)
+                    THEN CASE WHEN sheet.sheet_version IS NULL THEN 'not_needed' ELSE 'dismissed' END
+                WHEN sheet.sheet_version IS NULL THEN 'not_printed'
                 ELSE 'changed'
             END AS sheet_status,
             sheet.printed_at AS sheet_printed_at,
@@ -279,7 +281,8 @@ const SPEC: ListSpec = ListSpec {
             ColumnDef::new("payment_method", ColumnKind::Text),
         ),
         ("stage", ColumnDef::new("current_stage", ColumnKind::Text)),
-        // `not_printed`, `changed`, `dismissed` or `printed`.
+        // `not_printed`, `not_needed`, `changed`, `dismissed`
+        // or `printed`.
         (
             "sheetStatus",
             ColumnDef::new("sheet_status", ColumnKind::Text),
@@ -341,10 +344,9 @@ pub async fn record_sheet_prints(
     Ok(())
 }
 
-/// Records that these orders need no new sheet as they stand, and returns how
-/// many were recorded. An order never printed, or changed since the version
-/// given, is passed over.
-pub async fn dismiss_sheet_reprints(
+/// Records that these orders need no sheet as they stand, and returns how many
+/// were recorded. An order changed since the version given is passed over.
+pub async fn dismiss_sheets(
     tx: &mut sqlx::PgTransaction<'_>,
     order_numbers: &[i64],
     versions: &[String],
@@ -352,15 +354,17 @@ pub async fn dismiss_sheet_reprints(
 ) -> Result<u64, sqlx::Error> {
     let recorded = sqlx::query!(
         r#"
-        UPDATE order_sheet_prints sheet
-        SET dismissed_version = dismissed.version,
-            dismissed_at = now(),
-            dismissed_by = $3
+        INSERT INTO order_sheet_prints
+            (order_number, dismissed_version, dismissed_at, dismissed_by)
+        SELECT o.order_number, dismissed.version, now(), $3
         FROM unnest($1::bigint[], $2::text[]) AS dismissed(order_number, version)
         JOIN orders o ON o.order_number = dismissed.order_number
         JOIN invoices i ON i.id = o.invoice_id
-        WHERE sheet.order_number = o.order_number
-          AND order_sheet_version(o, i) = dismissed.version
+        WHERE order_sheet_version(o, i) = dismissed.version
+        ON CONFLICT (order_number) DO UPDATE
+        SET dismissed_version = EXCLUDED.dismissed_version,
+            dismissed_at = EXCLUDED.dismissed_at,
+            dismissed_by = EXCLUDED.dismissed_by
         "#,
         order_numbers,
         versions,

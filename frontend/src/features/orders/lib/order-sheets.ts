@@ -49,9 +49,14 @@ export function needsSheet(order: SheetSubject): boolean {
 export function sheetStatusLabel(order: SheetSubject): string | null {
   if (order.sheetStatus === 'printed') return 'Printed'
   if (order.sheetStatus === 'dismissed') return 'No reprint needed'
+  if (order.sheetStatus === 'not_needed') return 'No sheet needed'
   if (!needsSheet(order)) return null
   return order.sheetStatus === 'changed' ? 'Changed since print' : 'Not printed'
 }
+
+/** The button saying a due sheet isn't needed, for a first sheet or a reprint. */
+export const noSheetLabel = (order: Pick<Order, 'sheetStatus'>) =>
+  order.sheetStatus === 'changed' ? 'No Reprint Needed' : 'No Sheet Needed'
 
 export type SheetQuestion =
   /** Sheets were sent to the printer: did they come out? */

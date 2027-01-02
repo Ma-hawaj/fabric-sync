@@ -228,6 +228,7 @@ export function getOrderColumns(
         variant: 'multiSelect',
         options: [
           { label: 'Not printed', value: 'not_printed' },
+          { label: 'No sheet needed', value: 'not_needed' },
           { label: 'Changed since print', value: 'changed' },
           { label: 'No reprint needed', value: 'dismissed' },
           { label: 'Printed', value: 'printed' },

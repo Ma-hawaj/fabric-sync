@@ -164,8 +164,9 @@ pub struct OrderRow {
     pub design_group: Option<Uuid>,
     /// Fingerprint of what this order's production sheet says now.
     pub sheet_version: String,
-    /// `not_printed`, `changed` (edited since it was printed), `dismissed`
-    /// (edited, but staff said it needs no new sheet) or `printed`.
+    /// `not_printed`, `not_needed` (never printed, and staff said it needs no
+    /// sheet), `changed` (edited since it was printed), `dismissed` (edited, but
+    /// staff said it needs no new sheet) or `printed`.
     pub sheet_status: String,
     pub sheet_printed_at: Option<DateTime<Utc>>,
     pub sheet_printed_by: Option<String>,
@@ -303,17 +304,18 @@ pub struct OrderListItem {
     /// `orders.design_group`); the production sheet prints their designs once.
     pub design_group: Option<Uuid>,
     /// Fingerprint of what this order's production sheet says now, so a
-    /// dismissed reprint covers only the change staff were looking at. A print
+    /// dismissal covers only what staff were looking at. A print
     /// is confirmed with the version in `OrderSheets` instead, the one rendered.
     pub sheet_version: String,
-    /// `not_printed`, `changed` (edited since it was printed), `dismissed`
-    /// (edited, but staff said it needs no new sheet) or `printed`.
+    /// `not_printed`, `not_needed` (never printed, and staff said it needs no
+    /// sheet), `changed` (edited since it was printed), `dismissed` (edited, but
+    /// staff said it needs no new sheet) or `printed`.
     pub sheet_status: String,
     /// When and by whom it was last printed. Both null when it never was, or
     /// was in work before prints were recorded.
     pub sheet_printed_at: Option<DateTime<Utc>>,
     pub sheet_printed_by: Option<String>,
-    /// When and by whom a reprint was last dismissed; cleared by printing.
+    /// When and by whom the sheet was last said not to be needed; cleared by printing.
     pub sheet_dismissed_at: Option<DateTime<Utc>>,
     pub sheet_dismissed_by: Option<String>,
     /// Where the garment is made. Only when this differs from the receiving
@@ -611,10 +613,10 @@ pub struct RecordSheetPrintsInput {
     pub orders: Vec<SheetOrder>,
 }
 
-/// Orders changed after printing that need no new sheet, each with the
+/// Orders that need no sheet, never printed or changed since, each with the
 /// `sheetVersion` staff were shown.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct DismissSheetReprintsInput {
+pub struct DismissSheetsInput {
     pub orders: Vec<SheetOrder>,
 }
