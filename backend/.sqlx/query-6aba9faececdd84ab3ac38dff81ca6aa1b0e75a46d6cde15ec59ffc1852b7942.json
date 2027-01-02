@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE branch_day_closures\n        SET reopened_at = clock_timestamp(), reopened_by = $3, reopen_reason = $2\n        WHERE id = $1 AND reopened_at IS NULL\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6aba9faececdd84ab3ac38dff81ca6aa1b0e75a46d6cde15ec59ffc1852b7942"
+}

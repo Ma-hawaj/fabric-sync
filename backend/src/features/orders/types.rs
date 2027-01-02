@@ -349,6 +349,9 @@ pub struct OrderDetail {
 pub struct CollectOrderInput {
     #[serde(default)]
     pub payments: Vec<CreatePaymentInput>,
+    /// Whose drawer the money goes through. Omitted, the invoice's own branch.
+    #[serde(default)]
+    pub branch_id: Option<Uuid>,
 }
 
 /// Only the production location is editable on an order; everything else is
@@ -504,6 +507,9 @@ pub struct UpdateRepairInput {
 pub struct ReceiveRepairInput {
     #[serde(default)]
     pub payments: Vec<CreatePaymentInput>,
+    /// Whose drawer the money goes through. Omitted, the invoice's own branch.
+    #[serde(default)]
+    pub branch_id: Option<Uuid>,
 }
 
 /// Body for `PUT /repairs/:repairId/measurement` — records the measurement fix

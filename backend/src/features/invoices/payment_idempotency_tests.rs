@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 fn payment(amount: f64) -> RecordPaymentInput {
     RecordPaymentInput {
+        branch_id: None,
         request_id: Uuid::new_v4(),
         amount,
         payment_type: PaymentType::Cash,
@@ -87,14 +88,17 @@ async fn changed_payment_retries_conflict_even_when_the_balance_allows_more(pool
         .unwrap();
     for changed in [
         RecordPaymentInput {
+            branch_id: None,
             amount: 30.0,
             ..input
         },
         RecordPaymentInput {
+            branch_id: None,
             payment_type: PaymentType::Card,
             ..input
         },
         RecordPaymentInput {
+            branch_id: None,
             order_id: Some(orders[0]),
             ..input
         },
@@ -163,6 +167,7 @@ async fn payment_replay_returns_current_summary_even_after_its_order_closes(pool
     let (invoice, orders, _, _) = test_support::invoice(&pool, 1, false).await;
     let state = test_support::state(pool.clone(), None, None).await;
     let input = RecordPaymentInput {
+        branch_id: None,
         order_id: Some(orders[0]),
         ..payment(20.0)
     };

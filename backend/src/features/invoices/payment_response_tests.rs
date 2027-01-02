@@ -20,6 +20,7 @@ async fn record_payment_returns_exact_stored_cents(db: PgPool) {
             &state,
             invoice_id,
             RecordPaymentInput {
+                branch_id: None,
                 request_id: Uuid::new_v4(),
                 amount: submitted,
                 payment_type: PaymentType::Cash,
@@ -63,6 +64,7 @@ async fn collect_invoice_returns_exact_stored_cents(db: PgPool) {
         &state,
         invoice_id,
         RecordPaymentInput {
+            branch_id: None,
             request_id: Uuid::new_v4(),
             amount: 0.1,
             payment_type: PaymentType::Cash,
@@ -77,6 +79,7 @@ async fn collect_invoice_returns_exact_stored_cents(db: PgPool) {
         &state,
         invoice_id,
         &test_support::paid(&[(0.2, PaymentType::Card)]),
+        None,
         "staff",
     )
     .await
@@ -105,9 +108,14 @@ async fn collecting_an_invoice_can_split_the_balance_over_methods(db: PgPool) {
         vec![(200.0, PaymentType::Cash), (0.0, PaymentType::Card)],
         vec![(99.995, PaymentType::Cash), (100.005, PaymentType::Card)],
     ] {
-        let refused =
-            service::collect_invoice(&state, invoice_id, &test_support::paid(&payments), "staff")
-                .await;
+        let refused = service::collect_invoice(
+            &state,
+            invoice_id,
+            &test_support::paid(&payments),
+            None,
+            "staff",
+        )
+        .await;
         assert!(matches!(refused, Err(AppError::BadRequest(_))));
     }
     let untouched = service::get_invoice(&state, invoice_id).await.unwrap();
@@ -118,7 +126,7 @@ async fn collecting_an_invoice_can_split_the_balance_over_methods(db: PgPool) {
         (70.5, PaymentType::Benefit),
         (49.5, PaymentType::Card),
     ]);
-    let result = service::collect_invoice(&state, invoice_id, &split, "staff")
+    let result = service::collect_invoice(&state, invoice_id, &split, None, "staff")
         .await
         .unwrap();
     assert_eq!(result.amount_paid, 200.0);
@@ -129,11 +137,11 @@ async fn collecting_an_invoice_can_split_the_balance_over_methods(db: PgPool) {
 
     // A retry can't charge again, and a settled invoice takes no money.
     assert!(
-        service::collect_invoice(&state, invoice_id, &split, "staff")
+        service::collect_invoice(&state, invoice_id, &split, None, "staff")
             .await
             .is_err()
     );
-    service::collect_invoice(&state, invoice_id, &[], "staff")
+    service::collect_invoice(&state, invoice_id, &[], None, "staff")
         .await
         .unwrap();
 }

@@ -1,3 +1,4 @@
+import * as React from 'react'
 import { toast } from 'sonner'
 import {
   Dialog,
@@ -8,6 +9,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import {
+  TakenAtField,
+  useTakenAt,
+} from '@/features/branch-closing/components/taken-at-field'
+import { branchDayMessage } from '@/features/branch-closing/lib/branch-day'
 import { ApiError } from '@/lib/api'
 import { CURRENCY } from '@/lib/currency'
 import { SplitPaymentFields } from '@/features/invoices/components/split-payment-fields'
@@ -34,6 +40,8 @@ export function ReceiveRepairDialog({
   // Starts with what is still owed on the repair invoice (VAT included) —
   // staff usually take exactly that, and a free rework takes no payment.
   const payments = useSplitPayments(repair?.id, repair?.balanceDue ?? 0)
+  const takenAt = useTakenAt()
+  React.useEffect(() => takenAt.reset(), [repair?.id])
 
   const canConfirm =
     repair &&
@@ -47,6 +55,7 @@ export function ReceiveRepairDialog({
     const pending = receiveRepair.mutateAsync({
       repairId: repair.id,
       payments: payments.payments,
+      branchId: payments.total > 0 ? takenAt.branchId : null,
     })
     toast.promise(pending, {
       loading: 'Marking repair collected...',
@@ -55,9 +64,10 @@ export function ReceiveRepairDialog({
           ? 'Repair collected and payment recorded.'
           : 'Repair collected.',
       error: (error) =>
-        error instanceof ApiError && error.status === 400
+        branchDayMessage(error) ??
+        (error instanceof ApiError && error.status === 400
           ? error.message
-          : 'Could not collect this repair. Please try again.',
+          : 'Could not collect this repair. Please try again.'),
     })
 
     try {
@@ -102,6 +112,9 @@ export function ReceiveRepairDialog({
               payments={payments}
               disabled={receiveRepair.isPending}
             />
+            {payments.total > 0 && (
+              <TakenAtField id="repair-taken-at" takenAt={takenAt} />
+            )}
 
             {repair.balanceDue > 0 && (
               <p className="text-sm text-muted-foreground">

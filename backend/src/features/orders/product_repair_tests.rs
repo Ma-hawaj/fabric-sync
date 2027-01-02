@@ -160,6 +160,7 @@ async fn a_premade_product_is_repaired_from_booking_to_handover(db: PgPool) {
         &sale.state,
         repair,
         &test_support::paid(&[(3.0, crate::features::invoices::types::PaymentType::Cash)]),
+        None,
         "staff",
     )
     .await
@@ -232,7 +233,7 @@ async fn a_line_cannot_have_more_pieces_in_repair_than_the_customer_holds(db: Pg
 
     // Handed back, a piece can come in again.
     set_status(&sale, created.repair_ids[0], "completed").await;
-    service::receive_repair(&sale.state, created.repair_ids[0], &[], "staff")
+    service::receive_repair(&sale.state, created.repair_ids[0], &[], None, "staff")
         .await
         .unwrap();
     book(&sale, one(sale.item)).await.unwrap();

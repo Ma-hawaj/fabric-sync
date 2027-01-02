@@ -112,7 +112,8 @@ pub async fn collect_invoice(
 ) -> Result<Json<CollectedInvoice>, AppError> {
     let actor = financial_actor(&user)?;
     Ok(Json(
-        service::collect_invoice(&state, invoice_id, &input.payments, actor).await?,
+        service::collect_invoice(&state, invoice_id, &input.payments, input.branch_id, actor)
+            .await?,
     ))
 }
 

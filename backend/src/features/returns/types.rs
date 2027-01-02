@@ -20,6 +20,10 @@ pub struct CreateReturnInput {
     pub lines: Vec<ReturnLineInput>,
     #[serde(default)]
     pub refund: RefundPlan,
+    /// Whose drawer a refund goes through. Omitted, the invoice's own branch.
+    /// Left out of the request hash when absent, so older retries still match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_id: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -69,6 +73,10 @@ pub struct CreateCancellationInput {
     pub unused_material_confirmed: bool,
     #[serde(default)]
     pub refund: RefundPlan,
+    /// Whose drawer a refund goes through. Omitted, the invoice's own branch.
+    /// Left out of the request hash when absent, so older retries still match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_id: Option<Uuid>,
 }
 
 impl RefundMethod {
@@ -90,6 +98,10 @@ pub struct CreateRefundInput {
     pub amount: f64,
     pub payment_type: RefundMethod,
     pub gift_card_id: Option<Uuid>,
+    /// Whose drawer a refund goes through. Omitted, the invoice's own branch.
+    /// Left out of the request hash when absent, so older retries still match.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub branch_id: Option<Uuid>,
 }
 
 #[derive(Clone, Debug, Serialize, sqlx::FromRow)]
@@ -170,6 +182,8 @@ pub struct RefundRecord {
     pub amount: f64,
     pub payment_type: String,
     pub gift_card_code: Option<String>,
+    /// Where the money was handed back.
+    pub branch_name: Option<String>,
     pub created_at: DateTime<Utc>,
     pub created_by: String,
     pub adjustment_id: Option<Uuid>,

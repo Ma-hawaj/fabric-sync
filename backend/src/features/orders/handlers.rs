@@ -74,7 +74,7 @@ pub async fn collect_order(
             AppError::Unauthorized("a user identity is required to record a collection".into())
         })?;
     Ok(Json(
-        service::collect_order(&state, order_id, &input.payments, actor).await?,
+        service::collect_order(&state, order_id, &input.payments, input.branch_id, actor).await?,
     ))
 }
 
@@ -215,7 +215,7 @@ pub async fn receive_repair(
 ) -> Result<Json<RepairListItem>, AppError> {
     let actor = staff_actor(&user)?;
     Ok(Json(
-        service::receive_repair(&state, repair_id, &input.payments, actor).await?,
+        service::receive_repair(&state, repair_id, &input.payments, input.branch_id, actor).await?,
     ))
 }
 

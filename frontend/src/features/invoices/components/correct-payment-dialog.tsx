@@ -19,6 +19,9 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Field, FieldError } from '@/components/ui/field'
+import { AsyncCombobox } from '@/components/form/async-combobox'
+import { ORDER_RECEIVING_FILTERS } from '@/features/locations/lib/location-filters'
+import type { Location } from '@/features/locations/types/location'
 import { NumberField } from '@/components/form/fields'
 import { CURRENCY } from '@/lib/currency'
 import { ApiError } from '@/lib/api'
@@ -118,6 +121,11 @@ function CorrectPaymentSession({
             paymentId: payment.id,
             amount: value.amount as number,
             paymentType: value.paymentType || undefined,
+            // Unchanged is left out: a since-retired branch can't be named.
+            branchId:
+              value.branchId && value.branchId !== payment.branchId
+                ? value.branchId
+                : undefined,
             reason,
           })
       toast.promise(pending, {
@@ -194,6 +202,35 @@ function CorrectPaymentSession({
                         </SelectContent>
                       </Select>
                       <FieldError errors={field.state.meta.errors} />
+                    </Field>
+                  )}
+                </form.Field>
+                <form.Field name="branchId">
+                  {(field: any) => (
+                    <Field>
+                      <Label htmlFor={field.name}>Taken at</Label>
+                      <AsyncCombobox<Location>
+                        id={field.name}
+                        endpoint="/locations"
+                        queryKey="taken-at-branch"
+                        searchField="name"
+                        filters={ORDER_RECEIVING_FILTERS}
+                        toOption={(location) => ({
+                          value: location.id,
+                          label: location.name,
+                        })}
+                        getValueLabel={(id) =>
+                          id === payment.branchId
+                            ? (payment.branchName ?? null)
+                            : null
+                        }
+                        value={field.state.value || null}
+                        onValueChange={(id) =>
+                          field.handleChange(id ?? payment.branchId ?? '')
+                        }
+                        placeholder="Select a branch..."
+                        emptyMessage="No active branches found."
+                      />
                     </Field>
                   )}
                 </form.Field>

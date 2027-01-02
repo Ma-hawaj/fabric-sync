@@ -306,7 +306,7 @@ export function LogRepairDialog({
     toast.promise(pending, {
       loading: 'Logging repair...',
       success: 'Repair logged.',
-      // Refusals say what is wrong: no pieces left, not collected yet.
+      // Refusals say what is wrong: no pieces left, not collected yet, branch closed.
       error: (error) =>
         error instanceof ApiError &&
         (error.status === 400 || error.status === 409)

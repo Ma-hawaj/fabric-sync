@@ -95,6 +95,10 @@ Later changes are ordinary migrations on top of the baseline:
    instead of an order (exactly one of `order_id`/`product_item_id`), adds the
    `repair_garments` view that resolves both kinds, and replaces
    `lock_order_invoice()` to match.
+8. `0008_branch_closing.sql` adds the branch on payments, refunds and payment
+   corrections (earlier rows take their invoice's; a trigger fills it for writers
+   that name none), `branch.require_opening`, and the opening cash, expense and
+   closing tables. See `docs/branch-closing.md`.
 
 The core schema also holds the stock ledger: `stock_movements` (one
 append-only table for materials and products: signed change, resulting balance,

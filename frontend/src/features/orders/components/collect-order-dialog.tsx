@@ -1,3 +1,4 @@
+import * as React from 'react'
 import { toast } from 'sonner'
 import {
   Dialog,
@@ -8,6 +9,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import {
+  TakenAtField,
+  useTakenAt,
+} from '@/features/branch-closing/components/taken-at-field'
+import { branchDayMessage } from '@/features/branch-closing/lib/branch-day'
 import { ApiError } from '@/lib/api'
 import { CURRENCY } from '@/lib/currency'
 import { SplitPaymentFields } from '@/features/invoices/components/split-payment-fields'
@@ -33,6 +39,8 @@ export function CollectOrderDialog({
   // Starts with the whole remaining balance — staff collecting the last order
   // usually settle everything, and a partial pickup just edits it down.
   const payments = useSplitPayments(order?.id, order?.invoiceBalanceDue ?? 0)
+  const takenAt = useTakenAt()
+  React.useEffect(() => takenAt.reset(), [order?.id])
 
   const canConfirm = order && payments.valid && !collectOrder.isPending
 
@@ -42,6 +50,7 @@ export function CollectOrderDialog({
     const pending = collectOrder.mutateAsync({
       orderId: order.id,
       payments: payments.payments,
+      branchId: payments.total > 0 ? takenAt.branchId : null,
     })
     toast.promise(pending, {
       loading: 'Marking order collected...',
@@ -50,9 +59,10 @@ export function CollectOrderDialog({
           ? 'Order marked collected and payment recorded.'
           : 'Order marked collected.',
       error: (error) =>
-        error instanceof ApiError && error.status === 400
+        branchDayMessage(error) ??
+        (error instanceof ApiError && error.status === 400
           ? error.message
-          : 'Could not update this order. Please try again.',
+          : 'Could not update this order. Please try again.'),
     })
 
     try {
@@ -108,6 +118,9 @@ export function CollectOrderDialog({
               payments={payments}
               disabled={collectOrder.isPending}
             />
+            {payments.total > 0 && (
+              <TakenAtField id="pickup-taken-at" takenAt={takenAt} />
+            )}
 
             <p className="text-sm text-muted-foreground">
               {order.invoiceBalanceDue > 0

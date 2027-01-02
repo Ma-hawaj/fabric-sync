@@ -7,15 +7,17 @@ export type PaymentCorrectionMode = 'edit' | 'remove'
 export interface CorrectPaymentFormValues {
   amount: NumberInput
   paymentType: PaymentType | ''
+  branchId: string
   reason: string
 }
 
 export function createCorrectPaymentForm(
-  payment: Pick<InvoicePayment, 'amount' | 'paymentType'>,
+  payment: Pick<InvoicePayment, 'amount' | 'paymentType' | 'branchId'>,
 ): CorrectPaymentFormValues {
   return {
     amount: payment.amount,
     paymentType: payment.paymentType ?? '',
+    branchId: payment.branchId ?? '',
     reason: '',
   }
 }
@@ -25,13 +27,14 @@ export function createCorrectPaymentForm(
 // same rule, so this is the early, inline refusal.
 export function correctPaymentSchema(
   mode: PaymentCorrectionMode,
-  original: Pick<InvoicePayment, 'amount' | 'paymentType'>,
+  original: Pick<InvoicePayment, 'amount' | 'paymentType' | 'branchId'>,
   maxAmount: number,
 ) {
   return z
     .object({
       amount: z.union([z.number(), z.literal('')]),
       paymentType: z.string(),
+      branchId: z.string(),
       reason: z.string(),
     })
     .superRefine((value, ctx) => {
@@ -82,11 +85,12 @@ export function correctPaymentSchema(
       if (
         value.amount !== '' &&
         Math.abs(value.amount - original.amount) < 1e-9 &&
-        value.paymentType === (original.paymentType ?? '')
+        value.paymentType === (original.paymentType ?? '') &&
+        value.branchId === (original.branchId ?? '')
       ) {
         ctx.addIssue({
           code: 'custom',
-          message: 'Change the amount or the method.',
+          message: 'Change the amount, the method or the branch.',
           path: ['amount'],
         })
       }

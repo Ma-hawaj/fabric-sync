@@ -7,14 +7,18 @@ interface CollectOrderInput {
   orderId: string
   /** Taken at this pickup, one per method used; empty collects with no money. */
   payments: CollectionPayment[]
+  /** Whose drawer it all went into; null means the invoice's branch. */
+  branchId: string | null
 }
 
 async function collectOrder({
   orderId,
   payments,
+  branchId,
 }: CollectOrderInput): Promise<Order> {
   const { data } = await apiClient.post<Order>(`/orders/${orderId}/collect`, {
     payments,
+    branchId,
   })
   return data
 }

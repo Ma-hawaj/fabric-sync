@@ -7,6 +7,8 @@ interface CollectInvoiceInput {
   invoiceId: string
   /** One per method used, adding up to the balance; empty when nothing is owed. */
   payments: CollectionPayment[]
+  /** Whose drawer it all went into; null means the invoice's branch. */
+  branchId: string | null
 }
 
 interface CollectedInvoice {
@@ -21,10 +23,11 @@ interface CollectedInvoice {
 async function collectInvoice({
   invoiceId,
   payments,
+  branchId,
 }: CollectInvoiceInput): Promise<CollectedInvoice> {
   const { data } = await apiClient.post<CollectedInvoice>(
     `/invoices/${invoiceId}/collect`,
-    { payments },
+    { payments, branchId },
   )
   return data
 }

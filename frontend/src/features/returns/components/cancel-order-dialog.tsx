@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useForm } from '@tanstack/react-form'
 import { toast } from 'sonner'
+import { useTakenAt } from '@/features/branch-closing/components/taken-at-field'
 import { Button } from '@/components/ui/button'
 import { CURRENCY } from '@/lib/currency'
 import {
@@ -34,6 +35,7 @@ export function CancelOrderDialog({
   const [context] = useState(liveContext)
   const mutation = useCancelOrder(context.order.orderId)
   const limit = cancellationValue(context)
+  const refundedAt = useTakenAt()
   const form = useForm({
     defaultValues: createCancellationForm(),
     validators: { onSubmit: cancellationSchema(context) },
@@ -51,6 +53,7 @@ export function CancelOrderDialog({
         workChargeConfirmed: value.workChargeConfirmed,
         unusedMaterialConfirmed: value.unusedMaterialConfirmed,
         refund: buildRefundPlan(context.invoice, due, value),
+        branchId: refundedAt.branchId,
       })
       toast.promise(pending, {
         loading: 'Cancelling order...',
@@ -185,6 +188,7 @@ export function CancelOrderDialog({
                       form={form}
                       context={context.invoice}
                       due={summary.refundDue}
+                      refundedAt={refundedAt}
                     />
                   </>
                 )

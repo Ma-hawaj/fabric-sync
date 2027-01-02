@@ -6,6 +6,8 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { TakenAtField } from '@/features/branch-closing/components/taken-at-field'
+import type { TakenAt } from '@/features/branch-closing/components/taken-at-field'
 import type { AnyFormApi } from '@/components/form/fields'
 import type { ReturnContext } from '../types/returns'
 import { refundAllocation } from '../lib/refund-plan'
@@ -21,10 +23,12 @@ export function RefundFields({
   form,
   context,
   due,
+  refundedAt,
 }: {
   form: AnyFormApi
   context: ReturnContext
   due: number
+  refundedAt: TakenAt
 }) {
   if (due <= 0)
     return (
@@ -136,6 +140,13 @@ export function RefundFields({
                     </Field>
                   )}
                 </form.Field>
+              )}
+              {allocation.cash > 0 && (
+                <TakenAtField
+                  id="refund-taken-at"
+                  takenAt={refundedAt}
+                  label="Refunded at"
+                />
               )}
               {allocation.gifts.map((gift) => (
                 <p key={gift.id} className="text-sm">

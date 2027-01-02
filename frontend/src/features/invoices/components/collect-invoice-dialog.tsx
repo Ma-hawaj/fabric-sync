@@ -1,3 +1,4 @@
+import * as React from 'react'
 import { toast } from 'sonner'
 import {
   Dialog,
@@ -8,6 +9,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
+import {
+  TakenAtField,
+  useTakenAt,
+} from '@/features/branch-closing/components/taken-at-field'
+import { branchDayMessage } from '@/features/branch-closing/lib/branch-day'
 import { ApiError } from '@/lib/api'
 import { CURRENCY } from '@/lib/currency'
 import { useCollectInvoice } from '../hooks/use-collect-invoice'
@@ -31,6 +37,8 @@ export function CollectInvoiceDialog({
 }: CollectInvoiceDialogProps) {
   const collectInvoice = useCollectInvoice()
   const payments = useSplitPayments(invoice?.id, invoice?.balanceDue ?? 0)
+  const takenAt = useTakenAt()
+  React.useEffect(() => takenAt.reset(), [invoice?.id])
 
   // No money changes hands when nothing is left to pay. Otherwise this settles
   // the invoice, so the payments have to cover the whole balance.
@@ -46,6 +54,7 @@ export function CollectInvoiceDialog({
     const pending = collectInvoice.mutateAsync({
       invoiceId: invoice.id,
       payments: needsPayment ? payments.payments : [],
+      branchId: needsPayment ? takenAt.branchId : null,
     })
     toast.promise(pending, {
       loading: 'Marking invoice collected...',
@@ -53,9 +62,10 @@ export function CollectInvoiceDialog({
         ? 'Invoice marked collected and settled.'
         : 'Invoice marked collected.',
       error: (error) =>
-        error instanceof ApiError && error.status === 400
+        branchDayMessage(error) ??
+        (error instanceof ApiError && error.status === 400
           ? error.message
-          : 'Could not update this invoice. Please try again.',
+          : 'Could not update this invoice. Please try again.'),
     })
 
     try {
@@ -130,6 +140,9 @@ export function CollectInvoiceDialog({
               payments={payments}
               disabled={collectInvoice.isPending}
             />
+            {payments.total > 0 && (
+              <TakenAtField id="invoice-taken-at" takenAt={takenAt} />
+            )}
 
             <DialogFooter>
               <Button

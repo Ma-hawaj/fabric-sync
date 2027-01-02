@@ -87,4 +87,6 @@ export type InvoiceHistoryEntry =
       amountAfter: number | null
       paymentTypeBefore: string | null
       paymentTypeAfter: string | null
+      branchBefore?: string | null
+      branchAfter?: string | null
     }

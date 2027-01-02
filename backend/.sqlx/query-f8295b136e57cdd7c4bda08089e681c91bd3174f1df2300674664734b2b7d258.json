@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT r.id, r.reason, r.amount::float8 AS \"amount!\", r.payment_type,\n               g.code AS \"gift_card_code?\", r.created_at, r.created_by, r.adjustment_id\n        FROM invoice_refunds r LEFT JOIN gift_cards g ON g.id = r.gift_card_id\n        WHERE r.invoice_id = $1 ORDER BY r.created_at, r.id\n        ",
+  "query": "\n        SELECT r.id, r.reason, r.amount::float8 AS \"amount!\", r.payment_type,\n               g.code AS \"gift_card_code?\", b.name AS \"branch_name?\",\n               r.created_at, r.created_by, r.adjustment_id\n        FROM invoice_refunds r LEFT JOIN gift_cards g ON g.id = r.gift_card_id\n        LEFT JOIN branch b ON b.id = r.branch_id\n        WHERE r.invoice_id = $1 ORDER BY r.created_at, r.id\n        ",
   "describe": {
     "columns": [
       {
@@ -30,16 +30,21 @@
       },
       {
         "ordinal": 5,
+        "name": "branch_name?",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
         "name": "created_at",
         "type_info": "Timestamptz"
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "created_by",
         "type_info": "Text"
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "adjustment_id",
         "type_info": "Uuid"
       }
@@ -57,8 +62,9 @@
       false,
       false,
       false,
+      false,
       true
     ]
   },
-  "hash": "eae20153124ddeb3227ce2762fc9ebd1413d0d4586d4a0fa31f4c1a1a2c8eeb2"
+  "hash": "f8295b136e57cdd7c4bda08089e681c91bd3174f1df2300674664734b2b7d258"
 }

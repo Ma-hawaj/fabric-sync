@@ -1,0 +1,77 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT id, counts AS \"counts!: Json<Counts>\",\n               comparison AS \"comparison!: Json<Comparison>\",\n               figures AS \"figures!: Json<Figures>\",\n               late, closed_at, closed_by, reopened_at, reopened_by, reopen_reason\n        FROM branch_day_closures\n        WHERE branch_id = $1 AND business_date = $2\n        ORDER BY closed_at, id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "counts!: Json<Counts>",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 2,
+        "name": "comparison!: Json<Comparison>",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 3,
+        "name": "figures!: Json<Figures>",
+        "type_info": "Jsonb"
+      },
+      {
+        "ordinal": 4,
+        "name": "late",
+        "type_info": "Bool"
+      },
+      {
+        "ordinal": 5,
+        "name": "closed_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 6,
+        "name": "closed_by",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 7,
+        "name": "reopened_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 8,
+        "name": "reopened_by",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 9,
+        "name": "reopen_reason",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "c130709480fd1687ba7e86f0124e930c3e21da55e06b7db5b8db9c1ea8abeb80"
+}

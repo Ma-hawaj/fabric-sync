@@ -46,6 +46,7 @@ export function InvoicePaymentHistory({
       date: payment.paidAt,
       method: payment.paymentType ?? '—',
       amount: payment.amount,
+      branch: payment.branchName,
       orderId: payment.orderId,
       description: 'Invoice payment',
       recordedBy: payment.recordedBy,
@@ -59,6 +60,7 @@ export function InvoicePaymentHistory({
         ? `Gift card ${refund.giftCardCode}`
         : refund.paymentType,
       amount: -refund.amount,
+      branch: refund.branchName,
       orderId: null,
       description: refund.reason,
       recordedBy: refund.createdBy,
@@ -76,6 +78,7 @@ export function InvoicePaymentHistory({
             <TableHead>Date</TableHead>
             <TableHead>Type</TableHead>
             <TableHead>Method</TableHead>
+            <TableHead>Branch</TableHead>
             <TableHead>Details</TableHead>
             <TableHead>Recorded by</TableHead>
             <TableHead className="text-end">Amount</TableHead>
@@ -90,7 +93,7 @@ export function InvoicePaymentHistory({
           {transactions.length === 0 && (
             <TableRow>
               <TableCell
-                colSpan={correctable ? 7 : 6}
+                colSpan={correctable ? 8 : 7}
                 className="text-muted-foreground"
               >
                 No payments or refunds recorded.
@@ -112,6 +115,7 @@ export function InvoicePaymentHistory({
               </TableCell>
               <TableCell>{transaction.type}</TableCell>
               <TableCell className="capitalize">{transaction.method}</TableCell>
+              <TableCell>{transaction.branch ?? '—'}</TableCell>
               <TableCell>
                 {transaction.orderId ? (
                   <Link

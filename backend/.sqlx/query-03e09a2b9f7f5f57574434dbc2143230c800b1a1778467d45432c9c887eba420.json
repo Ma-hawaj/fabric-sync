@@ -1,0 +1,53 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT o.id, o.amount::float8 AS \"amount!\", o.notes, o.supersedes_id,\n               o.recorded_at, o.recorded_by\n        FROM branch_cash_openings o\n        WHERE o.branch_id = $1 AND o.business_date = $2\n          AND NOT EXISTS (SELECT 1 FROM branch_cash_openings n WHERE n.supersedes_id = o.id)\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 1,
+        "name": "amount!",
+        "type_info": "Float8"
+      },
+      {
+        "ordinal": 2,
+        "name": "notes",
+        "type_info": "Text"
+      },
+      {
+        "ordinal": 3,
+        "name": "supersedes_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 4,
+        "name": "recorded_at",
+        "type_info": "Timestamptz"
+      },
+      {
+        "ordinal": 5,
+        "name": "recorded_by",
+        "type_info": "Text"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "03e09a2b9f7f5f57574434dbc2143230c800b1a1778467d45432c9c887eba420"
+}

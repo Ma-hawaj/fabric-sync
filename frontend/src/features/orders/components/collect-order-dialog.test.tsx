@@ -1,7 +1,9 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CollectInvoiceDialog } from '@/features/invoices/components/collect-invoice-dialog'
 import { CollectOrderDialog } from './collect-order-dialog'
+import type { ReactElement } from 'react'
 import type { Invoice } from '@/features/invoices/types/invoices'
 import type { Order } from '../types/orders'
 
@@ -39,6 +41,14 @@ const invoice = {
   collected: false,
 } as unknown as Invoice
 
+function show(dialog: ReactElement) {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      {dialog}
+    </QueryClientProvider>,
+  )
+}
+
 function choose(index: number, name: string) {
   fireEvent.click(screen.getAllByRole('combobox')[index])
   const option = screen.getByRole('option', { name })
@@ -57,7 +67,7 @@ afterEach(() => {
 
 describe('collecting with several payment methods', () => {
   it('sends one payment per method for an order', () => {
-    render(<CollectOrderDialog order={order} onOpenChange={vi.fn()} />)
+    show(<CollectOrderDialog order={order} onOpenChange={vi.fn()} />)
     choose(0, 'Cash')
     fireEvent.click(screen.getByRole('button', { name: 'Add Payment Method' }))
     type(/^Amount 2/, '20')
@@ -70,21 +80,23 @@ describe('collecting with several payment methods', () => {
         { amount: 30, paymentType: 'cash' },
         { amount: 20, paymentType: 'card' },
       ],
+      branchId: null,
     })
   })
 
   it('still collects an order with no payment', () => {
-    render(<CollectOrderDialog order={order} onOpenChange={vi.fn()} />)
+    show(<CollectOrderDialog order={order} onOpenChange={vi.fn()} />)
     type(/^Amount/, '')
     fireEvent.click(confirmButton())
     expect(collectOrder).toHaveBeenCalledWith({
       orderId: 'order-1',
       payments: [],
+      branchId: null,
     })
   })
 
   it('needs the whole balance covered to collect an invoice', () => {
-    render(<CollectInvoiceDialog invoice={invoice} onOpenChange={vi.fn()} />)
+    show(<CollectInvoiceDialog invoice={invoice} onOpenChange={vi.fn()} />)
     choose(0, 'Cash')
     type(/^Amount/, '30')
     expect(screen.getByText('Still to pay')).toBeTruthy()
@@ -98,6 +110,7 @@ describe('collecting with several payment methods', () => {
         { amount: 30, paymentType: 'cash' },
         { amount: 20, paymentType: 'benefit' },
       ],
+      branchId: null,
     })
   })
 })

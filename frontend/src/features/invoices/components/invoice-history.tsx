@@ -132,6 +132,11 @@ function CorrectionEntry({
           </span>
         </>
       )}
+      {entry.branchAfter && entry.branchAfter !== entry.branchBefore && (
+        <p>
+          Moved from {entry.branchBefore ?? 'no branch'} to {entry.branchAfter}
+        </p>
+      )}
       <p className="text-xs text-muted-foreground">Reason: {entry.reason}</p>
     </div>
   )

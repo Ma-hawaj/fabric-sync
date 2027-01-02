@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        UPDATE invoice_payments\n        SET amount = $2::float8, payment_type = $3\n        WHERE id = $1\n        RETURNING id, amount::float8 AS \"amount!\", payment_type, paid_at, order_id, recorded_by\n        ",
+  "query": "\n        SELECT id, amount::float8 AS \"amount!\", payment_type, paid_at, order_id, recorded_by,\n               branch_id, (SELECT b.name FROM branch b WHERE b.id = invoice_payments.branch_id) AS \"branch_name?\"\n        FROM invoice_payments\n        WHERE invoice_id = $1\n        ORDER BY paid_at, id\n        ",
   "describe": {
     "columns": [
       {
@@ -32,13 +32,21 @@
         "ordinal": 5,
         "name": "recorded_by",
         "type_info": "Text"
+      },
+      {
+        "ordinal": 6,
+        "name": "branch_id",
+        "type_info": "Uuid"
+      },
+      {
+        "ordinal": 7,
+        "name": "branch_name?",
+        "type_info": "Text"
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Float8",
-        "Text"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -47,8 +55,10 @@
       true,
       false,
       true,
-      true
+      true,
+      true,
+      null
     ]
   },
-  "hash": "e61db08cc4381c89c46fee6be594878d356c349ea1e13c8cdc0bfbd3b20a53fb"
+  "hash": "146fe6a327b1c01f99a0fcb1dda28e1464647d77a9a2278c72330a8f456e9298"
 }
