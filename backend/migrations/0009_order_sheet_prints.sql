@@ -43,7 +43,17 @@ CREATE TABLE order_sheet_prints (
     sheet_version TEXT NOT NULL,
     -- NULL for an order that was here before prints were recorded.
     printed_at TIMESTAMPTZ,
-    printed_by TEXT
+    printed_by TEXT,
+    -- Staff deciding that an order changed since this print needs no new sheet.
+    -- Kept beside the print, not as one: nothing came out of the printer. It
+    -- covers only the version it was given for, so a later change asks for a new
+    -- sheet again, and printing clears it.
+    dismissed_version TEXT,
+    dismissed_at TIMESTAMPTZ,
+    dismissed_by TEXT,
+    CONSTRAINT order_sheet_prints_dismissal_check CHECK (
+        num_nonnulls(dismissed_version, dismissed_at, dismissed_by) IN (0, 3)
+    )
 );
 
 -- Records an order's sheet as printed, at an unknown time, whether or not work
