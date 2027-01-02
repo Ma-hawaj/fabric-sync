@@ -8,6 +8,7 @@ import { preservesOriginalOrderPricing } from './garment-pricing'
 import type { MeasurementDraft } from '@/features/customers/types/measurement-form'
 import { MEASUREMENT_TYPES } from '@/features/customers/types/measurement-form'
 import { computeDraftTotals } from './invoice-pricing'
+import { hasOrders } from './has-orders'
 
 // A blank string means "not entered yet" — mirrors NumberInput in
 // types/invoice-form.ts.
@@ -306,31 +307,20 @@ const paymentDraftSchema = z
     }
   })
 
+function targetDateError(value: string): string | null {
+  if (Number.isNaN(Date.parse(value))) return 'Enter a valid date.'
+  const [year, month, day] = value.split('-').map(Number)
+  const today = new Date()
+  today.setHours(0, 0, 0, 0)
+  return new Date(year, month - 1, day) > today
+    ? null
+    : 'The target date must be in the future.'
+}
+
 /** Validate invoice lines and cross-field tender limits before submitting a draft. */
 export const invoiceFormSchema = z
   .object({
-    // The promised delivery date, if one was promised at all. Blank means
-    // no committed pickup; the invoice's own date is server-set and never
-    // validated here. The picker only writes valid ISO dates, so this
-    // just guards against a malformed string.
-    targetDate: z
-      .string()
-      .refine((value) => value === '' || !Number.isNaN(Date.parse(value)), {
-        message: 'Enter a valid date.',
-      })
-      .refine(
-        (value) => {
-          if (value === '') return true
-          const [year, month, day] = value.split('-').map(Number)
-          const chosen = new Date(year, month - 1, day)
-          const today = new Date()
-          today.setHours(0, 0, 0, 0)
-          return chosen > today
-        },
-        {
-          message: 'The target date must be in the future.',
-        },
-      ),
+    targetDate: z.string(),
     receivingBranch: z.string(),
     issuingBranch: z.string().min(1, 'Pick the issuing branch.'),
     expectedVatRate: z
@@ -433,9 +423,25 @@ export const invoiceFormSchema = z
       }
     }
 
-    // A pickup invoice has to say where the customer collects the order;
-    // delivery uses the customer's address and leaves this branch blank.
-    if (value.collectionMethod === 'pickup' && !value.receivingBranch.trim()) {
+    const tailoring = hasOrders(value)
+
+    // The promised date, if one was promised at all: blank means no committed
+    // pickup. Both it and the collection branch below are hidden, and not
+    // saved, on a sale without orders.
+    if (tailoring && value.targetDate) {
+      const message = targetDateError(value.targetDate)
+      if (message) {
+        ctx.addIssue({ code: 'custom', message, path: ['targetDate'] })
+      }
+    }
+
+    // A pickup order has to say where the customer collects it; delivery
+    // uses the customer's address and leaves this branch blank.
+    if (
+      tailoring &&
+      value.collectionMethod === 'pickup' &&
+      !value.receivingBranch.trim()
+    ) {
       ctx.addIssue({
         code: 'custom',
         message: 'Pick the collection branch.',
@@ -474,9 +480,6 @@ export const invoiceFormSchema = z
         path: ['targetDate'],
       })
     }
-    const hasOrders = value.customers.some(
-      (customer) => customer.orders.length > 0,
-    )
     value.packages.forEach((item, index) => {
       item.products.forEach((product, productIndex) => {
         if (product.branchId) return
@@ -542,7 +545,7 @@ export const invoiceFormSchema = z
     })
 
     if (
-      !hasOrders &&
+      !tailoring &&
       !value.packages.length &&
       !value.products.length &&
       !value.giftCards.length &&

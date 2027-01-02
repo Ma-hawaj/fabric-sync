@@ -1,5 +1,6 @@
 import { ordersForSaving } from './order-materials'
 import { measurementPayload } from '@/features/customers/hooks/use-create-customer'
+import { hasOrders } from './has-orders'
 import { packageChoices } from './invoice-packages'
 import type {
   GiftCardRedemptionDraft,
@@ -130,10 +131,10 @@ export function invoicePayload(values: InvoiceFormValues) {
       values.collectionMethod === 'delivery' && values.deliveryCharge !== ''
         ? values.deliveryCharge
         : null,
-    targetDate: values.targetDate || null,
+    targetDate: (hasOrders(values) && values.targetDate) || null,
     collectionMethod: values.collectionMethod,
     branchId:
-      values.collectionMethod === 'pickup'
+      values.collectionMethod === 'pickup' && hasOrders(values)
         ? values.receivingBranch || null
         : null,
     issuingBranchId: values.issuingBranch || null,

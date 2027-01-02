@@ -32,6 +32,8 @@ import {
   ISSUING_BRANCH_FILTERS,
   ORDER_RECEIVING_FILTERS,
 } from '@/features/locations/lib/location-filters'
+import { useFullPayment } from '../../hooks/use-full-payment'
+import { hasOrders } from '../../lib/has-orders'
 import { useInvoiceLocationDefault } from '../../hooks/use-invoice-location-default'
 import type { Material } from '../../types/materials'
 import type { Product } from '@/features/products/types/product'
@@ -120,8 +122,14 @@ export function InvoiceSummary({
   const hasUrgentOrders = values.customers.some((customer) =>
     customer.orders.some((order) => order.isUrgent),
   )
-  const hasOrders = values.customers.some(
-    (customer) => customer.orders.length > 0,
+  const tailoring = hasOrders(values)
+  // A sale with nothing to make is normally paid in full on the spot.
+  useFullPayment(
+    form,
+    values.payments,
+    totals && !paymentsLocked && !tailoring
+      ? totals.total - totals.redeemed
+      : null,
   )
 
   return (
@@ -207,7 +215,7 @@ export function InvoiceSummary({
               </span>
             </div>
           ))}
-          {!hasOrders &&
+          {!tailoring &&
             !values.packages.length &&
             !values.products.length &&
             !values.materials.length &&
@@ -381,7 +389,7 @@ export function InvoiceSummary({
                 before saving.
               </p>
             )}
-          {values.collectionMethod === 'pickup' ? (
+          {values.collectionMethod === 'pickup' && tailoring && (
             <form.Field name={'receivingBranch' as never}>
               {(field: any) => (
                 <Field data-invalid={field.state.meta.errors.length > 0}>
@@ -413,23 +421,28 @@ export function InvoiceSummary({
                 </Field>
               )}
             </form.Field>
-          ) : (
+          )}
+          {values.collectionMethod === 'delivery' && (
             <p className="text-xs text-muted-foreground">
               Delivery uses the customer’s address.
             </p>
           )}
-          <DateField
-            form={form}
-            name="targetDate"
-            label={
-              hasUrgentOrders
-                ? 'Target Date (required)'
-                : 'Target Date (optional)'
-            }
-            placeholder={
-              hasUrgentOrders ? 'Pick a target date' : 'No target date promised'
-            }
-          />
+          {tailoring && (
+            <DateField
+              form={form}
+              name="targetDate"
+              label={
+                hasUrgentOrders
+                  ? 'Target Date (required)'
+                  : 'Target Date (optional)'
+              }
+              placeholder={
+                hasUrgentOrders
+                  ? 'Pick a target date'
+                  : 'No target date promised'
+              }
+            />
+          )}
         </section>
       }
 

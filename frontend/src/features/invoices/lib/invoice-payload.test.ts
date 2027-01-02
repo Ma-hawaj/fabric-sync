@@ -39,6 +39,20 @@ describe('invoice material payload', () => {
     })
     expect(invoicePayload(values)).not.toHaveProperty('deliveryAddress')
   })
+  it('sends no collection branch or target date without orders', () => {
+    const values = createEmptyInvoiceForm()
+    values.receivingBranch = 'pickup'
+    values.targetDate = '2030-01-01'
+    expect(invoicePayload(values)).toMatchObject({
+      branchId: 'pickup',
+      targetDate: '2030-01-01',
+    })
+    values.customers = []
+    expect(invoicePayload(values)).toMatchObject({
+      branchId: null,
+      targetDate: null,
+    })
+  })
   it('saves customer addresses, collection, and urgency and clears a regular surcharge', () => {
     const values = createEmptyInvoiceForm()
     values.customers[0].orders[0].isUrgent = true

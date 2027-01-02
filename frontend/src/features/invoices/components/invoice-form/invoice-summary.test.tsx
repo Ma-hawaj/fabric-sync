@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, fireEvent, within } from '@testing-library/react'
+import {
+  render,
+  screen,
+  fireEvent,
+  waitFor,
+  within,
+} from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { useForm } from '@tanstack/react-form'
 import type { Customer } from '@/features/customers/types/customers'
@@ -147,6 +153,50 @@ describe('InvoiceSummary', () => {
     expect(
       paymentSection.queryByRole('button', { name: 'Record payment' }),
     ).toBeNull()
+  })
+
+  it('asks for a collection branch and target date only when there are orders', () => {
+    const { unmount } = render(
+      <Harness
+        defaultValues={baseValues({ products: [productLine(1, 50)] })}
+      />,
+    )
+    expect(screen.queryByLabelText('Collection branch')).toBeNull()
+    expect(screen.queryByText(/target date/i)).toBeNull()
+    unmount()
+
+    render(
+      <Harness
+        defaultValues={baseValues({ customers: [customerWithOrder(90)] })}
+      />,
+    )
+    expect(screen.getByLabelText('Collection branch')).toBeTruthy()
+    expect(screen.getByText(/target date/i)).toBeTruthy()
+    expect(screen.getByLabelText<HTMLInputElement>('Amount').value).toBe('')
+  })
+
+  it('fills in the full amount on a sale without orders until staff change it', async () => {
+    render(
+      <Harness
+        defaultValues={baseValues({ products: [productLine(1, 50)] })}
+      />,
+    )
+    const amount = () => screen.getByLabelText<HTMLInputElement>('Amount')
+    await waitFor(() => expect(amount().value).toBe('50'))
+    expect(rowValue('Balance due')).toContain('0.00')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Add discount' }))
+    fireEvent.change(screen.getByLabelText('Discount'), {
+      target: { value: '5' },
+    })
+    await waitFor(() => expect(amount().value).toBe('45'))
+
+    fireEvent.change(amount(), { target: { value: '30' } })
+    expect(amount().value).toBe('30')
+    fireEvent.change(screen.getByLabelText('Discount'), {
+      target: { value: '10' },
+    })
+    expect(amount().value).toBe('30')
   })
 
   it('replaces blank payment fields with a note when nothing is owed', () => {
@@ -546,7 +596,9 @@ describe('InvoiceSummary', () => {
     expect(rowValue('Gift-card value already taxed')).toBe(`${CURRENCY} 55.00`)
     expect(rowValue('Taxable amount')).toBe(`${CURRENCY} 70.00`)
     expect(rowValue('VAT (10%)')).toBe(`${CURRENCY} 7.00`)
-    expect(rowValue('Balance due')).toBe(`${CURRENCY} 22.00`)
+    // The rest is assumed to be paid on the spot.
+    expect(screen.getByLabelText<HTMLInputElement>('Amount').value).toBe('22')
+    expect(rowValue('Balance due')).toBe(`${CURRENCY} 0.00`)
   })
 
   it('never redeems more than the invoice total', () => {

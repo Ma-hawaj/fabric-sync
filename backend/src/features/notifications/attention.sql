@@ -35,7 +35,8 @@ WITH current_requests AS NOT MATERIALIZED (
     FROM current_requests request
     JOIN invoices i ON i.id = request.invoice_id
     JOIN invoice_readiness readiness ON readiness.invoice_id = i.id
-    LEFT JOIN branch b ON b.id = i.branch_id
+    -- A sale without orders has no collection branch, so name the issuing one.
+    LEFT JOIN branch b ON b.id = COALESCE(i.branch_id, i.issuing_branch_id)
     LEFT JOIN customers_by_invoice c ON c.invoice_id = i.id
     WHERE request.kind IN ('invoice', 'invoice_ready')
     UNION ALL
@@ -67,7 +68,7 @@ WITH current_requests AS NOT MATERIALIZED (
     LEFT JOIN LATERAL (
         SELECT i.id, i.invoice_number, b.name AS branch_name
         FROM invoice_items item JOIN invoices i ON i.id = item.invoice_id
-        LEFT JOIN branch b ON b.id = i.branch_id
+        LEFT JOIN branch b ON b.id = COALESCE(i.branch_id, i.issuing_branch_id)
         WHERE item.gift_card_id = gift_card_original_id(g.id) AND item.kind = 'gift_card'
         ORDER BY item.id LIMIT 1
     ) sale ON true

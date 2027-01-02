@@ -138,6 +138,24 @@ async fn attention_tracks_new_pickup_activity_on_an_imported_invoice(pool: PgPoo
 }
 
 #[sqlx::test]
+async fn attention_names_the_issuing_branch_without_a_collection_branch(pool: PgPool) {
+    let (invoice, _, _, pickup) = test_support::invoice(&pool, 1, false).await;
+    request(&pool, invoice, "invoice", None).await;
+    sqlx::query("UPDATE invoices SET branch_id=NULL,issuing_branch_id=$2 WHERE id=$1")
+        .bind(invoice)
+        .bind(pickup)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let name: String = sqlx::query_scalar("SELECT name FROM branch WHERE id=$1")
+        .bind(pickup)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(rows(&pool).await[0].branch_name.as_deref(), Some(&*name));
+}
+
+#[sqlx::test]
 async fn attention_does_not_reopen_delivered_invoices_for_related_data_edits(pool: PgPool) {
     let (first, first_orders, _, pickup) = test_support::invoice(&pool, 1, false).await;
     let sent = approved(&pool, first, "invoice_created", 0).await;

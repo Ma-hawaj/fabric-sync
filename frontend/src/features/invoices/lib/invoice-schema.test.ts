@@ -211,20 +211,34 @@ describe('invoiceFormSchema', () => {
     expect(issue?.path).toEqual(['issuingBranch'])
     expect(issue?.message).toMatch(/issuing branch/i)
   })
-  it('requires a collection branch for pickup only', () => {
+  it('requires a collection branch for orders collected by pickup only', () => {
     const line = {
-      products: [validProductLine()],
+      customers: [
+        {
+          ...createEmptyCustomer(),
+          existingCustomerId: 'cust-1',
+          measurement: validMeasurement(),
+          orders: [validOrder()],
+        },
+      ],
+      receivingBranch: '',
     }
-    const issue = firstErrorFor(values({ ...line, receivingBranch: '' }))
+    const issue = firstErrorFor(values(line))
     expect(issue?.path).toEqual(['receivingBranch'])
     expect(issue?.message).toMatch(/collection branch/i)
     expect(
       firstErrorFor(
+        values({ ...line, collectionMethod: 'delivery', deliveryCharge: 3 }),
+      ),
+    ).toBeNull()
+  })
+  it('ignores the collection branch and target date without orders', () => {
+    expect(
+      firstErrorFor(
         values({
-          ...line,
+          products: [validProductLine()],
           receivingBranch: '',
-          collectionMethod: 'delivery',
-          deliveryCharge: 3,
+          targetDate: '2020-01-01',
         }),
       ),
     ).toBeNull()
