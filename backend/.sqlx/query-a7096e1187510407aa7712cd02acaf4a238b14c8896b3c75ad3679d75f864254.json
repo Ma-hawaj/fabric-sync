@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE order_sheet_prints sheet\n        SET dismissed_version = dismissed.version,\n            dismissed_at = now(),\n            dismissed_by = $3\n        FROM unnest($1::bigint[], $2::text[]) AS dismissed(order_number, version)\n        JOIN orders o ON o.order_number = dismissed.order_number\n        JOIN invoices i ON i.id = o.invoice_id\n        WHERE sheet.order_number = o.order_number\n          AND order_sheet_version(o, i) = dismissed.version\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a7096e1187510407aa7712cd02acaf4a238b14c8896b3c75ad3679d75f864254"
+}

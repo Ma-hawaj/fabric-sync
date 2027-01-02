@@ -229,6 +229,7 @@ export function getOrderColumns(
         options: [
           { label: 'Not printed', value: 'not_printed' },
           { label: 'Changed since print', value: 'changed' },
+          { label: 'No reprint needed', value: 'dismissed' },
           { label: 'Printed', value: 'printed' },
         ],
       },

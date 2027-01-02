@@ -10,6 +10,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { PermissionGuard } from '@/components/permission-guard'
+import { useDismissSheetReprints } from '../hooks/use-dismiss-sheet-reprints'
+import type { DismissableOrder } from '../hooks/use-dismiss-sheet-reprints'
 import { useRecordSheetPrints } from '../hooks/use-record-sheet-prints'
 import {
   PRINT_TOAST,
@@ -44,7 +47,7 @@ export function OrderSheetDialogs() {
         if (!open && question) closeQuestion(question)
       }}
     >
-      <DialogContent>
+      <DialogContent className="sm:max-w-lg">
         {shown?.kind === 'confirm' && (
           <ConfirmPrinted
             key={shown.orders.map((order) => order.orderNumber).join()}
@@ -163,6 +166,15 @@ function WarnUnprinted({ question }: { question: Asked<'warn'> }) {
         >
           Continue Anyway
         </Button>
+        {order.sheetStatus === 'changed' && (
+          <DismissButton
+            orders={[order]}
+            onDismissed={() => {
+              answer(true)
+              closeQuestion(question)
+            }}
+          />
+        )}
         <PrintButton question={question} orders={[order]}>
           Print Now
         </PrintButton>
@@ -176,22 +188,52 @@ function OfferPrint({ question }: { question: Asked<'offer'> }) {
     <>
       <DialogHeader>
         <DialogTitle>
-          Print the order sheets for INV-{question.invoiceNumber}?
+          INV-{question.invoiceNumber} changed after its sheets were printed
         </DialogTitle>
         <DialogDescription>
-          {orderList(question.orders)}. The workshop needs these before it can
-          start. If you skip this, they wait in the To print list.
+          {orderList(question.orders)}. The workshop may be working from old
+          details. Choose Later to leave the reprint in the To print list.
         </DialogDescription>
       </DialogHeader>
       <DialogFooter>
-        <Button variant="outline" onClick={() => closeQuestion(question)}>
+        <Button variant="ghost" onClick={() => closeQuestion(question)}>
           Later
         </Button>
+        <DismissButton
+          orders={question.orders}
+          onDismissed={() => closeQuestion(question)}
+        />
         <PrintButton question={question} orders={question.orders}>
-          Print Sheets
+          Print Again
         </PrintButton>
       </DialogFooter>
     </>
+  )
+}
+
+/** For a change the workshop doesn't need on paper. */
+function DismissButton({
+  orders,
+  onDismissed,
+}: {
+  orders: DismissableOrder[]
+  onDismissed: () => void
+}) {
+  const { dismiss, isPending } = useDismissSheetReprints()
+  return (
+    <PermissionGuard method="POST" path="/orders/sheet-dismissals">
+      <Button
+        variant="outline"
+        disabled={isPending}
+        onClick={() =>
+          void dismiss(orders).then((done) => {
+            if (done) onDismissed()
+          })
+        }
+      >
+        No Reprint Needed
+      </Button>
+    </PermissionGuard>
   )
 }
 

@@ -89,10 +89,13 @@ const SPEC: ListSpec = ListSpec {
             CASE
                 WHEN sheet.order_number IS NULL THEN 'not_printed'
                 WHEN sheet.sheet_version = order_sheet_version(o, i) THEN 'printed'
+                WHEN sheet.dismissed_version = order_sheet_version(o, i) THEN 'dismissed'
                 ELSE 'changed'
             END AS sheet_status,
             sheet.printed_at AS sheet_printed_at,
             sheet.printed_by AS sheet_printed_by,
+            sheet.dismissed_at AS sheet_dismissed_at,
+            sheet.dismissed_by AS sheet_dismissed_by,
             o.production_branch_id AS production_location_id,
             prod.name AS production_location,
             CASE WHEN o.material_source = 'shop' THEN o.material_stock_branch_id END AS material_location_id,
@@ -276,7 +279,7 @@ const SPEC: ListSpec = ListSpec {
             ColumnDef::new("payment_method", ColumnKind::Text),
         ),
         ("stage", ColumnDef::new("current_stage", ColumnKind::Text)),
-        // `not_printed`, `changed` or `printed`.
+        // `not_printed`, `changed`, `dismissed` or `printed`.
         (
             "sheetStatus",
             ColumnDef::new("sheet_status", ColumnKind::Text),
@@ -323,7 +326,11 @@ pub async fn record_sheet_prints(
         ON CONFLICT (order_number) DO UPDATE
         SET sheet_version = EXCLUDED.sheet_version,
             printed_at = EXCLUDED.printed_at,
-            printed_by = EXCLUDED.printed_by
+            printed_by = EXCLUDED.printed_by,
+            -- Given for the sheet this one replaces.
+            dismissed_version = NULL,
+            dismissed_at = NULL,
+            dismissed_by = NULL
         "#,
         order_numbers,
         versions,
@@ -332,6 +339,36 @@ pub async fn record_sheet_prints(
     .execute(state.db())
     .await?;
     Ok(())
+}
+
+/// Records that these orders need no new sheet as they stand, and returns how
+/// many were recorded. An order never printed, or changed since the version
+/// given, is passed over.
+pub async fn dismiss_sheet_reprints(
+    tx: &mut sqlx::PgTransaction<'_>,
+    order_numbers: &[i64],
+    versions: &[String],
+    actor: &str,
+) -> Result<u64, sqlx::Error> {
+    let recorded = sqlx::query!(
+        r#"
+        UPDATE order_sheet_prints sheet
+        SET dismissed_version = dismissed.version,
+            dismissed_at = now(),
+            dismissed_by = $3
+        FROM unnest($1::bigint[], $2::text[]) AS dismissed(order_number, version)
+        JOIN orders o ON o.order_number = dismissed.order_number
+        JOIN invoices i ON i.id = o.invoice_id
+        WHERE sheet.order_number = o.order_number
+          AND order_sheet_version(o, i) = dismissed.version
+        "#,
+        order_numbers,
+        versions,
+        actor,
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(recorded.rows_affected())
 }
 
 /// Unpaginated production rows for one customer on one invoice. Match the

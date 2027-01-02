@@ -358,7 +358,7 @@ export function InvoiceForm({
               kind={editing ? 'invoice_updated' : 'invoice_created'}
               onClose={() => {
                 // A new invoice's sheets just wait in the To print list. An edit
-                // can leave the workshop with an old sheet, so that one asks.
+                // can leave the workshop with an old sheet, so that one checks.
                 if (savedInvoice && editing)
                   void offerInvoiceSheets(savedInvoice.id)
                 offerProductRepair()

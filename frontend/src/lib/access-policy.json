@@ -365,6 +365,11 @@
     "roles": ["sales", "production"]
   },
   {
+    "method": "POST",
+    "path": "/orders/sheet-dismissals",
+    "roles": ["sales", "production"]
+  },
+  {
     "method": "GET",
     "path": "/repairs",
     "roles": ["sales", "production"]

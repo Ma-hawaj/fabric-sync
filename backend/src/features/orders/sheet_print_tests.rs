@@ -9,7 +9,9 @@ use uuid::Uuid;
 use super::{
     document::render_order_sheets,
     service,
-    types::{OrderListItem, OrderSheets, RecordSheetPrintsInput},
+    types::{
+        DismissSheetReprintsInput, OrderListItem, OrderSheets, RecordSheetPrintsInput, SheetOrder,
+    },
 };
 
 async fn order(state: &AppState, id: Uuid) -> OrderListItem {
@@ -236,4 +238,71 @@ async fn renaming_the_fabric_outdates_the_sheet_but_a_new_price_or_picture_does_
     )
     .await;
     assert_eq!(status(&state, orders[0]).await, "changed");
+}
+
+async fn dismiss(state: &AppState, orders: &[&OrderListItem]) -> Result<(), AppError> {
+    let orders = orders
+        .iter()
+        .map(|order| SheetOrder {
+            order_number: order.order_number,
+            version: order.sheet_version.clone(),
+        })
+        .collect();
+    service::dismiss_sheet_reprints(state, DismissSheetReprintsInput { orders }, "foreman").await
+}
+
+#[sqlx::test]
+async fn a_dismissed_reprint_covers_only_the_change_staff_saw(db: PgPool) {
+    let (_, orders, _, _) = test_support::invoice(&db, 1, false).await;
+    let id = orders[0];
+    let state = test_support::state(db.clone(), None, None).await;
+    let sheets = render_order_sheets(&state, &orders).await.unwrap();
+    confirm(&state, sheets).await;
+
+    run(&db, "UPDATE orders SET collar='2' WHERE id=$1", id).await;
+    let seen = order(&state, id).await;
+    dismiss(&state, &[&seen]).await.unwrap();
+    let dismissed = order(&state, id).await;
+    assert_eq!(dismissed.sheet_status, "dismissed");
+    assert_eq!(dismissed.sheet_dismissed_by.as_deref(), Some("foreman"));
+    // Not passed off as a print.
+    assert_eq!(dismissed.sheet_printed_by.as_deref(), Some("printer"));
+    assert_eq!(dismissed.sheet_printed_at, seen.sheet_printed_at);
+
+    // Changed again: due again, and the earlier change can't be dismissed for it.
+    run(&db, "UPDATE orders SET collar='3' WHERE id=$1", id).await;
+    assert_eq!(status(&state, id).await, "changed");
+    let refused = dismiss(&state, &[&seen]).await.unwrap_err();
+    assert!(matches!(refused, AppError::Conflict(_)), "{refused:?}");
+    assert_eq!(status(&state, id).await, "changed");
+
+    // Paper of the new version replaces the dismissal: going back to the
+    // dismissed details needs a sheet like any other change.
+    let reprint = render_order_sheets(&state, &orders).await.unwrap();
+    confirm(&state, reprint).await;
+    let printed = order(&state, id).await;
+    assert_eq!(printed.sheet_status, "printed");
+    assert!(printed.sheet_dismissed_at.is_none());
+    run(&db, "UPDATE orders SET collar='2' WHERE id=$1", id).await;
+    assert_eq!(status(&state, id).await, "changed");
+}
+
+#[sqlx::test]
+async fn an_order_never_printed_cannot_be_dismissed(db: PgPool) {
+    let (_, orders, _, _) = test_support::invoice(&db, 2, false).await;
+    run(&db, "SELECT assume_order_sheets_printed($1)", orders[0]).await;
+    run(&db, "UPDATE orders SET collar='2' WHERE id=$1", orders[0]).await;
+    let state = test_support::state(db.clone(), None, None).await;
+    let changed = order(&state, orders[0]).await;
+    let never = order(&state, orders[1]).await;
+
+    // All or none.
+    let refused = dismiss(&state, &[&changed, &never]).await.unwrap_err();
+    assert!(matches!(refused, AppError::Conflict(_)), "{refused:?}");
+    assert_eq!(status(&state, orders[0]).await, "changed");
+    assert_eq!(status(&state, orders[1]).await, "not_printed");
+    assert!(matches!(
+        dismiss(&state, &[]).await.unwrap_err(),
+        AppError::BadRequest(_)
+    ));
 }

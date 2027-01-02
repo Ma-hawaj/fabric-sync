@@ -1607,6 +1607,8 @@ pub(super) fn services_order() -> crate::features::orders::types::OrderListItem 
         sheet_status: "not_printed".into(),
         sheet_printed_at: None,
         sheet_printed_by: None,
+        sheet_dismissed_at: None,
+        sheet_dismissed_by: None,
         production_location_id: None,
         production_location: None,
         production_location_inferred: false,

@@ -3,6 +3,7 @@ import { toApiSearchParams } from '@/lib/list-params'
 import { printHtmlDocument } from '@/lib/print-document'
 import type { ListResponse } from '@/hooks/use-list-query'
 import { presetFilters, presetSort } from '@/lib/table-presets'
+import type { ExtendedColumnFilter } from '@/types/data-table'
 import { TO_PRINT_PRESET } from './order-presets'
 import type { Order } from '../types/orders'
 
@@ -29,7 +30,7 @@ export interface SheetOrder {
 
 type SheetSubject = Pick<
   Order,
-  'id' | 'orderNumber' | 'sheetStatus' | 'status' | 'outcome'
+  'id' | 'orderNumber' | 'sheetStatus' | 'sheetVersion' | 'status' | 'outcome'
 >
 
 /** An order still being made whose sheet is missing or out of date. */
@@ -47,6 +48,7 @@ export function needsSheet(order: SheetSubject): boolean {
  */
 export function sheetStatusLabel(order: SheetSubject): string | null {
   if (order.sheetStatus === 'printed') return 'Printed'
+  if (order.sheetStatus === 'dismissed') return 'No reprint needed'
   if (!needsSheet(order)) return null
   return order.sheetStatus === 'changed' ? 'Changed since print' : 'Not printed'
 }
@@ -64,7 +66,7 @@ export type SheetQuestion =
       order: SheetSubject
       answer: (proceed: boolean) => void
     }
-  /** An invoice was just edited and has sheets to print. */
+  /** An invoice was just edited, and sheets already printed are out of date. */
   | { kind: 'offer'; orders: SheetSubject[]; invoiceNumber: number }
 
 /** Asked one at a time, oldest first, so overlapping prints are each confirmed. */
@@ -159,27 +161,13 @@ export const PRINT_TOAST = {
 }
 
 async function fetchToPrint(
-  today: Date,
-  invoiceId?: string,
+  extraRules: ExtendedColumnFilter<Order>[] = [],
 ): Promise<ListResponse<Order>> {
   const search = toApiSearchParams({
     page: 1,
     perPage: MAX_SHEET_ORDERS,
     sorting: presetSort(TO_PRINT_PRESET),
-    filters: [
-      ...presetFilters(TO_PRINT_PRESET, today),
-      ...(invoiceId
-        ? [
-            {
-              id: 'invoiceId' as const,
-              value: invoiceId,
-              variant: 'text' as const,
-              operator: 'eq' as const,
-              filterId: 'invoiceId',
-            },
-          ]
-        : []),
-    ],
+    filters: [...presetFilters(TO_PRINT_PRESET, new Date()), ...extraRules],
     joinOperator: 'and',
   })
   const { data } = await apiClient.get<ListResponse<Order>>(`/orders?${search}`)
@@ -191,7 +179,7 @@ export class NothingToPrintError extends Error {}
 
 /** The orders at the front of the print queue, most pressing first. */
 export async function nextToPrint(): Promise<Order[]> {
-  const { data } = await fetchToPrint(new Date())
+  const { data } = await fetchToPrint()
   if (data.length === 0) {
     throw new NothingToPrintError('Every order sheet has been printed.')
   }
@@ -199,12 +187,28 @@ export async function nextToPrint(): Promise<Order[]> {
 }
 
 /**
- * Offers to print an invoice's sheets right after it is edited. Only a prompt:
+ * Offers to replace the printed sheets an invoice edit put out of date. Orders
+ * never printed just wait in the queue, as after a new invoice. Only a prompt:
  * if it can't be shown, the orders are still in the print queue.
  */
 export async function offerInvoiceSheets(invoiceId: string): Promise<void> {
   try {
-    const { data: orders } = await fetchToPrint(new Date(), invoiceId)
+    const { data: orders } = await fetchToPrint([
+      {
+        id: 'invoiceId',
+        value: invoiceId,
+        variant: 'text',
+        operator: 'eq',
+        filterId: 'invoiceId',
+      },
+      {
+        id: 'sheetStatus',
+        value: ['changed'],
+        variant: 'multiSelect',
+        operator: 'inArray',
+        filterId: 'sheetStatus',
+      },
+    ])
     if (orders.length === 0) return
     ask({ kind: 'offer', orders, invoiceNumber: orders[0].invoiceNumber })
   } catch {

@@ -22,7 +22,10 @@ const { get, post, print, info, failed } = vi.hoisted(() => ({
   post: vi.fn(),
   print: vi.fn(),
 }))
-vi.mock('@/lib/api', () => ({ apiClient: { get, post } }))
+vi.mock('@/lib/api', () => ({
+  apiClient: { get, post },
+  ApiError: class ApiError extends Error {},
+}))
 vi.mock('@/lib/print-document', () => ({
   printHtmlDocument: async (load: () => Promise<string>) => {
     print(await load())
@@ -51,6 +54,7 @@ const order = {
   status: 'pending',
   outcome: 'active',
   sheetStatus: 'not_printed',
+  sheetVersion: 'v2',
 } as Order
 
 const printed = [
@@ -80,6 +84,9 @@ beforeEach(() => {
 
 const click = async (name: string) =>
   fireEvent.click(await screen.findByRole('button', { name }))
+
+const dismissed = () =>
+  post.mock.calls.filter(([url]) => url === '/orders/sheet-dismissals')
 
 const recorded = () =>
   post.mock.calls.filter(([url]) => url === '/orders/sheet-prints')
@@ -178,14 +185,37 @@ describe('moving an order on without its sheet', () => {
     expect(needsSheet(order)).toBe(true)
     expect(needsSheet({ ...order, sheetStatus: 'changed' })).toBe(true)
     expect(needsSheet({ ...order, sheetStatus: 'printed' })).toBe(false)
+    expect(needsSheet({ ...order, sheetStatus: 'dismissed' })).toBe(false)
     expect(needsSheet({ ...order, status: 'ready' })).toBe(false)
     expect(needsSheet({ ...order, outcome: 'cancelled' })).toBe(false)
   })
 
   it('goes on when staff continue anyway', async () => {
     const answer = confirmWithoutSheet(order)
+    // Only a sheet already printed can need no reprint.
+    await screen.findByRole('dialog')
+    expect(screen.queryByText('No Reprint Needed')).toBeNull()
     await click('Continue Anyway')
     expect(await answer).toBe(true)
+  })
+
+  it('goes on once the reprint is dismissed, and not before', async () => {
+    const answer = confirmWithoutSheet({ ...order, sheetStatus: 'changed' })
+    const first = currentQuestion()
+    post.mockRejectedValueOnce(new Error('offline'))
+    await click('No Reprint Needed')
+    const again = () =>
+      screen.getByRole('button', { name: 'No Reprint Needed' })
+    await waitFor(() => expect(dismissed()).toHaveLength(1))
+    await waitFor(() => expect(again().hasAttribute('disabled')).toBe(false))
+    expect(currentQuestion()).toBe(first)
+
+    await click('No Reprint Needed')
+    expect(await answer).toBe(true)
+    expect(dismissed()[1][1]).toEqual({
+      orders: [{ orderNumber: 7, version: 'v2' }],
+    })
+    expect(recorded()).toEqual([])
   })
 
   it('stops when staff cancel', async () => {
@@ -208,20 +238,38 @@ describe('moving an order on without its sheet', () => {
 })
 
 describe('the print queue', () => {
-  it('offers an edited invoice its unprinted sheets', async () => {
+  it('offers to replace the printed sheets an invoice edit outdated', async () => {
     get.mockResolvedValue({ data: { data: [order] } })
     await offerInvoiceSheets('invoice-3')
     const filters = new URLSearchParams(
       (get.mock.calls[0][0] as string).split('?')[1],
     ).get('filters')
     expect(filters).toContain('"id":"invoiceId","value":"invoice-3"')
-    expect(filters).toContain('"value":["not_printed","changed"]')
-    await click('Print Sheets')
+    expect(filters).toContain('"value":["changed"]')
+    await click('Print Again')
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith('/orders/sheets', {
         orderIds: ['order-7'],
       }),
     )
+  })
+
+  it('lets staff dismiss the reprint after an edit', async () => {
+    get.mockResolvedValue({
+      data: { data: [order, { ...order, orderNumber: 8, sheetVersion: 'v3' }] },
+    })
+    await offerInvoiceSheets('invoice-3')
+    await click('No Reprint Needed')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(dismissed().map(([, body]) => body)).toEqual([
+      {
+        orders: [
+          { orderNumber: 7, version: 'v2' },
+          { orderNumber: 8, version: 'v3' },
+        ],
+      },
+    ])
+    expect(print).not.toHaveBeenCalled()
   })
 
   it('stays quiet when an edited invoice has nothing to print', async () => {

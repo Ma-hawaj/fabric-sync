@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { usePresetCounts } from '@/hooks/use-preset-counts'
 import { cn } from '@/lib/utils'
 import { StaffName } from '@/features/users/components/staff-name'
+import { useDismissSheetReprints } from '../hooks/use-dismiss-sheet-reprints'
 import {
   MAX_SHEET_ORDERS,
   NothingToPrintError,
@@ -77,11 +78,12 @@ export function SheetStatusCell({ order }: { order: Order }) {
 /** The line above an order's production checklist. */
 export function OrderSheetRow({ order }: { order: Order }) {
   const due = needsSheet(order)
+  const { dismiss, isPending } = useDismissSheetReprints()
   return (
     <div
       className={
         due
-          ? 'flex items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3'
+          ? 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-3'
           : 'flex items-center justify-between gap-2 rounded-lg border border-border/60 p-3'
       }
     >
@@ -101,17 +103,45 @@ export function OrderSheetRow({ order }: { order: Order }) {
             )}
           </p>
         )}
+        {order.sheetStatus === 'dismissed' && order.sheetDismissedAt && (
+          <p className="mt-1 text-xs text-muted-foreground">
+            Changed since, reprint dismissed{' '}
+            {new Date(order.sheetDismissedAt).toLocaleString()}
+            {order.sheetDismissedBy && (
+              <>
+                {' by '}
+                <StaffName userId={order.sheetDismissedBy} />
+              </>
+            )}
+          </p>
+        )}
       </div>
-      <PermissionGuard method="POST" path="/orders/sheets">
-        <Button
-          size="sm"
-          variant={due ? 'default' : 'ghost'}
-          onClick={() => toast.promise(printOrderSheets([order]), PRINT_TOAST)}
-        >
-          <PrinterIcon />
-          {order.sheetStatus === 'not_printed' ? 'Print' : 'Print Again'}
-        </Button>
-      </PermissionGuard>
+      <div className="ms-auto flex flex-wrap justify-end gap-2">
+        {due && order.sheetStatus === 'changed' && (
+          <PermissionGuard method="POST" path="/orders/sheet-dismissals">
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={isPending}
+              onClick={() => void dismiss([order])}
+            >
+              No Reprint Needed
+            </Button>
+          </PermissionGuard>
+        )}
+        <PermissionGuard method="POST" path="/orders/sheets">
+          <Button
+            size="sm"
+            variant={due ? 'default' : 'ghost'}
+            onClick={() =>
+              toast.promise(printOrderSheets([order]), PRINT_TOAST)
+            }
+          >
+            <PrinterIcon />
+            {order.sheetStatus === 'not_printed' ? 'Print' : 'Print Again'}
+          </Button>
+        </PermissionGuard>
+      </div>
     </div>
   )
 }

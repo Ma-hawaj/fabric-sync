@@ -88,6 +88,7 @@ describe('orderExportSheet', () => {
       [
         { status: 'pending', sheetStatus: 'not_printed' },
         { status: 'pending', sheetStatus: 'changed' },
+        { status: 'pending', sheetStatus: 'dismissed' },
         { status: 'pending', sheetStatus: 'printed' },
         { status: 'collected', sheetStatus: 'not_printed' },
       ] as const
@@ -95,6 +96,7 @@ describe('orderExportSheet', () => {
     expect(orderExportSheet(sheets, ['sheetStatus']).rows).toEqual([
       ['Not printed'],
       ['Changed since print'],
+      ['No reprint needed'],
       ['Printed'],
       [null],
     ])

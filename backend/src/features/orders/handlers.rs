@@ -16,10 +16,10 @@ use crate::{
 use super::{
     document, repair_document, service,
     types::{
-        AssignStageInput, CollectOrderInput, CreateRepairsInput, CreatedRepairs, MoveToStageInput,
-        OrderDetail, OrderListItem, OrderSheets, OrderSheetsInput, ReceiveRepairInput,
-        RecordSheetPrintsInput, RepairListItem, RepairMeasurementFixInput, SetStageInput,
-        SoldProduct, UpdateOrderInput, UpdateRepairInput,
+        AssignStageInput, CollectOrderInput, CreateRepairsInput, CreatedRepairs,
+        DismissSheetReprintsInput, MoveToStageInput, OrderDetail, OrderListItem, OrderSheets,
+        OrderSheetsInput, ReceiveRepairInput, RecordSheetPrintsInput, RepairListItem,
+        RepairMeasurementFixInput, SetStageInput, SoldProduct, UpdateOrderInput, UpdateRepairInput,
     },
 };
 
@@ -72,6 +72,17 @@ pub async fn record_sheet_prints(
 ) -> Result<StatusCode, AppError> {
     let actor = staff_actor(&user)?;
     service::record_sheet_prints(&state, input, actor).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Staff saying that orders changed after printing need no new sheet.
+pub async fn dismiss_sheet_reprints(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Json(input): Json<DismissSheetReprintsInput>,
+) -> Result<StatusCode, AppError> {
+    let actor = staff_actor(&user)?;
+    service::dismiss_sheet_reprints(&state, input, actor).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
