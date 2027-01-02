@@ -232,14 +232,14 @@ export function DataTableFilterList<TData>({
           render={
             <Button
               variant="outline"
-              className="font-normal"
+              className="font-normal max-sm:h-8 max-sm:px-2"
               onKeyDown={onTriggerKeyDown}
               disabled={disabled}
             />
           }
         >
           <ListFilter className="text-muted-foreground" />
-          Filters
+          <span className="max-sm:sr-only">Filters</span>
           {filters.length > 0 && (
             <Badge
               variant="secondary"

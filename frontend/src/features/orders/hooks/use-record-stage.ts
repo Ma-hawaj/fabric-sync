@@ -1,5 +1,6 @@
 import { toast } from 'sonner'
 import { ApiError } from '@/lib/api'
+import { confirmWithoutSheet } from '../lib/order-sheets'
 import { useSetOrderStage } from './use-set-order-stage'
 import type { Order, OrderStageEntry, OrderStageStatus } from '../types/orders'
 
@@ -16,6 +17,7 @@ export function useRecordStage() {
     stage: OrderStageEntry,
     status: OrderStageStatus,
   ) => {
+    if (status !== 'pending' && !(await confirmWithoutSheet(order))) return
     const pending = mutation.mutateAsync({
       orderId: order.id,
       stageId: stage.stageId,

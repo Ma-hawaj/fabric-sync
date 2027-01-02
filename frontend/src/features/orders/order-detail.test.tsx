@@ -285,10 +285,10 @@ describe('OrderDetailPage', () => {
     expect(screen.queryByText('Sewing')).toBeTruthy()
   })
 
-  it('offers the export button', () => {
+  it('offers to print the order sheet', () => {
     renderPage()
 
-    expect(screen.queryByText('Export PDF')).toBeTruthy()
+    expect(screen.queryByText('Print Sheet')).toBeTruthy()
   })
 
   it('waits for the detail rather than rendering an empty page', () => {

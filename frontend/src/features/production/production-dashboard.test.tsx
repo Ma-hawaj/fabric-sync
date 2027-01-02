@@ -233,8 +233,11 @@ describe('production dashboard', () => {
       .mocked(apiClient.get)
       .mock.calls.map(([url]) => decodeURIComponent(url))
       .filter((url) => url.startsWith('/orders?'))
-    expect(orderRequests.length).toBeGreaterThan(0)
-    for (const url of orderRequests) {
+    // The print queue is the Orders page's own preset. It needs no such rule:
+    // only a collected order can be back for a repair.
+    const timed = orderRequests.filter((url) => !url.includes('"sheetStatus"'))
+    expect(timed.length).toBeGreaterThan(0)
+    for (const url of timed) {
       expect(url).toContain('"id":"hasActiveRepair","value":"false"')
     }
   })

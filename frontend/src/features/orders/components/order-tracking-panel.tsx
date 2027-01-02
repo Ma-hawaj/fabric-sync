@@ -25,10 +25,12 @@ import { useSetOrderStage } from '../hooks/use-set-order-stage'
 import { useUpdateOrder } from '../hooks/use-update-order'
 import { useUpdateRepair } from '../hooks/use-update-repair'
 import { printInvoiceDocument } from '@/features/invoices/lib/print-invoice'
+import { confirmWithoutSheet } from '../lib/order-sheets'
 import { printRepairDocument } from '../lib/print-repair'
 import { ReceiveRepairDialog } from './receive-repair-dialog'
 import { MoveStageMenu, useMoveTargets, useStageMove } from './move-stage'
 import type { StageMove } from './move-stage'
+import { OrderSheetRow } from './sheet-status'
 import { StageAssigneePicker } from './stage-assignee-picker'
 import { NotificationDialog } from '@/features/notifications/notification-dialog'
 import { useAuth } from '@/lib/auth'
@@ -116,6 +118,7 @@ export function OrderTrackingPanel({
       <ProductionLocationPicker order={order} />
       <Separator />
       <section className="space-y-3">
+        <OrderSheetRow order={order} />
         <StageChecklist order={order} stages={order.stages} />
       </section>
       <Separator />
@@ -290,6 +293,7 @@ function StageRow({
     status: OrderStageEntry['status'],
     locationId?: string,
   ) => {
+    if (status !== 'pending' && !(await confirmWithoutSheet(order))) return
     const pending = setStage.mutateAsync({
       orderId: order.id,
       stageId: stage.stageId,

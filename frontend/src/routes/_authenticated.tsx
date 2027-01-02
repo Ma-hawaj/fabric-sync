@@ -1,3 +1,4 @@
+import { OrderSheetDialogs } from '@/features/orders/components/order-sheet-dialogs'
 import { PageGuard } from '@/components/permission-guard'
 import {
   createFileRoute,
@@ -31,8 +32,11 @@ function AuthenticatedLayout() {
 
   if (!auth.isAuthenticated) return null
   return (
-    <PageGuard pathname={pathname}>
-      <Outlet />
-    </PageGuard>
+    <>
+      <PageGuard pathname={pathname}>
+        <Outlet />
+      </PageGuard>
+      <OrderSheetDialogs />
+    </>
   )
 }

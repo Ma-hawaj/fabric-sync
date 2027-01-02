@@ -6,6 +6,7 @@ import { parseAsInteger, useQueryState } from 'nuqs'
 import {
   ArrowRightIcon,
   ClockAlertIcon,
+  PrinterIcon,
   RefreshCwIcon,
   WrenchIcon,
   ZapIcon,
@@ -31,6 +32,7 @@ import {
 } from '@/components/ui/table'
 import { CustomerLink } from '@/features/customers/components/customer-link'
 import { useOrderStages } from '@/features/order-stages/hooks/use-order-stages'
+import { PrintQueueButton } from '@/features/orders/components/sheet-status'
 import { StageBadge } from '@/features/orders/components/stage-badge'
 import { usePresetCounts } from '@/hooks/use-preset-counts'
 import { useOrders } from '@/features/orders/hooks/use-orders'
@@ -39,6 +41,7 @@ import {
   currentStageLabel,
   repairStatusLabel,
 } from '@/features/orders/lib/order-tracking'
+import { TO_PRINT_PRESET } from '@/features/orders/lib/order-presets'
 import { presetFilters, presetSort } from '@/lib/table-presets'
 import type { OrderPreset } from '@/features/orders/lib/order-presets'
 import { stageColor } from '@/features/orders/lib/stage-colors'
@@ -140,7 +143,12 @@ export function ProductionDashboardPage() {
   const counts = usePresetCounts({
     queryName: 'orders',
     endpoint: '/orders',
-    presets: [...buckets.map((bucket) => bucket.preset), URGENT_PRESET, late],
+    presets: [
+      ...buckets.map((bucket) => bucket.preset),
+      TO_PRINT_PRESET,
+      URGENT_PRESET,
+      late,
+    ],
     today,
   })
   const inProduction =
@@ -276,6 +284,18 @@ export function ProductionDashboardPage() {
       </section>
 
       <div className="grid gap-6 xl:grid-cols-2">
+        <OrderListPanel
+          headingId="to-print-heading"
+          title="Sheets to print"
+          icon={<PrinterIcon className="size-4 text-destructive" />}
+          description="The workshop has no sheet for these, or an old one. Urgent first, then nearest promised date."
+          preset={TO_PRINT_PRESET}
+          total={counts[TO_PRINT_PRESET.id]}
+          tone="danger"
+          today={today}
+          emptyMessage="Every order in production has its sheet."
+          action={<PrintQueueButton today={today} />}
+        />
         <OrderListPanel
           headingId="urgent-heading"
           title="Urgent orders"

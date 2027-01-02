@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
@@ -15,6 +15,11 @@ vi.mock('@tanstack/react-router', () => ({
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   apiClient: { get: vi.fn(), post: vi.fn(), put: vi.fn() },
+}))
+vi.mock('@/lib/print-document', () => ({
+  printHtmlDocument: async (load: () => Promise<string>) => {
+    await load()
+  },
 }))
 vi.mock('sonner', () => ({ toast: { promise: vi.fn(), success: vi.fn() } }))
 
@@ -125,7 +130,34 @@ describe('order row actions', () => {
       'Cancel Order',
     ])
       expect(disabled(name)).toBe(true)
-    expect(disabled('Export PDF')).toBe(false)
+    expect(disabled('Print Sheet')).toBe(false)
+  })
+
+  it('prints through the tracked sheet endpoint', async () => {
+    await openMenu()
+    fireEvent.click(item('Print Sheet'))
+    await vi.waitFor(() => expect(apiClient.post).toHaveBeenCalled())
+    expect(vi.mocked(apiClient.post).mock.calls[0].slice(0, 2)).toEqual([
+      '/orders/sheets',
+      { orderIds: ['order-1'] },
+    ])
+  })
+
+  it('says a sheet that is due is not needed', async () => {
+    await openMenu({ sheetStatus: 'not_printed' })
+    expect(disabled('No Sheet Needed')).toBe(false)
+    cleanup()
+    await openMenu({ sheetStatus: 'printed' })
+    expect(disabled('No Sheet Needed')).toBe(true)
+    cleanup()
+
+    await openMenu({ sheetStatus: 'changed', sheetVersion: 'v2' })
+    fireEvent.click(item('No Reprint Needed'))
+    await vi.waitFor(() =>
+      expect(apiClient.post).toHaveBeenCalledWith('/orders/sheet-dismissals', {
+        orders: [{ orderNumber: 7, version: 'v2' }],
+      }),
+    )
   })
 
   it('asks before moving back, after the menu itself has closed', async () => {

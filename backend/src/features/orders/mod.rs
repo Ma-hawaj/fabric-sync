@@ -10,6 +10,8 @@ mod routes;
 #[cfg(test)]
 mod search_tests;
 mod service;
+#[cfg(test)]
+mod sheet_print_tests;
 pub(crate) mod types;
 
 pub use routes::router;

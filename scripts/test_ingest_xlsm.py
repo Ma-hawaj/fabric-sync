@@ -578,6 +578,14 @@ class DatabaseIntegrationTests(unittest.TestCase):
             self.assertEqual(cur.fetchall(), [(first, None)])
             cur.execute("SELECT DISTINCT issuing_branch_name FROM invoices")
             self.assertEqual(cur.fetchall(), [("Pickup",)])
+            # Started or not, no imported order waits to be printed.
+            cur.execute(
+                "SELECT count(*) > 0, count(*) FILTER (WHERE p.order_number IS NULL "
+                "  OR p.sheet_version <> order_sheet_version(o, i)) "
+                "FROM orders o JOIN invoices i ON i.id=o.invoice_id "
+                "LEFT JOIN order_sheet_prints p USING (order_number)"
+            )
+            self.assertEqual(cur.fetchone(), (True, 0))
         self.assertEqual(select_branch(self.conn, None, "produces_orders", None, report),
                          (second, "Second workshop"))
 

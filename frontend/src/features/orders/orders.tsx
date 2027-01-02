@@ -8,6 +8,7 @@ import {
   useOrderActions,
 } from './components/order-action-dialogs'
 import { OrderQuickFilters } from './components/order-quick-filters'
+import { PrintQueueButton } from './components/sheet-status'
 import { useAllInventory } from '@/features/inventory/hooks/use-inventory'
 import { useOrderStages } from '@/features/order-stages/hooks/use-order-stages'
 import { useAllLocations } from '@/features/locations/hooks/use-locations'
@@ -125,23 +126,26 @@ export function OrdersPage() {
           table={table}
           defaultSearchColumnId="search"
           actions={
-            <ExportColumnsDialog
-              name="orders"
-              noun={{ one: 'order', other: 'orders' }}
-              columns={ORDER_EXPORT_COLUMNS}
-              tableColumns={table
-                .getVisibleLeafColumns()
-                .map((column) => column.id)}
-              total={total}
-              pending={exportOrders.isPending}
-              onExport={(format, picked) =>
-                exportOrders.mutateAsync({
-                  searchParams,
-                  format,
-                  columns: picked,
-                })
-              }
-            />
+            <>
+              <PrintQueueButton compact today={new Date()} />
+              <ExportColumnsDialog
+                name="orders"
+                noun={{ one: 'order', other: 'orders' }}
+                columns={ORDER_EXPORT_COLUMNS}
+                tableColumns={table
+                  .getVisibleLeafColumns()
+                  .map((column) => column.id)}
+                total={total}
+                pending={exportOrders.isPending}
+                onExport={(format, picked) =>
+                  exportOrders.mutateAsync({
+                    searchParams,
+                    format,
+                    columns: picked,
+                  })
+                }
+              />
+            </>
           }
         />
       </DataTable>

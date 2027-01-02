@@ -16,9 +16,10 @@ use crate::{
 use super::{
     document, repair_document, service,
     types::{
-        AssignStageInput, CollectOrderInput, CreateRepairsInput, CreatedRepairs, MoveToStageInput,
-        OrderDetail, OrderListItem, ReceiveRepairInput, RepairListItem, RepairMeasurementFixInput,
-        SetStageInput, SoldProduct, UpdateOrderInput, UpdateRepairInput,
+        AssignStageInput, CollectOrderInput, CreateRepairsInput, CreatedRepairs,
+        DismissSheetsInput, MoveToStageInput, OrderDetail, OrderListItem, OrderSheets,
+        OrderSheetsInput, ReceiveRepairInput, RecordSheetPrintsInput, RepairListItem,
+        RepairMeasurementFixInput, SetStageInput, SoldProduct, UpdateOrderInput, UpdateRepairInput,
     },
 };
 
@@ -49,6 +50,40 @@ pub async fn order_document(
     Ok(Html(
         document::render_order_document(&state, order_id).await?,
     ))
+}
+
+/// The production sheets of several orders as one printable page.
+pub async fn order_sheets(
+    State(state): State<AppState>,
+    Extension(_user): Extension<AuthenticatedUser>,
+    Json(input): Json<OrderSheetsInput>,
+) -> Result<Json<OrderSheets>, AppError> {
+    Ok(Json(
+        document::render_order_sheets(&state, &input.order_ids).await?,
+    ))
+}
+
+/// Staff confirming that sheets came out of the printer: the browser can't tell
+/// a print from a cancelled dialog, so rendering alone records nothing.
+pub async fn record_sheet_prints(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Json(input): Json<RecordSheetPrintsInput>,
+) -> Result<StatusCode, AppError> {
+    let actor = staff_actor(&user)?;
+    service::record_sheet_prints(&state, input, actor).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Staff saying that orders, never printed or changed since, need no sheet.
+pub async fn dismiss_sheets(
+    State(state): State<AppState>,
+    Extension(user): Extension<AuthenticatedUser>,
+    Json(input): Json<DismissSheetsInput>,
+) -> Result<StatusCode, AppError> {
+    let actor = staff_actor(&user)?;
+    service::dismiss_sheets(&state, input, actor).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// The signed-in staff member's id. Money and invoices are never written under

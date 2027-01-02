@@ -353,3 +353,15 @@ FROM (VALUES
     ('019a0000-0009-7000-8000-000000000009'::uuid, 'checking',      'mock-user-3', 'Yusuf Al-Mutairi')
 ) AS v(order_id, stage_name, assignee_id, assignee_name)
 JOIN order_stages s ON s.name = v.stage_name;
+
+-- Sheets: everything already in work was printed, order 09 was changed since,
+-- and the orders not started yet are waiting to be printed.
+SELECT assume_order_sheets_printed(o.id)
+FROM orders o
+WHERE o.status <> 'pending'
+   OR EXISTS (SELECT 1 FROM order_stage_progress p WHERE p.order_id = o.id);
+UPDATE order_sheet_prints
+SET sheet_version = 'before the change', printed_at = now() - interval '5 days'
+WHERE order_number = (
+    SELECT order_number FROM orders WHERE id = '019a0000-0009-7000-8000-000000000009'
+);

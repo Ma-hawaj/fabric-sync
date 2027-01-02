@@ -12,7 +12,12 @@ import { checklistOrder } from './stage-colors'
  */
 
 export type OrderPresetId =
-  'in-production' | 'overdue' | 'due-this-week' | 'urgent' | 'ready'
+  | 'to-print'
+  | 'in-production'
+  | 'overdue'
+  | 'due-this-week'
+  | 'urgent'
+  | 'ready'
 
 export interface OrderPreset extends TablePreset {
   /** One of `OrderPresetId`, or `stage-<stage id>` for a stage preset. */
@@ -47,7 +52,33 @@ function addDays(date: Date, days: number) {
   return next
 }
 
+/**
+ * Orders still being made with no current sheet in the workshop: the print
+ * queue, urgent ones first and then by promised date.
+ */
+export const TO_PRINT_PRESET: OrderPreset = {
+  id: 'to-print',
+  label: 'To print',
+  group: 'production',
+  tone: 'danger',
+  rules: () => [
+    {
+      id: 'sheetStatus',
+      value: ['not_printed', 'changed'],
+      variant: 'multiSelect',
+      operator: 'inArray',
+    },
+    pending,
+    active,
+  ],
+  sort: [
+    { id: 'isUrgent', desc: true },
+    { id: 'targetDate', desc: false },
+  ],
+}
+
 export const ORDER_PRESETS: OrderPreset[] = [
+  TO_PRINT_PRESET,
   {
     id: 'in-production',
     label: 'In production',

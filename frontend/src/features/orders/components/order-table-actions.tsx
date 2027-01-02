@@ -6,9 +6,10 @@ import {
   CheckIcon,
   EyeIcon,
   FactoryIcon,
-  FileDownIcon,
   ListChecksIcon,
   PackageCheckIcon,
+  PrinterCheckIcon,
+  PrinterIcon,
   ReceiptTextIcon,
   SkipForwardIcon,
   Undo2Icon,
@@ -18,12 +19,18 @@ import {
 import { toast } from 'sonner'
 import { RowActions } from '@/components/data-table/row-actions'
 import { viewCustomerAction } from '@/features/customers/components/view-customer-action'
-import { printOrderDocument } from '../lib/print-order'
+import {
+  PRINT_TOAST,
+  needsSheet,
+  noSheetLabel,
+  printOrderSheets,
+} from '../lib/order-sheets'
 import {
   lastRecordedStage,
   nextStage,
   quickDoneBlockedReason,
 } from '../lib/order-tracking'
+import { useDismissSheets } from '../hooks/use-dismiss-sheets'
 import { useRecordStage } from '../hooks/use-record-stage'
 import { MoveStageItems, useStageMove } from './move-stage'
 import type { OrderAction } from './order-action-dialogs'
@@ -43,6 +50,7 @@ export function OrderTableActions({
 }) {
   const { record, isPending } = useRecordStage()
   const move = useStageMove(order)
+  const sheets = useDismissSheets()
   const next = nextStage(order)
   const last = lastRecordedStage(order)
   const closed = order.outcome === 'cancelled' || order.outcome === 'returned'
@@ -177,16 +185,22 @@ export function OrderTableActions({
             label: 'Print & Send',
             items: [
               {
-                permission: { method: 'GET', path: '/orders/:id/document' },
-                label: 'Export PDF',
-                icon: FileDownIcon,
+                permission: { method: 'POST', path: '/orders/sheets' },
+                label: 'Print Sheet',
+                icon: PrinterIcon,
                 onClick: () => {
-                  toast.promise(printOrderDocument(order.id), {
-                    loading: 'Preparing the order...',
-                    success: 'Order ready to print.',
-                    error: 'Could not prepare this order. Please try again.',
-                  })
+                  toast.promise(printOrderSheets([order]), PRINT_TOAST)
                 },
+              },
+              {
+                permission: {
+                  method: 'POST',
+                  path: '/orders/sheet-dismissals',
+                },
+                label: noSheetLabel(order),
+                icon: PrinterCheckIcon,
+                disabled: sheets.isPending || !needsSheet(order),
+                onClick: () => void sheets.dismiss([order]),
               },
             ],
           },

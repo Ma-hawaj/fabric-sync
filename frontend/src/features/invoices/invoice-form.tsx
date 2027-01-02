@@ -55,6 +55,7 @@ import {
   invoiceCreateFormSchema,
   invoiceFormSchema,
 } from './lib/invoice-schema'
+import { offerInvoiceSheets } from '@/features/orders/lib/order-sheets'
 import { downloadInvoicePdf } from './lib/print-invoice'
 import {
   createEmptyCustomer,
@@ -356,6 +357,10 @@ export function InvoiceForm({
               invoiceId={savedInvoice?.id ?? null}
               kind={editing ? 'invoice_updated' : 'invoice_created'}
               onClose={() => {
+                // A new invoice's sheets just wait in the To print list. An edit
+                // can leave the workshop with an old sheet, so that one checks.
+                if (savedInvoice && editing)
+                  void offerInvoiceSheets(savedInvoice.id)
                 offerProductRepair()
                 setSavedInvoice(null)
                 void navigate({ to: '/invoices' })

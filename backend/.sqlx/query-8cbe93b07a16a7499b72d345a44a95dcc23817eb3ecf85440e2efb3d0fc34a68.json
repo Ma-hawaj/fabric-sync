@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO order_sheet_prints\n            (order_number, dismissed_version, dismissed_at, dismissed_by)\n        SELECT o.order_number, dismissed.version, now(), $3\n        FROM unnest($1::bigint[], $2::text[]) AS dismissed(order_number, version)\n        JOIN orders o ON o.order_number = dismissed.order_number\n        JOIN invoices i ON i.id = o.invoice_id\n        WHERE order_sheet_version(o, i) = dismissed.version\n        ON CONFLICT (order_number) DO UPDATE\n        SET dismissed_version = EXCLUDED.dismissed_version,\n            dismissed_at = EXCLUDED.dismissed_at,\n            dismissed_by = EXCLUDED.dismissed_by\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8cbe93b07a16a7499b72d345a44a95dcc23817eb3ecf85440e2efb3d0fc34a68"
+}

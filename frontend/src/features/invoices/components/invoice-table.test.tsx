@@ -206,7 +206,7 @@ describe('Invoice table', () => {
     expect(
       await screen.findByRole('menuitem', { name: 'Manage Order' }),
     ).toBeTruthy()
-    expect(screen.getByRole('menuitem', { name: 'Export PDF' })).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: 'Print Sheet' })).toBeTruthy()
     fireEvent.click(screen.getByRole('menuitem', { name: 'Manage Order' }))
     expect(onOrderAction).toHaveBeenCalledWith(
       'manage',
